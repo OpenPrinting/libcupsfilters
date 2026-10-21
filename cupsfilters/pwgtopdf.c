@@ -1507,6 +1507,12 @@ add_pdf_page(struct pdf_info *info,
   {
     info->page_data_size = info->line_bytes * info->height;
     info->page_data = malloc(info->page_data_size);
+    if (!info->page_data)
+    {
+      if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
+			 "cfFilterPWGToPDF: Unable to allocate page data");
+      return (1);
+    }
     memset(info->page_data, 0, info->page_data_size);
   } 
   else if (info->outformat == CF_FILTER_OUT_FORMAT_PCLM) 
