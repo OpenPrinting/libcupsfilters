@@ -928,7 +928,18 @@ find_bytes(FILE *fp,
   // calculating the size of the file
   long int res = ftell(fp);
 
+  if (res < 0)
+  {
+    *size = 0;
+    return (NULL);
+  }
+
   buf = (unsigned char *)malloc(res * sizeof(unsigned char) + 1);
+  if (!buf)
+  {
+    *size = 0;
+    return (NULL);
+  }
   fseek(fp, 0, SEEK_SET);
 
   if (fread(buf, 1, res, fp) < res)
