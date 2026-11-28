@@ -141,15 +141,9 @@ _cfImageZoomNew(
     z->instep  = z->xstep * z->depth;
     z->inincr  = /* z->xincr * */ z->depth; // z->xincr is always 1
 
-    if (z->width < img->ysize)
-      z->xmax = z->width;
-    else
-      z->xmax = z->width - 1;
+    z->xmax    = z->width - 1;	// z->in only holds z->width pixels
 
-    if (z->height < img->xsize)
-      z->ymax = z->height;
-    else
-      z->ymax = z->height - 1;
+    z->ymax    = z->height - 1;	// rows past the crop may not exist
   }
   else
   {
@@ -168,15 +162,9 @@ _cfImageZoomNew(
     z->instep  = z->xstep * z->depth;
     z->inincr  = /* z->xincr * */ z->depth; // z->xincr is always 1
 
-    if (z->width < img->xsize)
-      z->xmax = z->width;
-    else
-      z->xmax = z->width - 1;
+    z->xmax    = z->width - 1;	// z->in only holds z->width pixels
 
-    if (z->height < img->ysize)
-      z->ymax = z->height;
-    else
-      z->ymax = z->height - 1;
+    z->ymax    = z->height - 1;	// rows past the crop may not exist
   }
 
   if (flip)
