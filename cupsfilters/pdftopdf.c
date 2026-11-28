@@ -724,11 +724,15 @@ page_dict_cb(pdfio_dict_t *dict,	// I - Dictionary
     // Copy/merge dictionary...
     if ((outpage->restype = pdfioDictGetDict(outpage->resdict, key)) == NULL)
     {
-      if (!pdfioDictSetDict(outpage->resdict, pdfioStringCreate(outpage->pdf, key), pdfioDictCopy(outpage->pdf, dictval)))
+      outpage->restype = pdfioDictCreate(outpage->pdf);
+      if (!outpage->restype ||
+          !pdfioDictSetDict(outpage->resdict, pdfioStringCreate(outpage->pdf, key), outpage->restype))
+      {
         outpage->copy_failed = true;
+        return (false);
+      }
     }
-    else
-      pdfioDictIterateKeys(dictval, (pdfio_dict_cb_t)resource_dict_cb, outpage);
+    pdfioDictIterateKeys(dictval, (pdfio_dict_cb_t)resource_dict_cb, outpage);
   }
 
   return (true);
