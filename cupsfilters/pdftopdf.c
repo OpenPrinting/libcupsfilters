@@ -2029,7 +2029,7 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
     N_object_dict = pdfioObjGetDict(N_object);
     N_stream = pdfioObjOpenStream(N_object, true);
     is_widget = (pdfioObjGetSubtype(Annot_obj) &&
-                 strcmp(pdfioObjGetSubtype(Annot_obj), "/Widget") == 0);
+                 strcmp(pdfioObjGetSubtype(Annot_obj), "Widget") == 0);
 
     process = true;
     if(p->needAppearances && is_widget) 
@@ -2094,9 +2094,10 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	pdfio_array_t 	*bbox,			// BBox Array 
 			*matrix;		// Matrix Array
 	pdfio_valtype_t resources_type;		// Page Resource Type(indirect obj, ...)
-	const char 	*field_type;		// Annot Object type(Tx, Ch, Btn, ...)
+	pdfio_stream_t *dst_stream;
+	ssize_t		bytes;
+	bool		copied;
 
-      	p->annotation_contents[i-noAppearanceobjectCount] = content;
 	page_resources = pdfioDictGetDict(outpage->pagedict, "Resources");
 
 	if (!page_resources) 
@@ -2115,6 +2116,9 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	if (!N_object_dict) 
 	{ 
 	  fprintf(stderr, "ERROR: Annotation appearance object is missing its dictionary.\n"); 
+	  free(content);
+	  pdfioStreamClose(N_stream);
+	  noAppearanceobjectCount++;
 	  continue;
 	} 
 	
@@ -2164,76 +2168,28 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	   
 	form_xobj = pdfioFileCreateObj(outpage->pdf, form_xobj_dict);
 	
-	field_type = pdfioDictGetName(Annot_dict, "FT");
-	if (field_type && (strcmp(field_type, "Tx") == 0 || strcmp(field_type, "Ch") == 0))
-	{ 
-	  const char 	*field_value, 		// Annot Object Value
-			*da_string;		// Default Appearance string
+	copied = false;
+	if (form_xobj &&
+	    (dst_stream = pdfioObjCreateStream(form_xobj, PDFIO_FILTER_NONE)) != NULL)
+	{
+	  while ((bytes = pdfioStreamRead(N_stream, buffer, sizeof(buffer))) > 0)
+	    if (!pdfioStreamWrite(dst_stream, buffer, (size_t)bytes))
+	      break;
+	  copied = pdfioStreamClose(dst_stream) && bytes == 0;
+	}
 
-	  field_value = pdfioDictGetName(Annot_dict, "V");
-	  if (!field_value) 
-	    field_value = pdfioDictGetString(Annot_dict, "V");
-
-	  da_string = pdfioDictGetName(Annot_dict, "DA");
-	  if (!da_string) 
-	    da_string = pdfioDictGetString(Annot_dict, "DA");
-
-	  if (field_value && da_string) 
-	  { 
-	    pdfio_stream_t *dst_stream = pdfioObjCreateStream(form_xobj, PDFIO_FILTER_NONE);
-	    if (dst_stream) 
-	    { 
-	      pdfio_rect_t bbox;
-	      pdfioDictGetRect(form_xobj_dict, "BBox", &bbox);
-	      double x = bbox.x1 + 2;
-	      double y = bbox.y1 + (bbox.y2 - bbox.y1) / 4.0;
-	      pdfioStreamPuts(dst_stream, "BT\n"); 
-	      pdfioStreamPrintf(dst_stream, "%s\n", da_string);
-	      pdfioStreamPrintf(dst_stream, "%.2f %.2f Td\n", x, y);
-	      pdfioStreamPrintf(dst_stream, "(%s) Tj\n", field_value);
-	      pdfioStreamPrintf(dst_stream, "ET\n");
-	      pdfioStreamClose(dst_stream);
-	    } 
-	  } 
-        }
-        else 
-      {
-	  size_t obj_num = pdfioObjGetNumber(N_object);
-	  pdfio_dict_t *obj_dict = pdfioObjGetDict(N_object);
-	  fprintf(stderr, "DEBUG: Appearance object (N_object) is number %zu.\n", obj_num);
-	 
-	  if (!obj_dict || !pdfioDictGetType(obj_dict, "Length"))
-	  { 
-	    fprintf(stderr, "ERROR: Object %zu is not a valid stream object. It is missing its dictionary or the required /Length key.\n", obj_num);
-	  }
-	  else
-	  { 
-            // N_stream is already guaranteed to be non-null here
-            pdfio_stream_t *dst_stream = pdfioObjCreateStream(form_xobj, PDFIO_FILTER_NONE);
-            if (!dst_stream)
-            {
-                fprintf(stderr, "ERROR: Failed to create destination stream for Form XObject.\n");
-            }
-            else
-            {
-                pdfio_stream_t *src_stream = N_stream;
-                fprintf(stderr, "DEBUG: Successfully opened source and destination streams. Copying content for object %zu...\n", obj_num);
-                char buffer[4096];
-                ssize_t bytes;
-                size_t total_bytes = 0;
-                while ((bytes = pdfioStreamRead(src_stream, buffer, sizeof(buffer))) > 0)
-                {
-                    pdfioStreamWrite(dst_stream, buffer, (size_t)bytes);
-                    total_bytes += bytes;
-                }
-                fprintf(stderr, "DEBUG: Copied %zu bytes from appearance stream.\n", total_bytes);
-                pdfioStreamClose(dst_stream);
-            }
-	  }
-	
-	pdfioDictSetObj(xobj_dict, pdfioStringCreatef(outpage->pdf, "Fxo%u", (unsigned)next_fx), form_xobj);
-        next_fx++; 
-      }
+	if (copied &&
+	    pdfioDictSetObj(xobj_dict, pdfioStringCreate(outpage->pdf, name), form_xobj))
+	{
+	  p->annotation_contents[i-noAppearanceobjectCount] = content;
+	  next_fx++;
+	}
+	else
+	{
+	  fprintf(stderr, "ERROR: Unable to copy annotation appearance stream.\n");
+	  free(content);
+	  noAppearanceobjectCount++;
+	}
     } 
   }
   else if(process && Appearance_dict)
