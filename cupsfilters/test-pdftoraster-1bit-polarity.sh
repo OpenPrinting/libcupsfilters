@@ -2,12 +2,13 @@
 #
 # Regression test for the polarity of 1-bit pdftoraster output.
 #
-# pdftoraster renders with "pdftoppm -mono", whose PBM rows have a set bit
-# for black.  CUPS_CSPACE_K wants a set bit for ink and CUPS_CSPACE_SW a set
-# bit for white, so a page that is one quarter black must come out with about
-# 25% (K) or 75% (SW) of its bits set.  The narrow case renders a page half
-# as wide as the raster line, which made the line converters run past the
-# rendered rows; ASan catches that when it is usable here.
+# pdftoraster renders gray spaces with "pdftoppm -mono", whose PBM rows have
+# a set bit for black.  K, GOLD and SILVER want a set bit for ink, W, SW and
+# WHITE a set bit for white, so a page that is one quarter black must come
+# out with about 25% or 75% of its bits set.  CMYK is rendered from RGB and
+# only sets K.  The narrow and tall cases render a page smaller than the
+# raster page: the rest must be written as white, and ASan (when usable
+# here) catches line converters running past the rendered rows.
 #
 set -euo pipefail
 
@@ -87,7 +88,7 @@ make_pdf(const char *path)
 // Fraction of set bits on the first output page, -1 on error.
 static double
 set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
-             unsigned width)
+             unsigned width, unsigned height, unsigned colors)
 {
   cups_page_header_t header, out;
   cf_filter_data_t   data;
@@ -100,11 +101,11 @@ set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
   memset(&header, 0, sizeof(header));
   header.HWResolution[0] = header.HWResolution[1] = 72;
   header.PageSize[0] = width;
-  header.PageSize[1] = 72;
+  header.PageSize[1] = height;
   header.cupsPageSize[0] = (float)width;
-  header.cupsPageSize[1] = 72.0f;
-  header.cupsBitsPerColor = header.cupsBitsPerPixel = 1;
-  header.cupsNumColors = 1;
+  header.cupsPageSize[1] = (float)height;
+  header.cupsBitsPerColor = 1;
+  header.cupsBitsPerPixel = header.cupsNumColors = colors;
   header.cupsColorOrder = CUPS_ORDER_CHUNKED;
   header.cupsColorSpace = cspace;
 
@@ -115,9 +116,10 @@ set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
   // Without printer attributes the page size and margins come from the job
   // (hundredths of mm; 72 pt = 2540).
   snprintf(media, sizeof(media),
-           "{media-size={x-dimension=%u y-dimension=2540} "
+           "{media-size={x-dimension=%u y-dimension=%u} "
            "media-left-margin=0 media-right-margin=0 "
-           "media-top-margin=0 media-bottom-margin=0}", width * 2540 / 72);
+           "media-top-margin=0 media-bottom-margin=0}", width * 2540 / 72,
+           height * 2540 / 72);
   data.num_options = cupsAddOption("media-col", media, 0, &data.options);
 
   inputfd = open(pdf, O_RDONLY);
@@ -140,12 +142,12 @@ set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
   {
     if (!cupsRasterReadPixels(r, line, out.cupsBytesPerLine))
       return (-1.0);
-    for (unsigned x = 0; x < out.cupsWidth; x ++)
+    for (unsigned x = 0; x < out.cupsWidth * colors; x ++)
       set += (line[x / 8] >> (7 - x % 8)) & 1;
   }
   cupsRasterClose(r);
   close(inputfd);
-  return ((double)set / ((double)out.cupsWidth * out.cupsHeight));
+  return ((double)set / ((double)out.cupsWidth * colors * out.cupsHeight));
 }
 
 int
@@ -155,14 +157,19 @@ main(int argc, char **argv)
   {
     cups_cspace_t cspace;
     const char    *name;
-    unsigned      width;
+    unsigned      width, height, colors;
     double        expected;
   } tests[] =
   {
-    { CUPS_CSPACE_K,  "K",         72,  0.25 },
-    { CUPS_CSPACE_SW, "SW",        72,  0.75 },
-    { CUPS_CSPACE_K,  "K narrow",  144, 0.125 },
-    { CUPS_CSPACE_SW, "SW narrow", 144, 0.875 }
+    { CUPS_CSPACE_K,     "K",         72,  72,  1, 0.25 },
+    { CUPS_CSPACE_SW,    "SW",        72,  72,  1, 0.75 },
+    { CUPS_CSPACE_GOLD,  "GOLD",      72,  72,  1, 0.25 },
+    { CUPS_CSPACE_WHITE, "WHITE",     72,  72,  1, 0.75 },
+    { CUPS_CSPACE_CMYK,  "CMYK",      72,  72,  4, 0.0625 },
+    { CUPS_CSPACE_K,     "K narrow",  144, 72,  1, 0.125 },
+    { CUPS_CSPACE_SW,    "SW narrow", 144, 72,  1, 0.875 },
+    { CUPS_CSPACE_K,     "K tall",    72,  144, 1, 0.125 },
+    { CUPS_CSPACE_W,     "W tall",    72,  144, 1, 0.875 }
   };
   char pdf[1024], ras[1024];
   int  failed = 0;
@@ -176,7 +183,8 @@ main(int argc, char **argv)
 
   for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i ++)
   {
-    double f = set_fraction(pdf, ras, tests[i].cspace, tests[i].width);
+    double f = set_fraction(pdf, ras, tests[i].cspace, tests[i].width,
+                            tests[i].height, tests[i].colors);
 
     printf("%-10s set=%.3f expected=%.3f\n", tests[i].name, f,
            tests[i].expected);

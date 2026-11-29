@@ -46,10 +46,12 @@ main(void)
   // colordata holds EXACTLY copy_height rows; reading row copy_height is OOB.
   unsigned char *colordata = (unsigned char *)malloc((size_t)copy_height * rowsize);
   unsigned char *lineBuf = (unsigned char *)malloc(rowsize);
-  if (!colordata || !lineBuf)
+  unsigned char *blank = (unsigned char *)malloc(rowsize);
+  if (!colordata || !lineBuf || !blank)
   {
     free(colordata);
     free(lineBuf);
+    free(blank);
     return (2);
   }
   memset(colordata, 0x55, (size_t)copy_height * rowsize);
@@ -84,6 +86,7 @@ main(void)
   if (!raster)
   {
     fprintf(stderr, "cupsRasterOpen failed\n");
+    free(blank);
     free(lineBuf);
     free(colordata);
     close(fd);
@@ -92,10 +95,11 @@ main(void)
   cupsRasterWriteHeader(raster, &doc.header);
 
   copy_image_rows(raster, &doc, &convert, 0, colordata, rowsize,
-                  copy_height, copy_width, lineBuf, 255);
+                  copy_height, copy_width, lineBuf, blank, 0xff);
 
   cupsRasterClose(raster);
   close(fd);
+  free(blank);
   free(lineBuf);
   free(colordata);
   fprintf(stderr, "OK: copy_image_rows completed without overrun\n");
