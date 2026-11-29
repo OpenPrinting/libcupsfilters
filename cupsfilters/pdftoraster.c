@@ -2043,6 +2043,30 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     return;
   }
 
+  // The line converters work on whole raster lines of doc->bytesPerLine
+  // bytes, but pdftoppm renders at the input page's size, which can be
+  // narrower.  Pad each row with white so they never run past it.
+  if (width < doc->header.cupsWidth && image_rowsize < doc->bytesPerLine)
+  {
+    unsigned char *padded = malloc((size_t)doc->bytesPerLine * height);
+
+    if (!padded)
+    {
+      if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
+                                     "Failed to allocate padded image buffer");
+      free(colordata);
+      return;
+    }
+    memset(padded, magic == '4' ? 0x00 : 0xff,
+           (size_t)doc->bytesPerLine * height);
+    for (unsigned int y = 0; y < height; y ++)
+      memcpy(padded + (size_t)y * doc->bytesPerLine,
+             colordata + (size_t)y * image_rowsize, image_rowsize);
+    free(colordata);
+    colordata = padded;
+    image_rowsize = doc->bytesPerLine;
+  }
+
   // Allocate line buffer if needed
   if (doc->allocLineBuf) 
   {
