@@ -27,6 +27,7 @@ EXTRA_DIST += \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
 	cupsfilters/test-pwgtopdf-bit-row.sh \
+	cupsfilters/test-pdftoraster-1bit-polarity.sh \
 	data/makePDFfromPS.sh \
 	data/classified.ps \
 	data/confidential.ps \
@@ -98,6 +99,7 @@ check_SCRIPTS = \
 	cupsfilters/test-imagetoraster-row-size.sh \
 	cupsfilters/test-pwgtopdf-bit-row.sh \
 	cupsfilters/test-pdftoraster-copy-height.sh \
+	cupsfilters/test-pdftoraster-1bit-polarity.sh \
 	cupsfilters/test-pdftopdf-inherited-mediabox.sh \
 	cupsfilters/test-pdftopdf-no-appearance.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
@@ -160,6 +162,7 @@ TESTS = \
 	cupsfilters/test-imagetoraster-row-size.sh \
 	cupsfilters/test-pwgtopdf-bit-row.sh \
 	cupsfilters/test-pdftoraster-copy-height.sh \
+	cupsfilters/test-pdftoraster-1bit-polarity.sh \
 	cupsfilters/test-pdftopdf-inherited-mediabox.sh \
 	cupsfilters/test-pdftopdf-no-appearance.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \

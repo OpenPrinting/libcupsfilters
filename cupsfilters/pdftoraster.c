@@ -802,10 +802,14 @@ typedef struct func_table_s           // Function Table for Special Edge Cases
 } func_table_t; 
 
 // Function table for Special Edge Cases
+//
+// Input rows come from pdftoppm: PGM/PPM (255 = white) for 8-bit and PBM
+// for 1-bit, where a set bit is black.  So 1-bit K needs no inversion and
+// 1-bit W/SW does, the opposite of the 8-bit rows.
 static func_table_t specialCaseFuncs[] =
 {
   {CUPS_CSPACE_K, 8, 8, reverse_line, false, reverse_line_swap_byte, true},
-  {CUPS_CSPACE_K, 1, 1, reverse_line, false, reverse_line_swap_bit, true},
+  {CUPS_CSPACE_K, 1, 1, line_no_op, false, line_swap_bit, true},
   {CUPS_CSPACE_GOLD, 8, 8, reverse_line, false, reverse_line_swap_byte, true},
   {CUPS_CSPACE_GOLD, 1, 1, reverse_line, false, reverse_line_swap_bit, true},
   {CUPS_CSPACE_SILVER, 8, 8, reverse_line, false, reverse_line_swap_byte, true},
@@ -817,9 +821,9 @@ static func_table_t specialCaseFuncs[] =
   {CUPS_CSPACE_SRGB, 24, 8, line_no_op, false, line_swap_24, true},
   {CUPS_CSPACE_ADOBERGB, 24, 8, line_no_op, false, line_swap_24, true},
   {CUPS_CSPACE_W, 8, 8, line_no_op, false, line_swap_byte, true},
-  {CUPS_CSPACE_W, 1, 1, line_no_op, false, line_swap_bit, true},
+  {CUPS_CSPACE_W, 1, 1, reverse_line, false, reverse_line_swap_bit, true},
   {CUPS_CSPACE_SW, 8, 8, line_no_op, false, line_swap_byte, true},
-  {CUPS_CSPACE_SW, 1, 1, line_no_op, false, line_swap_bit, true},
+  {CUPS_CSPACE_SW, 1, 1, reverse_line, false, reverse_line_swap_bit, true},
   {CUPS_CSPACE_WHITE, 8, 8, line_no_op, false, line_swap_byte, true},
   {CUPS_CSPACE_WHITE, 1, 1, line_no_op, false, line_swap_bit, true},
   {CUPS_CSPACE_RGB, 0, 0, NULL, false, NULL, false} // end mark
