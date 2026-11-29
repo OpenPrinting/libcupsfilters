@@ -20,6 +20,7 @@ doc_DATA = \
 EXTRA_DIST = \
 	$(doc_DATA) \
 	autogen.sh \
+	ci/dependency-versions.env \
 	config.rpath \
 	libcupsfilters.pc.in
 
