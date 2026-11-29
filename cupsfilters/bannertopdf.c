@@ -23,11 +23,11 @@
 #include <fontconfig/fontconfig.h>
 #endif
 
-#ifndef HAVE_OPEN_MEMSTREAM
 #include <fcntl.h>
+#include <limits.h>
 #include <sys/types.h>
 #include <sys/stat.h>
-#endif
+#include <unistd.h>
 
 #include <cups/cups.h>
 #include <cups/pwg.h>
@@ -198,17 +198,116 @@ parse_show(char *s,
 
 static char *
 template_path(const char *name,
-	      const char *datadir)
+	      const char *datadir,
+	      cf_logfunc_t log,
+	      void *ld)
 {
-  char *result;
+  char real_datadir[PATH_MAX];
+  char full_path[PATH_MAX];
+  char real_template[PATH_MAX];
+  const char *resolved_datadir = datadir;
+  char datadir_buf[PATH_MAX];
+  struct stat st;
+  size_t dlen;
 
-  if (name[0] == '/')
-    return (strdup(name));
+  if (!name || !name[0])
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterBannerToPDF: Empty template name specified.");
+    return (NULL);
+  }
 
-  result = malloc(strlen(datadir) + strlen(name) + 2);
-  sprintf(result, "%s/%s", datadir, name);
+  // Reject directory separators and navigation
+  if (name[0] == '/' || strchr(name, '/') != NULL || strchr(name, '\\') != NULL)
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterBannerToPDF: Invalid template name \"%s\": directory separators not allowed.",
+	  name);
+    return (NULL);
+  }
 
-  return (result);
+  if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterBannerToPDF: Invalid template name \"%s\".",
+	  name);
+    return (NULL);
+  }
+
+  // Determine template data directory
+  if (!resolved_datadir || !resolved_datadir[0])
+  {
+    const char *env = getenv("CUPS_DATADIR");
+    if (env && env[0])
+    {
+      snprintf(datadir_buf, sizeof(datadir_buf), "%s/data", env);
+      resolved_datadir = datadir_buf;
+    }
+    else
+    {
+#ifdef BANNERTOPDF_DATADIR
+      resolved_datadir = BANNERTOPDF_DATADIR;
+#else
+      resolved_datadir = "/usr/share/cups/data";
+#endif
+    }
+  }
+
+  // Resolve canonical path of datadir
+  if (realpath(resolved_datadir, real_datadir) == NULL)
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterBannerToPDF: Template directory \"%s\" not found: %s",
+	  resolved_datadir, strerror(errno));
+    return (NULL);
+  }
+
+  // Construct full candidate path
+  if (snprintf(full_path, sizeof(full_path), "%s/%s", real_datadir, name) >= (int)sizeof(full_path))
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterBannerToPDF: Template path too long.");
+    return (NULL);
+  }
+
+  // Resolve canonical path of template
+  if (realpath(full_path, real_template) == NULL)
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterBannerToPDF: Template file \"%s\" not found in \"%s\": %s",
+	  name, real_datadir, strerror(errno));
+    return (NULL);
+  }
+
+  // Ensure canonical template file is strictly within canonical datadir
+  dlen = strlen(real_datadir);
+  if (strncmp(real_template, real_datadir, dlen) != 0 ||
+      real_template[dlen] != '/')
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterBannerToPDF: Template \"%s\" resolves outside template directory.",
+	  name);
+    return (NULL);
+  }
+
+  // Ensure it is a regular file
+  if (stat(real_template, &st) != 0 || !S_ISREG(st.st_mode))
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterBannerToPDF: Template \"%s\" is not a regular file.",
+	  name);
+    return (NULL);
+  }
+
+  return (strdup(real_template));
 }
 
 static banner_t *
@@ -288,8 +387,16 @@ banner_new_from_file(const char *filename,
       while (*key == '%')
 	key ++;
 
-    if (!banner->template_file && !strcasecmp(key, "template") && datadir)
-      banner->template_file = template_path(value, datadir);
+    if (!banner->template_file && !strcasecmp(key, "template"))
+    {
+      if ((banner->template_file = template_path(value, datadir, log, ld)) == NULL)
+      {
+	if (log)
+	  log(ld, CF_LOGLEVEL_ERROR,
+	      "cfFilterBannerToPDF: Failed to load template \"%s\"", value);
+	goto out;
+      }
+    }
     else if (!banner->header && !strcasecmp(key, "header"))
       banner->header = strdup(value);
     else if (!banner->footer && !strcasecmp(key, "footer"))
@@ -329,8 +436,13 @@ banner_new_from_file(const char *filename,
   {
     if (ispdf)
       banner->template_file = strdup(filename);
-    else if (datadir)
-      banner->template_file = template_path("default.pdf", datadir);
+    else if ((banner->template_file = template_path("default.pdf", datadir, log, ld)) == NULL)
+    {
+      if (log)
+	log(ld, CF_LOGLEVEL_ERROR,
+	    "cfFilterBannerToPDF: Failed to load default template \"default.pdf\"");
+      goto out;
+    }
   }
   if (!gotinfos)
   {
@@ -343,6 +455,11 @@ banner_new_from_file(const char *filename,
   free(line);
   if (f)
     fclose(f);
+  if (banner && !banner->template_file)
+  {
+    banner_free(banner);
+    banner = NULL;
+  }
   // cppcheck-suppress memleak
   return (banner);
 }
@@ -1279,6 +1396,10 @@ cfFilterBannerToPDF(int inputfd,         // I - File descriptor input stream
 	    "cfFilterBannerToPDF: Unable to open output data stream.");
     }
 
+    if (options)
+      cupsFreeOptions(num_options, options);
+    unlink(tempfile);
+
     if (inputfp)
       fclose(inputfp);
 
@@ -1296,6 +1417,10 @@ cfFilterBannerToPDF(int inputfd,         // I - File descriptor input stream
   {
     if (log)
       log(ld, CF_LOGLEVEL_ERROR, "cfFilterBannerToPDF: Could not read banner file");
+
+    if (options)
+      cupsFreeOptions(num_options, options);
+    unlink(tempfile);
 
     if (inputfp)
       fclose(inputfp);
