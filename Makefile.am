@@ -113,6 +113,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
+	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
 	cupsfilters/test-texttopdf-invalid-utf8-title.sh \
 	cupsfilters/test-ghostscript-ocr.sh \
@@ -174,6 +175,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
+	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
 	cupsfilters/test-texttopdf-invalid-utf8-title.sh \
 	cupsfilters/test-ghostscript-ocr.sh \

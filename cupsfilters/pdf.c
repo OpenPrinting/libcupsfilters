@@ -56,6 +56,9 @@ make_real_box(float values[4])  // I - Dimensions of the box in a float array
 cf_pdf_t*					  // O - Pointer to cf_pdf_t struct
 cfPDFLoadTemplate(const char *filename) 	// I - Filename of the PDF file
 {
+  if (!filename || !filename[0])
+    return (NULL);
+
   // open pdf file from filename
   pdfio_file_t *pdf = pdfioFileOpen(filename, NULL, NULL, NULL, NULL);
 
