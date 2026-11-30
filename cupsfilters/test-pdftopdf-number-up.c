@@ -67,7 +67,8 @@ check_layout(pdfio_file_t *pdf,		// I - Output PDF
 		n = 0,			// Number of cells
 		i;			// Looping var
   int		depth = 0;		// Graphics state depth
-  double	x[16], y[16];		// Cell positions
+  double	x[16] = { 0.0 },	// Cell positions
+		y[16] = { 0.0 };
 
 
   if ((st = pdfioPageOpenStream(pdfioFileGetPage(pdf, 0), 0, true)) == NULL)
