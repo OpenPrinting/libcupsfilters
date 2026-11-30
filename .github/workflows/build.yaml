@@ -92,7 +92,10 @@ jobs:
               poppler-utils \
               python3-numpy \
               python3-pil \
-              python3-skimage
+              python3-skimage \
+              python3-scipy \
+              python3-opencv \
+              libvips-dev
 
       - name: Run visual output quality tests (Native)
         if: matrix.use-qemu == false
@@ -102,6 +105,31 @@ jobs:
           python3 tests/run_visual_tests.py \
             --report-dir visual-report-${{ matrix.arch }}-${{ matrix.cups }} \
             --verbose
+
+      # End-to-end CUPS + IPP pipeline visual testing via OpenPrinting/go-mfp's mfp-test.
+      # Runs on legs that provide cupsd + lpadmin (system-2x and source-2.5.x);
+      # source-3.x only builds libcups3 without cupsd.
+      - name: Setup Go for mfp-test (Native)
+        if: matrix.use-qemu == false && matrix.cups != 'source-3.x'
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
+      - name: Run mfp-test end-to-end CUPS pipeline tests (Native)
+        if: matrix.use-qemu == false && matrix.cups != 'source-3.x'
+        continue-on-error: true
+        run: |
+          set -ex
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cups
+          service cups start || cupsd || true
+          git clone --depth 1 https://github.com/OpenPrinting/go-mfp.git /tmp/go-mfp
+          cd /tmp/go-mfp
+          go build -o mfp-test ./cmd/mfp-test
+          mkdir -p "${GITHUB_WORKSPACE}/visual-report-${{ matrix.arch }}-${{ matrix.cups }}"
+          ./mfp-test \
+            -m modeling/examples/Kyocera-ECOSYS-M2040dn.py \
+            --quick \
+            -o "${GITHUB_WORKSPACE}/visual-report-${{ matrix.arch }}-${{ matrix.cups }}/mfp-test-report.json"
 
       - name: Upload test artifacts (Native)
         if: matrix.use-qemu == false && always()
