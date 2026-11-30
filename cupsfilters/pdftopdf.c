@@ -860,14 +860,26 @@ pdfio_password_cb(void       *cb_data,  // I - Document number
 //
 
 static void
-prepare_number_up(xform_prepare_t *p)	// I - Preparation data
+prepare_number_up(xform_prepare_t *p,	// I - Preparation data
+                  pdfio_obj_t     *page)	// I - First input page or NULL
 {
-  size_t	i,			// Looping var
+  size_t	i, j,			// Looping vars
 		cols,			// Number of columns
-		rows;			// Number of rows
-  pdfio_rect_t	*r;			// Current layout rectangle...
+		rows,			// Number of rows
+		rcols,			// Number of columns as read
+		rrows,			// Number of rows as read
+		col,			// Column as read
+		row;			// Row as read
+  pdfio_rect_t	*r,			// Current layout rectangle...
+		prect;			// Input page rectangle
   double	width,			// Width of layout rectangle
-		height;			// Height of layout rectangle
+		height,			// Height of layout rectangle
+		pwidth,			// Input page width
+		pheight;		// Input page height
+  cf_filter_orient_t orient = p->options->orientation_requested;
+					// Orientation used for the layout
+  const char	*nul = p->options->number_up_layout;
+					// "number-up-layout" value
 
 
   if (p->options->booklet == CF_PDFTOPDF_BOOKLET_ON)
@@ -948,48 +960,89 @@ prepare_number_up(xform_prepare_t *p)	// I - Preparation data
   // Then arrange the page rectangles evenly across the page...
   width  = (p->crop.x2 - p->crop.x1) / cols;
   height = (p->crop.y2 - p->crop.y1) / rows;
-  
-  switch (p->options->orientation_requested)
+
+  // copy_page() turns pages that don't fit the cell shape 90 degrees
+  // counter-clockwise, so the sheet is then read like reverse landscape.
+  // Only the first page is checked, like for the whole sheet layout.
+  if ((orient == CF_FILTER_ORIENT_PORTRAIT || orient == CF_FILTER_ORIENT_NONE) && page &&
+      (page_get_rect(page, "CropBox", &prect) || page_get_rect(page, "MediaBox", &prect)))
   {
-    default : // Portrait or "none"...
-        for (i = 0, r = p->layout; i < p->num_layout; i ++, r ++)
-        {
-          r->x1 = p->crop.x1 + width * (i % cols);
-          r->y1 = p->crop.y1 + height * (rows - 1 - i / cols);
-          r->x2 = r->x1 + width;
-          r->y2 = r->y1 + height;
-        }
-        break;
+    pwidth  = prect.x2 - prect.x1;
+    pheight = prect.y2 - prect.y1;
+    if (page_get_rotate(page) % 180)
+    {
+      pwidth  = prect.y2 - prect.y1;
+      pheight = prect.x2 - prect.x1;
+    }
 
-    case CF_FILTER_ORIENT_LANDSCAPE : // Landscape
-        for (i = 0, r = p->layout; i < p->num_layout; i ++, r ++)
-        {
-          r->x1 = p->crop.x1 + width * (cols - 1 - i / rows);
-          r->y1 = p->crop.y1 + height * (rows - 1 - (i % rows));
-          r->x2 = r->x1 + width;
-          r->y2 = r->y1 + height;
-        }
-        break;
+    if ((pwidth > pheight && width < height) || (pwidth < pheight && width > height))
+      orient = CF_FILTER_ORIENT_REVERSE_LANDSCAPE;
+  }
 
-    case CF_FILTER_ORIENT_REVERSE_PORTRAIT : // Reverse portrait
-        for (i = 0, r = p->layout; i < p->num_layout; i ++, r ++)
-        {
-          r->x1 = p->crop.x1 + width * (cols - 1 - (i % cols));
-          r->y1 = p->crop.y1 + height * (i / cols);
-          r->x2 = r->x1 + width;
-          r->y2 = r->y1 + height;
-        }
-        break;
+  if (strlen(nul) != 4 || !strstr("lrtb lrbt rltb rlbt tblr tbrl btlr btrl", nul))
+  {
+    prepare_log(p, false, "Unsupported \"number-up-layout\" = '%s', using 'lrtb'.", nul);
+    nul = "lrtb";
+  }
 
-    case CF_FILTER_ORIENT_REVERSE_LANDSCAPE : // Reverse landscape
-        for (i = 0, r = p->layout; i < p->num_layout; i ++, r ++)
-        {
-          r->x1 = p->crop.x1 + width * (i / rows);
-          r->y1 = p->crop.y1 + height * (i % rows);
-          r->x2 = r->x1 + width;
-          r->y2 = r->y1 + height;
-        }
-        break;
+  // Columns and rows as seen when reading the pages...
+  if (orient == CF_FILTER_ORIENT_LANDSCAPE || orient == CF_FILTER_ORIENT_REVERSE_LANDSCAPE)
+  {
+    rcols = rows;
+    rrows = cols;
+  }
+  else
+  {
+    rcols = cols;
+    rrows = rows;
+  }
+
+  for (i = 0, r = p->layout; i < p->num_layout; i ++, r ++)
+  {
+    // Map cell i through "number-up-layout" to cell j in 'lrtb' order...
+    if (nul[0] == 'l' || nul[0] == 'r')
+    {
+      col = i % rcols;
+      row = i / rcols;
+    }
+    else
+    {
+      col = i / rrows;
+      row = i % rrows;
+    }
+
+    if (strstr(nul, "rl"))
+      col = rcols - 1 - col;
+    if (strstr(nul, "bt"))
+      row = rrows - 1 - row;
+
+    j = p->num_layout == cols * rows ? row * rcols + col : i;
+
+    switch (orient)
+    {
+      default : // Portrait or "none"...
+          r->x1 = p->crop.x1 + width * (j % cols);
+          r->y1 = p->crop.y1 + height * (rows - 1 - j / cols);
+          break;
+
+      case CF_FILTER_ORIENT_LANDSCAPE : // Landscape
+          r->x1 = p->crop.x1 + width * (cols - 1 - j / rows);
+          r->y1 = p->crop.y1 + height * (rows - 1 - (j % rows));
+          break;
+
+      case CF_FILTER_ORIENT_REVERSE_PORTRAIT : // Reverse portrait
+          r->x1 = p->crop.x1 + width * (cols - 1 - (j % cols));
+          r->y1 = p->crop.y1 + height * (j / cols);
+          break;
+
+      case CF_FILTER_ORIENT_REVERSE_LANDSCAPE : // Reverse landscape
+          r->x1 = p->crop.x1 + width * (j / rows);
+          r->y1 = p->crop.y1 + height * (j % rows);
+          break;
+    }
+
+    r->x2 = r->x1 + width;
+    r->y2 = r->y1 + height;
   }
 }
 
@@ -2903,7 +2956,6 @@ prepare_documents(
     p.crop.x2 = options->page_width_pt - options->page_right_pt;
     p.crop.y2 = options->page_height_pt - options->page_top_pt;
   }
-  prepare_number_up(&p);
 
   // No back side transform here: as in the former QPDF-based implementation
   // (2.1.x), the back side orientation of duplex sheets
@@ -3200,6 +3252,8 @@ prepare_documents(
 		  "cfFilterPDFToPDF: Pages fit output page size, no scaling, centering, crop if needed.");
     }
   }
+
+  prepare_number_up(&p, pdfioFileGetPage(documents[0].pdf, 0));
 
   // When doing N-up or booklet printing, the default is to scale to fit unless
   // fill is explicitly chosen...
