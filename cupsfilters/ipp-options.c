@@ -355,6 +355,7 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
   ippo->mirror                     = false;
   ippo->pdf_auto_rotate            = false;
 
+  cupsCopyString(ippo->number_up_layout, "lrtb", sizeof(ippo->number_up_layout));
   cupsCopyString(ippo->page_border, "none", sizeof(ippo->page_border));
   cupsCopyString(ippo->page_label, "", sizeof(ippo->page_label));
   cupsCopyString(ippo->job_name, "Untitled", sizeof(ippo->job_name));
@@ -568,6 +569,9 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
 
   if ((value = get_option("number-up", num_options, options)) != NULL && (intvalue = atoi(value)) >= 1)
     ippo->number_up = intvalue;
+
+  if ((value = get_option("number-up-layout", num_options, options)) != NULL)
+    cupsCopyString(ippo->number_up_layout, value, sizeof(ippo->number_up_layout));
 
   if ((value = get_option("orientation-requested", num_options, options)) != NULL &&
     (intvalue = atoi(value), intvalue >= CF_FILTER_ORIENT_PORTRAIT && intvalue <= CF_FILTER_ORIENT_NONE))

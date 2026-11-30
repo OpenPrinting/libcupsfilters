@@ -216,6 +216,7 @@ typedef struct cf_filter_options_s	// All filter options in one structure
   cf_filter_handling_t multiple_document_handling;
 					// "multiple-document-handling" value
   int		number_up;		// "number-up" value
+  char		number_up_layout[8];	// "number-up-layout" value
   cf_filter_orient_t orientation_requested;	// "orientation-requested" value
   char		output_bin[128];	// "output-bin" value
   cups_array_t	*overrides;		// "overrides" value(s)

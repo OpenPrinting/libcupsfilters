@@ -8,6 +8,10 @@
 # more overflowed a structure on the stack.  Such values are now ignored
 # and the job is printed 1-up, as is already done for booklets.
 #
+# It also checks that "number-up-layout" is honored (Issue #239), like in
+# libcupsfilters 2.1.x.  Portrait pages printed 2-up are turned to fit the
+# cells, so there "lrtb" puts the first page at the bottom of the sheet.
+#
 # Like testfilters.sh, this runs from the top-level build directory.
 #
 set -euo pipefail
@@ -45,21 +49,22 @@ CHECKER="${WORKDIR}/check"
 
 status=0
 
-# check NUMBER-UP PAGES
+# check NUMBER-UP PAGES [LAYOUT CELLS]
 check() {
-  local number_up="$1" pages="$2"
+  local number_up="$1" pages="$2" layout="${3:-}" cells="${4:-}"
   local cases="${WORKDIR}/cases.txt" output="${WORKDIR}/output.pdf"
+  local opts="PageSize=A4 number-up=${number_up}${layout:+ number-up-layout=${layout}}"
 
   rm -f "${output}"
-  printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t176\tnumber-up-user\tnumber-up-title\t1\tPageSize=A4 number-up=%s\tpdftopdf\n' \
-    "${FIXTURE}" "${output}" "${number_up}" > "${cases}"
+  printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t176\tnumber-up-user\tnumber-up-title\t1\t%s\tpdftopdf\n' \
+    "${FIXTURE}" "${output}" "${opts}" > "${cases}"
 
   "${TESTFILTERS}" "${cases}" > /dev/null
 
-  if [[ -s "${output}" ]] && "${CHECKER}" "${output}" "${pages}"; then
-    echo "PASS: number-up=${number_up}"
+  if [[ -s "${output}" ]] && "${CHECKER}" "${output}" "${pages}" ${cells:+"${cells}"}; then
+    echo "PASS: ${opts}"
   else
-    echo "FAIL: number-up=${number_up}" >&2
+    echo "FAIL: ${opts}" >&2
     status=1
   fi
 }
@@ -70,5 +75,18 @@ check 16 1
 # Too many cells, printed 1-up
 check 17 4
 check 32 4
+
+# Cell "column,row" of each page, row 0 at the top
+check 4 1 lrtb "0,0 1,0 0,1 1,1"
+check 4 1 lrbt "0,1 1,1 0,0 1,0"
+check 4 1 rltb "1,0 0,0 1,1 0,1"
+check 4 1 rlbt "1,1 0,1 1,0 0,0"
+check 4 1 tblr "0,0 0,1 1,0 1,1"
+check 4 1 tbrl "1,0 1,1 0,0 0,1"
+check 4 1 btlr "0,1 0,0 1,1 1,0"
+check 4 1 btrl "1,1 1,0 0,1 0,0"
+check 4 1 bogus "0,0 1,0 0,1 1,1"
+check 2 2 lrtb "0,1 0,0"
+check 2 2 rltb "0,0 0,1"
 
 exit "${status}"
