@@ -89,6 +89,7 @@ jobs:
           set -ex
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              cups \
               ghostscript \
               poppler-utils \
               python3-numpy \
@@ -121,7 +122,6 @@ jobs:
         continue-on-error: true
         run: |
           set -ex
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cups
           sudo service cups start || sudo cupsd || true
           git clone --depth 1 https://github.com/OpenPrinting/go-mfp.git /tmp/go-mfp
           cd /tmp/go-mfp

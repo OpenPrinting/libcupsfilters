@@ -357,7 +357,7 @@ def run_via_filter_binary(filter_binary: str, input_path: Path, options: str = "
 
 
 def run_via_cupsfilter(input_path: Path, input_mime: str, output_mime: str, options: str = "") -> tuple[bytes | None, str]:
-    cf = shutil.which("cupsfilter")
+    cf = shutil.which("cupsfilter") or ("/usr/sbin/cupsfilter" if Path("/usr/sbin/cupsfilter").is_file() else None)
     if not cf:
         return None, "cupsfilter not in PATH"
     cmd = [cf, "-i", input_mime, "-o", output_mime]
