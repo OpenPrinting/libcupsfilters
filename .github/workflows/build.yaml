@@ -87,7 +87,8 @@ jobs:
         if: matrix.use-qemu == false
         run: |
           set -ex
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
               ghostscript \
               poppler-utils \
               python3-numpy \
@@ -120,13 +121,13 @@ jobs:
         continue-on-error: true
         run: |
           set -ex
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cups
-          service cups start || cupsd || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cups
+          sudo service cups start || sudo cupsd || true
           git clone --depth 1 https://github.com/OpenPrinting/go-mfp.git /tmp/go-mfp
           cd /tmp/go-mfp
           go build -o mfp-test ./cmd/mfp-test
           mkdir -p "${GITHUB_WORKSPACE}/visual-report-${{ matrix.arch }}-${{ matrix.cups }}"
-          ./mfp-test \
+          sudo ./mfp-test \
             -m modeling/examples/Kyocera-ECOSYS-M2040dn.py \
             --quick \
             -o "${GITHUB_WORKSPACE}/visual-report-${{ matrix.arch }}-${{ matrix.cups }}/mfp-test-report.json"
