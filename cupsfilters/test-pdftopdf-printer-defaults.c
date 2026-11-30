@@ -337,19 +337,19 @@ main(void)
     { "face-up bin, page-delivery=same-order-face-down", BIN_FACE_UP, NULL, "page-delivery=same-order-face-down", 1, "1,2,3" },
 
     // No duplex mode requested: the printer's "sides" default decides,
-    // documents and copies are padded to whole sheets
-    { "duplex default, face-down bin", BIN_FACE_DOWN, "two-sided-long-edge", NULL, 1, "1,2,3,0" },
-    { "duplex default, lastToFirst bin", BIN_STACKING_LAST_TO_FIRST, "two-sided-long-edge", NULL, 1, "0,3,2,1" },
+    // copies are padded to whole sheets, single copies are not
+    { "duplex default, face-down bin", BIN_FACE_DOWN, "two-sided-long-edge", NULL, 1, "1,2,3" },
+    { "duplex default, lastToFirst bin", BIN_STACKING_LAST_TO_FIRST, "two-sided-long-edge", NULL, 1, "3,2,1" },
     { "duplex default, face-down bin, 2 copies", BIN_FACE_DOWN, "two-sided-long-edge", NULL, 2, "1,2,3,0,1,2,3,0" },
     { "duplex default, sides=one-sided", BIN_FACE_DOWN, "two-sided-long-edge", "sides=one-sided", 1, "1,2,3" },
     { "duplex default, Duplex=None", BIN_FACE_DOWN, "two-sided-long-edge", "Duplex=None", 1, "1,2,3" },
-    { "simplex default, sides=two-sided-long-edge", BIN_FACE_DOWN, NULL, "sides=two-sided-long-edge", 1, "1,2,3,0" },
+    { "simplex default, sides=two-sided-long-edge", BIN_FACE_DOWN, NULL, "sides=two-sided-long-edge", 1, "1,2,3" },
 
     // Options supplied as job IPP attributes count like CUPS options
     { "lastToFirst bin, page-delivery=same-order-face-down attribute", BIN_STACKING_LAST_TO_FIRST, NULL, "page-delivery=same-order-face-down", 1, "1,2,3", 1 },
     { "face-down bin, page-delivery=reverse-order-face-down attribute", BIN_FACE_DOWN, NULL, "page-delivery=reverse-order-face-down", 1, "3,2,1", 1 },
     { "duplex default, sides=one-sided attribute", BIN_FACE_DOWN, "two-sided-long-edge", "sides=one-sided", 1, "1,2,3", 1 },
-    { "simplex default, sides=two-sided-long-edge attribute", BIN_FACE_DOWN, NULL, "sides=two-sided-long-edge", 1, "1,2,3,0", 1 }
+    { "simplex default, sides=two-sided-long-edge attribute", BIN_FACE_DOWN, NULL, "sides=two-sided-long-edge", 1, "1,2,3", 1 }
   };
 
 

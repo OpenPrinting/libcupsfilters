@@ -3133,13 +3133,18 @@ prepare_documents(
       }
     }
 
-    if ((d->last_page & 1) && duplex && options->multiple_document_handling != CF_FILTER_HANDLING_SINGLE_DOCUMENT)
+    // With separate documents every document (except the last one, after
+    // which nothing follows that has to start on a new sheet) has to
+    // start on a new sheet when printing two-sided, so pad it to an even
+    // number of pages.  Padding the last document would add a blank back
+    // side after its last page, which the printer should not print...
+    if (i > 1 && (d->last_page & 1) && duplex && options->multiple_document_handling != CF_FILTER_HANDLING_SINGLE_DOCUMENT)
     {
       d->last_page ++;
       page ++;
     }
 
-    if ((d->num_pages & 1) && duplex && options->multiple_document_handling != CF_FILTER_HANDLING_SINGLE_DOCUMENT)
+    if (i > 1 && (d->num_pages & 1) && duplex && options->multiple_document_handling != CF_FILTER_HANDLING_SINGLE_DOCUMENT)
       d->num_pages ++;
 
     p.num_inpages += d->num_pages;
@@ -3207,8 +3212,17 @@ prepare_documents(
   // With two-sided printing every copy (and the end job sheet) has to start
   // on a new sheet, so the job needs an even number of sides.  Padding the
   // input pages above does not guarantee that once page ranges or number-up
-  // are applied, so pad the output pages with a blank page as needed...
-  if (duplex && (p.num_outpages & 1) && p.num_outpages < XFORM_MAX_PAGES)
+  // are applied, so pad the output pages with a blank page as needed.
+  // Only pad when something follows the last page of the document that has
+  // to start on a new sheet: the next copy when pdftopdf generates the
+  // copies itself, or an end job sheet.  The last page of a single copy
+  // must not get a blank back side added, the printer ejects its sheet
+  // after printing it, like the QPDF-based pdftopdf of libcupsfilters
+  // 2.1.x, which only inserted filler pages on request ("even-duplex"),
+  // for reverse output order, or for copies collated in software...
+  if (duplex && (p.num_outpages & 1) && p.num_outpages < XFORM_MAX_PAGES &&
+      ((generate_copies && options->copies > 1) ||
+       job_sheet_wanted(options->job_sheets, true)))
   {
     p.outpages[p.num_outpages].pdf = p.pdf;
     p.num_outpages ++;
