@@ -111,6 +111,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-copies.sh \
 	cupsfilters/test-pdftopdf-number-up.sh \
 	cupsfilters/test-pdftopdf-duplex-backside.sh \
+	cupsfilters/test-pdftopdf-duplex-blank-page.sh \
 	cupsfilters/test-pdftopdf-single-document-new-sheet.sh \
 	cupsfilters/test-pdftopdf-landscape-centered.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
@@ -175,6 +176,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-copies.sh \
 	cupsfilters/test-pdftopdf-number-up.sh \
 	cupsfilters/test-pdftopdf-duplex-backside.sh \
+	cupsfilters/test-pdftopdf-duplex-blank-page.sh \
 	cupsfilters/test-pdftopdf-single-document-new-sheet.sh \
 	cupsfilters/test-pdftopdf-landscape-centered.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
@@ -491,6 +493,7 @@ EXTRA_DIST += cupsfilters/test-pdftopdf-job-sheets.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-copies.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-number-up.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-duplex-backside.c
+EXTRA_DIST += cupsfilters/test-pdftopdf-duplex-blank-page.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-single-document-new-sheet.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-landscape-centered.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-form-many-pages.c
