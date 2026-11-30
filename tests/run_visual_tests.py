@@ -487,10 +487,12 @@ def check_no_blank_or_black_pages(pdf_bytes: bytes) -> tuple[bool, str]:
         for p in pngs:
             arr = np.array(_PIL_Image.open(p).convert("L"))
             mean = float(arr.mean())
-            if mean > 251:
-                problems.append(f"{p.name}: blank (mean={mean:.1f})")
-            elif mean < 4:
-                problems.append(f"{p.name}: all-black (mean={mean:.1f})")
+            dark_pixels = int((arr < 220).sum())
+            bright_pixels = int((arr > 35).sum())
+            if dark_pixels < 10:
+                problems.append(f"{p.name}: blank (mean={mean:.1f}, dark_px={dark_pixels})")
+            elif bright_pixels < 10:
+                problems.append(f"{p.name}: all-black (mean={mean:.1f}, bright_px={bright_pixels})")
 
         if problems:
             return False, "Blank/black pages: " + "; ".join(problems)
