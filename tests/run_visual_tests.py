@@ -5,32 +5,27 @@ run_visual_tests.py – Visual output quality tests for libcupsfilters
 Tests the visual quality of CUPS filter output by:
   1. Running test documents through CUPS filters (texttopdf, imagetopdf,
      pdftopdf, …)
-  2. Rendering PDF output to PNG via Ghostscript
-  3. Comparing against golden reference images (SSIM + histogram)
-  4. Detecting unembedded fonts / .notdef box regressions (pdffonts)
-  5. Detecting pdftopdf regressions: missing pages, blank/black pages,
-     wrong orientation, broken number-up layout
+  2. Rendering PDF output to opaque RGB PNG via Ghostscript (-sDEVICE=png16m)
+  3. Comparing against golden reference images (exact dimensions required;
+     full-page + content-cropped SSIM)
+  4. Checking font embedding & missing glyph markers (pdffonts column-parsed
+     + pdftotext U+FFFD check)
+  5. Checking pdftopdf regressions: page count, orientation, blank/black
+     pages, and cut corner margins
   6. Generating an HTML + JSON report
 
-Exercises the FULL architecture × CUPS-version matrix when called from
-the build.yaml workflow steps — consistent with the existing CI grid.
+Missing tools, missing inputs, missing filters, missing references, and
+parse errors all FAIL the test (exit code 1) so CI cannot silently pass.
 
 Exit codes
-  0 – all tests passed (or skipped gracefully)
+  0 – all tests passed
   1 – one or more tests failed
-
-Usage
------
-  # First time — build reference images:
-  python3 tests/run_visual_tests.py --generate-refs
-
-  # Every CI run — compare against references:
-  python3 tests/run_visual_tests.py --report-dir visual-report --verbose
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import logging
 import os
@@ -41,27 +36,9 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Optional image-analysis libraries (degrade gracefully if absent)
-# ---------------------------------------------------------------------------
-try:
-    import numpy as np
-    HAS_NUMPY = True
-except ImportError:
-    HAS_NUMPY = False
-    np = None  # type: ignore[assignment]
-
-try:
-    from skimage.metrics import structural_similarity as _ssim
-    HAS_SKIMAGE = True
-except ImportError:
-    HAS_SKIMAGE = False
-
-try:
-    from PIL import Image as _PIL_Image
-    HAS_PIL = True
-except ImportError:
-    HAS_PIL = False
+import numpy as np
+from PIL import Image as _PIL_Image
+from skimage.metrics import structural_similarity as _ssim
 
 # ---------------------------------------------------------------------------
 # Paths and constants
@@ -70,7 +47,7 @@ SCRIPT_DIR = Path(__file__).parent.resolve()
 INPUTS_DIR = SCRIPT_DIR / "visual_inputs"
 REFS_DIR   = SCRIPT_DIR / "visual_references"
 
-SSIM_THRESHOLD = 0.90   # < this → FAIL
+SSIM_THRESHOLD = 0.98   # Strict threshold so text changes on white pages fail
 RENDER_DPI     = 150
 
 LOG = logging.getLogger("visual_tests")
@@ -84,19 +61,11 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
     """
     Generate a minimal valid multi-page PDF using only Python stdlib.
     pw/ph override the default page dimensions (points).
-    Each page contains a visible grid, corner marks, and label so
-    blank/black-page and cut-margin checks work reliably.
     """
     if pw is None or ph is None:
-        pw, ph = (792, 612) if landscape else (612, 792)   # points (Letter)
+        pw, ph = (792, 612) if landscape else (612, 792)
 
     n = pages
-    # Object numbering (1-based):
-    #  1        Catalog
-    #  2        Pages
-    #  3..2+n   Page objects
-    #  3+n..2+2n  Content streams
-    #  3+2n     Helvetica font
     catalog_id   = 1
     pages_id     = 2
     page_ids     = list(range(3, 3 + n))
@@ -104,15 +73,10 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
     font_id      = 3 + 2 * n
 
     obj_bodies: list[bytes] = []
-
-    # Catalog
     obj_bodies.append(f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode())
-
-    # Pages
     kids = " ".join(f"{i} 0 R" for i in page_ids)
     obj_bodies.append(f"<< /Type /Pages /Kids [{kids}] /Count {n} >>".encode())
 
-    # Page objects
     for content_id in content_ids:
         obj_bodies.append((
             f"<< /Type /Page /Parent {pages_id} 0 R "
@@ -121,10 +85,8 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
             f"/Resources << /Font << /F1 {font_id} 0 R >> >> >>"
         ).encode())
 
-    # Content streams — grid lines + page label
     for idx in range(n):
         label = f"{text_prefix} {idx + 1} of {n}  ({pw}x{ph} pts)"
-        # Draw a 4×4 grid in grey, plus dark corner boxes 18pt from edges
         lines = ["q", "0.6 G"]
         for j in range(1, 5):
             lines.append(f"0 {ph * j // 5:.0f} m {pw} {ph * j // 5:.0f} l S")
@@ -133,7 +95,7 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
         lines += [
             "Q",
             "q", "0 G", "2 w",
-            f"18 18 24 24 re f",
+            "18 18 24 24 re f",
             f"{pw - 42} 18 24 24 re f",
             f"18 {ph - 42} 24 24 re f",
             f"{pw - 42} {ph - 42} 24 24 re f",
@@ -141,7 +103,7 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
             "BT", "/F1 28 Tf",
             f"50 {ph - 80:.0f} Td", f"({label}) Tj",
             "/F1 16 Tf", "0 -36 Td",
-            f"(libcupsfilters visual regression test) Tj",
+            "(libcupsfilters visual regression test) Tj",
             "ET",
         ]
         stream = "\n".join(lines).encode()
@@ -151,10 +113,8 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
             + b"\nendstream"
         )
 
-    # Font
     obj_bodies.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
 
-    # Assemble
     pdf = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
     offsets = []
     for i, body in enumerate(obj_bodies):
@@ -169,7 +129,7 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
         pdf += f"{off:010d} 00000 n \n".encode()
     pdf += (
         b"trailer\n"
-        + f"<< /Size {len(obj_bodies) + 1} /Root 1 0 R >>\n".encode()
+        + f"<< /Size {len(obj_bodies) + 1} /Root {catalog_id} 0 R >>\n".encode()
         + b"startxref\n"
         + f"{xref_off}\n".encode()
         + b"%%EOF\n"
@@ -178,17 +138,13 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
 
 
 def _setup_pdf_inputs() -> None:
-    """Auto-generate PDF test inputs that cannot be stored as text files."""
+    """Auto-generate PDF test inputs."""
     INPUTS_DIR.mkdir(parents=True, exist_ok=True)
-
     specs = [
-        ("sample_4page.pdf",    dict(pages=4, landscape=False, text_prefix="Portrait page")),
-        ("sample_landscape.pdf", dict(pages=1, landscape=True,  text_prefix="Landscape page")),
-        ("sample_2page.pdf",    dict(pages=2, landscape=False, text_prefix="Page")),
-        # A3 oversized page (841 x 1190 pts ≈ 11.7 x 16.5 in) with corner marks —
-        # used to test that pdftopdf does not cut margins when scaling to Letter.
-        ("sample_a3_corners.pdf", dict(pages=1, landscape=False,
-                                       pw=841, ph=1190,
+        ("sample_4page.pdf",      dict(pages=4, landscape=False, text_prefix="Portrait page")),
+        ("sample_landscape.pdf",  dict(pages=1, landscape=True,  text_prefix="Landscape page")),
+        ("sample_2page.pdf",      dict(pages=2, landscape=False, text_prefix="Page")),
+        ("sample_a3_corners.pdf", dict(pages=1, landscape=False, pw=841, ph=1190,
                                        text_prefix="A3 Corner")),
     ]
     for fname, kwargs in specs:
@@ -201,9 +157,6 @@ def _setup_pdf_inputs() -> None:
 # Test-case registry
 # ---------------------------------------------------------------------------
 TEST_CASES: list[dict] = [
-    # ------------------------------------------------------------------
-    # texttopdf — text rendering
-    # ------------------------------------------------------------------
     {
         "name": "ascii_text_to_pdf",
         "description": "Plain ASCII text → PDF via texttopdf",
@@ -212,21 +165,18 @@ TEST_CASES: list[dict] = [
         "output_mime": "application/pdf",
         "filter": "texttopdf",
         "options": "cpi=10 lpi=6",
-        "notdef_check": False,
     },
     {
         "name": "unicode_text_to_pdf",
-        "description": "UTF-8 Unicode text → PDF — guards against .notdef regression (issue #224)",
+        "description": "UTF-8 Unicode text → PDF — font embedding + glyph check",
         "input": "sample_unicode.txt",
         "input_mime": "text/plain",
         "output_mime": "application/pdf",
         "filter": "texttopdf",
         "options": "cpi=10 lpi=6",
-        "notdef_check": True,
+        "font_check": True,
+        "ssim_check": False,
     },
-    # ------------------------------------------------------------------
-    # imagetopdf — image rendering
-    # ------------------------------------------------------------------
     {
         "name": "image_png_to_pdf",
         "description": "PNG image → PDF via imagetopdf",
@@ -235,17 +185,10 @@ TEST_CASES: list[dict] = [
         "output_mime": "application/pdf",
         "filter": "imagetopdf",
         "options": "scaling=100",
-        "notdef_check": False,
     },
-    # ------------------------------------------------------------------
-    # pdftopdf — PDFio transition regression tests (Till Kamppeter, 2026-11)
-    # Tests chosen to catch the specific regressions reported:
-    #   cut margins on mis-scaled pages, wrong 90° rotation, number-up,
-    #   missing first page, blank or black pages.
-    # ------------------------------------------------------------------
     {
         "name": "pdftopdf_page_completeness",
-        "description": "4-page PDF → pdftopdf → all 4 pages preserved (missing-first-page check)",
+        "description": "4-page PDF → pdftopdf → all 4 pages preserved",
         "input": "sample_4page.pdf",
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
@@ -256,13 +199,14 @@ TEST_CASES: list[dict] = [
     },
     {
         "name": "pdftopdf_landscape_rotation",
-        "description": "Landscape PDF → pdftopdf → page must stay landscape (no spurious 90° rotation)",
+        "description": "Landscape PDF → pdftopdf → page must stay landscape",
         "input": "sample_landscape.pdf",
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
         "options": "",
         "orientation_check": "landscape",
+        "ssim_check": False,
     },
     {
         "name": "pdftopdf_number_up_2",
@@ -277,7 +221,7 @@ TEST_CASES: list[dict] = [
     },
     {
         "name": "pdftopdf_no_black_page",
-        "description": "2-page PDF → pdftopdf → no output page should be blank or all-black",
+        "description": "2-page PDF → pdftopdf → no output page blank or all-black",
         "input": "sample_2page.pdf",
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
@@ -287,7 +231,7 @@ TEST_CASES: list[dict] = [
     },
     {
         "name": "pdftopdf_cut_margins",
-        "description": "A3 PDF scaled to Letter → pdftopdf → all 4 corner marks preserved (no cut margins)",
+        "description": "A3 PDF scaled to Letter → pdftopdf → all 4 corner marks intact",
         "input": "sample_a3_corners.pdf",
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
@@ -314,8 +258,6 @@ def _run(cmd: list[str], stdin_bytes: bytes | None = None, timeout: int = 90) ->
 
 def _find_filter(name: str) -> str | None:
     destdir = os.environ.get("DESTDIR", "").rstrip("/")
-    # Also check GitHub Actions workspace staging directory, which ci-setup.sh
-    # commonly uses when it does `make install DESTDIR=$GITHUB_WORKSPACE/staging`
     ws = os.environ.get("GITHUB_WORKSPACE", "")
     staging_candidates = []
     if ws:
@@ -359,8 +301,9 @@ def run_via_filter_binary(filter_binary: str, input_path: Path, options: str = "
 def run_via_cupsfilter(input_path: Path, input_mime: str, output_mime: str, options: str = "") -> tuple[bytes | None, str]:
     cf = shutil.which("cupsfilter") or ("/usr/sbin/cupsfilter" if Path("/usr/sbin/cupsfilter").is_file() else None)
     if not cf:
-        return None, "cupsfilter not in PATH"
-    cmd = [cf, "-i", input_mime, "-o", output_mime]
+        return None, "cupsfilter not found"
+    # -i sets input MIME type, -m sets output MIME type, -o sets CUPS job options
+    cmd = [cf, "-i", input_mime, "-m", output_mime]
     for opt in options.split():
         cmd += ["-o", opt]
     cmd.append(str(input_path))
@@ -370,22 +313,26 @@ def run_via_cupsfilter(input_path: Path, input_mime: str, output_mime: str, opti
     return stdout, ""
 
 # ---------------------------------------------------------------------------
-# PDF → PNG rendering
+# PDF → PNG rendering (opaque RGB, no alpha channel)
 # ---------------------------------------------------------------------------
 
 def pdf_to_png(pdf_bytes: bytes, dpi: int = RENDER_DPI) -> bytes | None:
     gs = _find_gs()
     if not gs:
-        LOG.warning("Ghostscript not found — cannot render PDF to PNG")
+        LOG.error("Ghostscript not found — cannot render PDF to PNG")
         return None
     with tempfile.TemporaryDirectory() as tmpdir:
         pdf_path = Path(tmpdir) / "in.pdf"
-        out_tmpl  = Path(tmpdir) / "out-%04d.png"
+        out_tmpl = Path(tmpdir) / "out-%04d.png"
         pdf_path.write_bytes(pdf_bytes)
-        cmd = [gs, "-dNOPAUSE", "-dBATCH", "-dSAFER", "-dQUIET",
-               "-sDEVICE=pngalpha", f"-r{dpi}",
-               f"-sOutputFile={out_tmpl}",
-               "-dFirstPage=1", "-dLastPage=1", str(pdf_path)]
+        # Use png16m (opaque 24-bit RGB on white) instead of pngalpha so alpha
+        # compositing never turns transparent backgrounds black during grayscale conversion.
+        cmd = [
+            gs, "-dNOPAUSE", "-dBATCH", "-dSAFER", "-dQUIET",
+            "-sDEVICE=png16m", f"-r{dpi}",
+            f"-sOutputFile={out_tmpl}",
+            "-dFirstPage=1", "-dLastPage=1", str(pdf_path),
+        ]
         rc, _, err = _run(cmd)
         if rc != 0:
             LOG.error("Ghostscript failed: %s", err[:300])
@@ -398,15 +345,17 @@ def pdf_to_png(pdf_bytes: bytes, dpi: int = RENDER_DPI) -> bytes | None:
 # ---------------------------------------------------------------------------
 
 def check_pdf_page_count(pdf_bytes: bytes, expected: int) -> tuple[bool, str]:
-    """Verify exact page count using pdfinfo(1)."""
+    """Verify exact page count using pdfinfo(1). Fails if tool/parse fails."""
     pdfinfo = shutil.which("pdfinfo")
     if not pdfinfo:
-        return True, "pdfinfo not available — skipping page count check"
+        return False, "pdfinfo not found (required for page count check)"
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
         f.write(pdf_bytes)
         tmp = f.name
     try:
-        _, stdout, _ = _run([pdfinfo, tmp])
+        rc, stdout, err = _run([pdfinfo, tmp])
+        if rc != 0:
+            return False, f"pdfinfo failed ({rc}): {err[:200]}"
         for line in stdout.decode("utf-8", errors="replace").splitlines():
             if line.startswith("Pages:"):
                 actual = int(line.split(":")[1].strip())
@@ -416,26 +365,25 @@ def check_pdf_page_count(pdf_bytes: bytes, expected: int) -> tuple[bool, str]:
                     f"Page count {actual} ≠ expected {expected} — "
                     f"{'missing page(s)' if actual < expected else 'extra page(s)'}"
                 )
-        return True, "Could not parse page count"
-    except (ValueError, IndexError):
-        return True, "Could not parse pdfinfo output"
+        return False, "Could not parse 'Pages:' from pdfinfo output"
+    except (ValueError, IndexError) as exc:
+        return False, f"Failed to parse pdfinfo output: {exc}"
     finally:
         os.unlink(tmp)
 
 
 def check_page_orientation(pdf_bytes: bytes, expected: str) -> tuple[bool, str]:
-    """
-    Check first-page orientation via pdfinfo.
-    expected: 'landscape' or 'portrait'
-    """
+    """Check first-page orientation via pdfinfo. Fails if tool/parse fails."""
     pdfinfo = shutil.which("pdfinfo")
     if not pdfinfo:
-        return True, "pdfinfo not available — skipping orientation check"
+        return False, "pdfinfo not found (required for orientation check)"
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
         f.write(pdf_bytes)
         tmp = f.name
     try:
-        _, stdout, _ = _run([pdfinfo, tmp])
+        rc, stdout, err = _run([pdfinfo, tmp])
+        if rc != 0:
+            return False, f"pdfinfo failed ({rc}): {err[:200]}"
         for line in stdout.decode("utf-8", errors="replace").splitlines():
             if "Page size:" in line:
                 parts = line.split()
@@ -449,35 +397,31 @@ def check_page_orientation(pdf_bytes: bytes, expected: str) -> tuple[bool, str]:
                         f"Orientation {actual} ≠ expected {expected} — "
                         f"spurious 90° rotation detected"
                     )
-                except (IndexError, ValueError):
-                    pass
-        return True, "Could not determine orientation"
+                except (IndexError, ValueError) as exc:
+                    return False, f"Failed to parse Page size: {exc}"
+        return False, "Could not find 'Page size:' in pdfinfo output"
     finally:
         os.unlink(tmp)
 
 
 def check_no_blank_or_black_pages(pdf_bytes: bytes) -> tuple[bool, str]:
-    """
-    Render every page at low DPI and flag pages that are blank (>98% white)
-    or all-black (>98% black) — a telltale sign of a pdftopdf rendering failure.
-    Requires Ghostscript + numpy + PIL.
-    """
+    """Render every page and flag blank or all-black pages."""
     gs = _find_gs()
     if not gs:
-        return True, "Ghostscript not available — skipping blank/black page check"
-    if not (HAS_NUMPY and HAS_PIL):
-        return True, "numpy/PIL not available — skipping blank/black page check"
+        return False, "Ghostscript not found (required for blank/black page check)"
 
     with tempfile.TemporaryDirectory() as tmpdir:
         pdf_path = Path(tmpdir) / "in.pdf"
-        out_tmpl  = Path(tmpdir) / "page-%04d.png"
+        out_tmpl = Path(tmpdir) / "page-%04d.png"
         pdf_path.write_bytes(pdf_bytes)
-        cmd = [gs, "-dNOPAUSE", "-dBATCH", "-dSAFER", "-dQUIET",
-               "-sDEVICE=pnggray", "-r72",
-               f"-sOutputFile={out_tmpl}", str(pdf_path)]
+        cmd = [
+            gs, "-dNOPAUSE", "-dBATCH", "-dSAFER", "-dQUIET",
+            "-sDEVICE=pnggray", "-r72",
+            f"-sOutputFile={out_tmpl}", str(pdf_path),
+        ]
         rc, _, err = _run(cmd)
         if rc != 0:
-            return True, f"Ghostscript render error: {err[:200]}"
+            return False, f"Ghostscript render error ({rc}): {err[:200]}"
 
         pngs = sorted(Path(tmpdir).glob("page-*.png"))
         if not pngs:
@@ -500,22 +444,13 @@ def check_no_blank_or_black_pages(pdf_bytes: bytes) -> tuple[bool, str]:
 
 
 def check_margins_intact(pdf_bytes: bytes) -> tuple[bool, str]:
-    """
-    Verify that all 4 corner regions of page 1 contain dark ink (corner marks
-    drawn 18pt inside the source page), catching cut-margin / mis-scaling bugs.
-    """
+    """Verify all 4 corner regions of page 1 contain dark corner marks."""
     png_bytes = pdf_to_png(pdf_bytes, dpi=72)
     if png_bytes is None:
-        return True, "Ghostscript unavailable — skipping margin check"
-    if not (HAS_NUMPY and HAS_PIL):
-        return True, "numpy/PIL not available — skipping margin check"
+        return False, "Ghostscript failed to render PDF for margin check"
 
     arr = _load_gray(png_bytes)
-    if arr is None:
-        return True, "Could not decode PNG — skipping margin check"
-
     h, w = arr.shape
-    # Sample outer 15% corner strips on all 4 corners
     cw, ch = max(int(w * 0.15), 10), max(int(h * 0.15), 10)
     corners = {
         "top-left":     arr[:ch, :cw],
@@ -529,50 +464,102 @@ def check_margins_intact(pdf_bytes: bytes) -> tuple[bool, str]:
     return True, "All 4 corner margins intact ✓"
 
 # ---------------------------------------------------------------------------
-# Image-quality comparison (SSIM)
+# Image-quality comparison (SSIM — strict dimensions, full + content crop)
 # ---------------------------------------------------------------------------
 
-def _load_gray(png_bytes: bytes) -> "np.ndarray | None":
-    if not (HAS_NUMPY and HAS_PIL):
-        return None
-    import io
-    img = _PIL_Image.open(io.BytesIO(png_bytes)).convert("L")
-    return np.array(img)
+def _load_gray(png_bytes: bytes) -> np.ndarray:
+    """Load an opaque PNG from bytes as a uint8 grayscale array."""
+    img = _PIL_Image.open(io.BytesIO(png_bytes))
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        bg = _PIL_Image.new("RGB", img.size, (255, 255, 255))
+        bg.paste(img.convert("RGBA"), mask=img.convert("RGBA").split()[3])
+        img = bg
+    return np.array(img.convert("L"))
 
 
 def compute_ssim(png_a: bytes, png_b: bytes) -> tuple[float | None, str]:
-    if not (HAS_NUMPY and HAS_SKIMAGE and HAS_PIL):
-        return None, "scikit-image or Pillow not available"
+    """
+    Compare two PNGs using SSIM.
+    - Fails immediately if dimensions differ (no silent resizing).
+    - Computes both whole-page SSIM and content-bounding-box SSIM (min of the
+      two) so text changes on mostly-white pages are not diluted by margins.
+    """
     try:
         a = _load_gray(png_a)
         b = _load_gray(png_b)
-        if a is None or b is None:
-            return None, "Could not decode PNG"
         if a.shape != b.shape:
-            from skimage.transform import resize as _resize
-            b = (_resize(b.astype(float) / 255.0, a.shape) * 255).astype(np.uint8)
-        return float(_ssim(a, b, data_range=255)), ""
+            return None, f"Dimension mismatch: output {a.shape[1]}x{a.shape[0]} != reference {b.shape[1]}x{b.shape[0]}"
+
+        full_ssim = float(_ssim(a, b, data_range=255))
+
+        # Crop to the union bounding box of non-white pixels so whitespace
+        # margins don't mask small text/glyph differences.
+        mask = (a < 245) | (b < 245)
+        ys, xs = np.where(mask)
+        if len(ys) > 0:
+            y0, y1 = max(0, int(ys.min()) - 4), min(a.shape[0], int(ys.max()) + 5)
+            x0, x1 = max(0, int(xs.min()) - 4), min(a.shape[1], int(xs.max()) + 5)
+            if (y1 - y0) >= 7 and (x1 - x0) >= 7:
+                crop_ssim = float(_ssim(a[y0:y1, x0:x1], b[y0:y1, x0:x1], data_range=255))
+                return min(full_ssim, crop_ssim), ""
+
+        return full_ssim, ""
     except Exception as exc:  # noqa: BLE001
         return None, str(exc)
 
 # ---------------------------------------------------------------------------
-# Font-embedding / .notdef check
+# Font-embedding & glyph check (consistent (ok: bool, message: str) API)
 # ---------------------------------------------------------------------------
 
 def check_font_embedding(pdf_bytes: bytes) -> tuple[bool, str]:
+    """
+    Verify all fonts are embedded using pdffonts(1) by parsing the 'emb' column
+    specifically (never substring-matching 'no', which would false-positive on
+    'uni = no'), and check pdftotext for U+FFFD replacement characters.
+    Returns (ok: bool, detail_message: str).
+    """
     pdffonts = shutil.which("pdffonts")
     if not pdffonts:
-        return False, "pdffonts not found — skipping font check"
+        return False, "pdffonts not found (install poppler-utils)"
+
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
         f.write(pdf_bytes)
         tmp = f.name
     try:
-        _, stdout, _ = _run([pdffonts, tmp])
+        rc, stdout, err = _run([pdffonts, tmp])
+        if rc != 0:
+            return False, f"pdffonts failed ({rc}): {err[:200]}"
         lines = stdout.decode("utf-8", errors="replace").splitlines()
-        problems = [ln.strip() for ln in lines[2:] if ln.strip() and " no " in ln]
-        if problems:
-            return True, "Unembedded font(s):\n" + "\n".join(problems)
-        return False, "All fonts embedded ✓"
+        if len(lines) < 2:
+            return False, "Unexpected pdffonts output"
+
+        # Locate the 'emb' column index from the header line
+        header = lines[0]
+        emb_col = header.find("emb")
+        unembedded = []
+        for ln in lines[2:]:
+            if not ln.strip():
+                continue
+            if emb_col != -1 and len(ln) > emb_col:
+                emb_val = ln[emb_col:].split()[0]
+                if emb_val == "no":
+                    unembedded.append(ln.strip())
+            else:
+                # Fallback token check: columns from right are object, ID, uni, sub, emb
+                parts = ln.split()
+                if len(parts) >= 5 and parts[-5] == "no":
+                    unembedded.append(ln.strip())
+
+        if unembedded:
+            return False, "Unembedded font(s):\n" + "\n".join(unembedded)
+
+        pdftotext = shutil.which("pdftotext")
+        if pdftotext:
+            rc_t, txt_out, _ = _run([pdftotext, tmp, "-"])
+            if rc_t == 0 and "\ufffd" in txt_out.decode("utf-8", errors="replace"):
+                return False, "Replacement character U+FFFD found in extracted text"
+
+        return True, "All fonts embedded ✓"
     finally:
         os.unlink(tmp)
 
@@ -582,28 +569,30 @@ def check_font_embedding(pdf_bytes: bytes) -> tuple[bool, str]:
 
 class VisualTestRunner:
     def __init__(self, report_dir: Path, generate_refs: bool = False):
-        self.report_dir  = report_dir
+        self.report_dir = report_dir
         self.generate_refs = generate_refs
         self.results: list[dict] = []
         report_dir.mkdir(parents=True, exist_ok=True)
 
     def run_all(self) -> bool:
-        _setup_pdf_inputs()   # auto-generate PDF inputs
+        _setup_pdf_inputs()
         for tc in TEST_CASES:
             result = self._run_one(tc)
             self.results.append(result)
             self._log_result(result)
         self._write_json_report()
         self._write_html_report()
-        passed  = sum(1 for r in self.results if r["passed"])
-        failed  = sum(1 for r in self.results if not r["passed"] and not r.get("skipped"))
-        skipped = sum(1 for r in self.results if r.get("skipped"))
+        passed = sum(1 for r in self.results if r["passed"])
+        failed = sum(1 for r in self.results if not r["passed"])
         LOG.info("─" * 60)
-        LOG.info("TOTAL %d | PASS %d | FAIL %d | SKIP %d",
-                 len(self.results), passed, failed, skipped)
+        LOG.info("TOTAL %d | PASS %d | FAIL %d", len(self.results), passed, failed)
         return failed == 0
 
-    # ------------------------------------------------------------------
+    def _fail(self, r: dict, reason: str) -> dict:
+        r["passed"] = False
+        r["message"] = reason
+        return r
+
     def _run_one(self, tc: dict) -> dict:
         name       = tc["name"]
         input_path = INPUTS_DIR / tc["input"]
@@ -611,17 +600,18 @@ class VisualTestRunner:
 
         result: dict = {
             "name": name, "description": tc["description"],
-            "passed": False, "skipped": False,
-            "ssim": None, "hist_score": None,
+            "passed": False,
+            "ssim": None,
             "font_check": None, "extra_checks": [],
             "message": "",
         }
 
         if not input_path.exists():
-            return self._skip(result, f"Input missing: {tc['input']}")
+            return self._fail(result, f"Input missing: {tc['input']}")
 
         # --- Run filter ---
         output_bytes: bytes | None = None
+        err = ""
         fb = _find_filter(tc["filter"])
         if fb:
             output_bytes, err = run_via_filter_binary(fb, input_path, tc.get("options", ""))
@@ -629,128 +619,95 @@ class VisualTestRunner:
             output_bytes, err = run_via_cupsfilter(
                 input_path, tc["input_mime"], tc["output_mime"], tc.get("options", ""))
         if output_bytes is None:
-            return self._skip(result, f"Filter '{tc['filter']}' not available: {err}")
+            return self._fail(result, f"Filter '{tc['filter']}' unavailable/failed: {err}")
 
-        # Save raw output
         ext = tc["output_mime"].split("/")[-1].replace("x-", "")
-        raw_path = self.report_dir / f"{name}_output.{ext}"
-        raw_path.write_bytes(output_bytes)
+        (self.report_dir / f"{name}_output.{ext}").write_bytes(output_bytes)
 
-        # --- PDF-level regression checks (pdftopdf suite) ---
+        # --- PDF-level regression checks ---
         if tc["output_mime"] == "application/pdf":
-
             if "page_count_check" in tc:
                 ok, msg = check_pdf_page_count(output_bytes, tc["page_count_check"])
                 result["extra_checks"].append({"check": "page_count", "passed": ok, "msg": msg})
                 if not ok:
-                    result["passed"] = False
-                    result["message"] = msg
-                    return result
+                    return self._fail(result, msg)
 
             if tc.get("orientation_check"):
                 ok, msg = check_page_orientation(output_bytes, tc["orientation_check"])
                 result["extra_checks"].append({"check": "orientation", "passed": ok, "msg": msg})
                 if not ok:
-                    result["passed"] = False
-                    result["message"] = msg
-                    return result
+                    return self._fail(result, msg)
 
             if tc.get("blank_page_check"):
                 ok, msg = check_no_blank_or_black_pages(output_bytes)
                 result["extra_checks"].append({"check": "blank_black", "passed": ok, "msg": msg})
                 if not ok:
-                    result["passed"] = False
-                    result["message"] = msg
-                    return result
+                    return self._fail(result, msg)
 
             if tc.get("margin_check"):
                 ok, msg = check_margins_intact(output_bytes)
                 result["extra_checks"].append({"check": "margins", "passed": ok, "msg": msg})
                 if not ok:
-                    result["passed"] = False
-                    result["message"] = msg
-                    return result
+                    return self._fail(result, msg)
 
-        # --- Font-embedding check ---
-        if tc.get("notdef_check") and tc["output_mime"] == "application/pdf":
-            has_problem, detail = check_font_embedding(output_bytes)
-            result["font_check"] = detail
-            if has_problem:
-                result["passed"] = False
-                result["message"] = f".notdef regression: {detail}"
-                return result
+            if tc.get("font_check"):
+                ok, detail = check_font_embedding(output_bytes)
+                result["font_check"] = detail
+                if not ok:
+                    return self._fail(result, f"Font check failed: {detail}")
 
         # --- Convert to PNG for SSIM comparison ---
         if tc["output_mime"] == "application/pdf":
             png_bytes = pdf_to_png(output_bytes)
             if png_bytes is None:
-                # PDF-level checks passed; skip SSIM gracefully
-                return self._skip_ssim(result, "Ghostscript unavailable")
+                return self._fail(result, "Ghostscript failed/unavailable — cannot render PDF to PNG")
         elif tc["output_mime"] == "image/png":
             png_bytes = output_bytes
         else:
-            return self._skip(result, f"No PNG converter for {tc['output_mime']}")
+            return self._fail(result, f"No PNG converter for {tc['output_mime']}")
 
         (self.report_dir / f"{name}_output.png").write_bytes(png_bytes)
 
-        # --- Generate reference OR compare ---
         if self.generate_refs:
             REFS_DIR.mkdir(parents=True, exist_ok=True)
             ref_path.write_bytes(png_bytes)
-            result["passed"]  = True
+            result["passed"] = True
             result["message"] = f"Reference saved → {ref_path.name}"
             return result
 
-        if not ref_path.exists():
-            # No reference yet — treat as "needs reference" skip,
-            # but still mark PASS so structure-only tests (page count, etc.) are counted.
-            result["passed"]  = True
-            result["message"] = "No SSIM reference — run --generate-refs (structural checks passed)"
-            result["skipped"] = False
+        if not tc.get("ssim_check", True) and not self.generate_refs:
+            result["passed"] = True
+            result["message"] = "Structural checks passed ✓"
             return result
 
-        ref_bytes  = ref_path.read_bytes()
+        if not ref_path.exists():
+            return self._fail(result, f"Missing reference image: {ref_path.name}")
+
+        ref_bytes = ref_path.read_bytes()
         ssim_score, err = compute_ssim(png_bytes, ref_bytes)
         result["ssim"] = ssim_score
         if ssim_score is None:
-            return self._skip_ssim(result, f"SSIM unavailable: {err}")
+            return self._fail(result, err)
         if ssim_score >= SSIM_THRESHOLD:
-            result["passed"]  = True
+            result["passed"] = True
             result["message"] = f"SSIM {ssim_score:.4f} ≥ {SSIM_THRESHOLD} ✓"
         else:
-            result["passed"]  = False
+            result["passed"] = False
             result["message"] = f"SSIM {ssim_score:.4f} < {SSIM_THRESHOLD} — quality degraded"
         return result
 
-    # ------------------------------------------------------------------
-    @staticmethod
-    def _skip(r: dict, reason: str) -> dict:
-        r["skipped"] = True
-        r["passed"]  = True
-        r["message"] = reason
-        return r
-
-    @staticmethod
-    def _skip_ssim(r: dict, reason: str) -> dict:
-        """PDF checks passed but SSIM unavailable — still a pass."""
-        r["passed"]  = True
-        r["message"] = reason
-        return r
-
     @staticmethod
     def _log_result(r: dict) -> None:
-        tag = "SKIP" if r.get("skipped") else ("PASS" if r["passed"] else "FAIL")
-        LOG.info("[%s] %-40s %s", tag, r["name"], r["message"])
+        tag = "PASS" if r["passed"] else "FAIL"
+        LOG.info("[%s] %-35s %s", tag, r["name"], r["message"])
 
-    # ------------------------------------------------------------------
     def _write_json_report(self) -> None:
         report = {
             "timestamp":      datetime.now(timezone.utc).isoformat(),
             "ssim_threshold": SSIM_THRESHOLD,
             "total":   len(self.results),
             "passed":  sum(1 for r in self.results if r["passed"]),
-            "failed":  sum(1 for r in self.results if not r["passed"] and not r.get("skipped")),
-            "skipped": sum(1 for r in self.results if r.get("skipped")),
+            "failed":  sum(1 for r in self.results if not r["passed"]),
             "results": self.results,
         }
         (self.report_dir / "visual_test_report.json").write_text(
@@ -759,33 +716,18 @@ class VisualTestRunner:
     def _write_html_report(self) -> None:
         rows = ""
         for r in self.results:
-            if r.get("skipped"):
-                badge = '<span class="badge skip">SKIP</span>'
-            elif r["passed"]:
-                badge = '<span class="badge pass">PASS</span>'
-            else:
-                badge = '<span class="badge fail">FAIL</span>'
-
+            badge = '<span class="badge pass">PASS</span>' if r["passed"] else '<span class="badge fail">FAIL</span>'
             ssim_str  = f"{r['ssim']:.4f}" if r["ssim"] is not None else "—"
             font_str  = (r["font_check"] or "—")[:100]
             extra_str = "; ".join(
                 f"{c['check']}: {'✓' if c['passed'] else '✗'} {c['msg'][:60]}"
                 for c in r.get("extra_checks", [])
             ) or "—"
-
-            ref_img = (
-                f'<img src="../tests/visual_references/{r["name"]}.png" '
-                f'width="160" onerror="this.style.display=\'none\'">'
-            )
-            out_img = (
-                f'<img src="{r["name"]}_output.png" '
-                f'width="160" onerror="this.style.display=\'none\'">'
-            )
-
+            ref_img = f'<img src="../tests/visual_references/{r["name"]}.png" width="160" onerror="this.style.display=\'none\'">'
+            out_img = f'<img src="{r["name"]}_output.png" width="160" onerror="this.style.display=\'none\'">'
             rows += f"""
             <tr>
-              <td><strong>{r["name"]}</strong><br>
-                  <small style="color:#555">{r["description"]}</small></td>
+              <td><strong>{r["name"]}</strong><br><small style="color:#555">{r["description"]}</small></td>
               <td>{badge}</td><td>{ssim_str}</td>
               <td><small>{r.get("message","")}</small></td>
               <td><small>{extra_str}</small></td>
@@ -797,24 +739,21 @@ class VisualTestRunner:
         passed = sum(1 for r in self.results if r["passed"])
         failed = total - passed
         sc = "#2a9d2a" if failed == 0 else "#c0392b"
-
         html = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>libcupsfilters Visual Quality Report</title>
 <style>
   body {{font-family:sans-serif;margin:24px;color:#222}}
   h1 {{font-size:1.4rem}}
-  .summary {{background:{sc};color:#fff;padding:8px 18px;border-radius:6px;
-             display:inline-block;font-weight:600}}
+  .summary {{background:{sc};color:#fff;padding:8px 18px;border-radius:6px;display:inline-block;font-weight:600}}
   table {{border-collapse:collapse;width:100%;margin-top:20px;font-size:.85rem}}
   th,td {{border:1px solid #ddd;padding:7px 10px;vertical-align:top}}
   th {{background:#f0f0f0}}
   tr:nth-child(even) {{background:#fafafa}}
-  .badge {{display:inline-block;padding:2px 10px;border-radius:4px;
-           font-weight:600;font-size:.8rem;color:#fff}}
-  .pass {{background:#27ae60}} .fail {{background:#c0392b}} .skip {{background:#7f8c8d}}
+  .badge {{display:inline-block;padding:2px 10px;border-radius:4px;font-weight:600;font-size:.8rem;color:#fff}}
+  .pass {{background:#27ae60}} .fail {{background:#c0392b}}
 </style></head><body>
-<h1>🖨 libcupsfilters Visual Output Quality Report</h1>
+<h1>libcupsfilters Visual Output Quality Report</h1>
 <p>Generated: <strong>{datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}</strong>
    | SSIM threshold: <strong>{SSIM_THRESHOLD}</strong></p>
 <p class="summary">{passed}/{total} passed | {failed} failed</p>
@@ -825,9 +764,6 @@ class VisualTestRunner:
 </body></html>"""
         (self.report_dir / "visual_test_report.html").write_text(html, encoding="utf-8")
 
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Visual output quality tests for libcupsfilters")
@@ -840,7 +776,6 @@ def main() -> None:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(levelname)s  %(message)s",
     )
-
     runner = VisualTestRunner(Path(args.report_dir), generate_refs=args.generate_refs)
     ok = runner.run_all()
     sys.exit(0 if ok else 1)

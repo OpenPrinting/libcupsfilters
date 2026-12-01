@@ -6,10 +6,6 @@
 #                  master), 3.x (OpenPrinting/libcups master)
 # All the per-combination work lives in ci/ci-setup.sh so the legs differ only
 # in which CUPS is provided and whether they run under emulation.
-#
-# Visual output quality tests run after the functional tests in every native
-# job and (best-effort) in every emulated job, exercising the full
-# architecture × CUPS-version matrix as requested.
 name: Build and Test (Multi-Architecture, Multi-CUPS)
 
 on:
@@ -48,7 +44,6 @@ jobs:
 
     runs-on: ${{ matrix.runs-on }}
     name: Build & Test (${{ matrix.arch }}, ${{ matrix.cups }})
-    # Building CUPS 2.5 / libcups3 from source under QEMU is slow; allow plenty.
     timeout-minutes: 360
 
     steps:
@@ -71,25 +66,26 @@ jobs:
           sh ci/ci-setup.sh build-libcupsfilters
 
       - name: Autopkgtest (DESTDIR staging, native)
-        # Run the downstream autopkgtest suite (consumer compile/link/run +
-        # functionality) against every CUPS version under test.
         if: matrix.use-qemu == false
         run: |
           set -ex
           make test-autopkgtest V=1
 
       # ------------------------------------------------------------------
-      # Visual output quality tests (native) — runs in the full matrix so
-      # architecture- and CUPS-version-specific rendering regressions are caught.
-      # continue-on-error so a visual failure never blocks a build failure.
+      # Visual & end-to-end CUPS pipeline tests (Native, system-2x)
+      # Install distro cups/cups-filters ONLY on system-2x so we never
+      # overwrite the custom-built CUPS 2.5 on source-2.5.x.
+      # Then install THIS PR's freshly built libcupsfilters into /usr/local
+      # and run ldconfig so filters and cupsd link against the PR's library.
       # ------------------------------------------------------------------
-      - name: Install visual test dependencies (Native)
-        if: matrix.use-qemu == false
+      - name: Install visual test dependencies (Native, system-2x)
+        if: matrix.use-qemu == false && matrix.cups == 'system-2x'
         run: |
           set -ex
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
               cups \
+              cups-filters \
               ghostscript \
               poppler-utils \
               python3-numpy \
@@ -98,37 +94,39 @@ jobs:
               python3-scipy \
               python3-opencv \
               libvips-dev
+          # Ensure freshly built libcupsfilters from this PR overrides distro libcupsfilters
+          sudo make install
+          sudo ldconfig
+          ldd /usr/lib/cups/filter/pdftopdf | grep libcupsfilters || true
 
-      - name: Run visual output quality tests (Native)
-        if: matrix.use-qemu == false
-        continue-on-error: true
+      - name: Run visual output quality tests (Native, system-2x)
+        if: matrix.use-qemu == false && matrix.cups == 'system-2x'
         run: |
           set -ex
           python3 tests/run_visual_tests.py \
             --report-dir visual-report-${{ matrix.arch }}-${{ matrix.cups }} \
             --verbose
 
-      # End-to-end CUPS + IPP pipeline visual testing via OpenPrinting/go-mfp's mfp-test.
-      # Runs on legs that provide cupsd + lpadmin (system-2x and source-2.5.x);
-      # source-3.x only builds libcups3 without cupsd.
-      - name: Setup Go for mfp-test (Native)
-        if: matrix.use-qemu == false && matrix.cups != 'source-3.x'
+      - name: Setup Go for go-mfp-test (Native, system-2x)
+        if: matrix.use-qemu == false && matrix.cups == 'system-2x'
         uses: actions/setup-go@v5
         with:
           go-version: 'stable'
 
-      - name: Run mfp-test end-to-end CUPS pipeline tests (Native)
-        if: matrix.use-qemu == false && matrix.cups != 'source-3.x'
-        continue-on-error: true
+      - name: Run go-mfp-test end-to-end CUPS pipeline tests (Native, system-2x)
+        if: matrix.use-qemu == false && matrix.cups == 'system-2x'
         run: |
           set -ex
-          sudo service cups start || sudo cupsd || true
+          sudo service cups start || sudo cupsd
+          # Pinned commit of OpenPrinting/go-mfp-test for reproducible CI
+          git clone https://github.com/OpenPrinting/go-mfp-test.git /tmp/go-mfp-test
+          git -C /tmp/go-mfp-test checkout 1c7d0add57f83333c1331ca7728bc29392eb3adb
           git clone --depth 1 https://github.com/OpenPrinting/go-mfp.git /tmp/go-mfp
-          cd /tmp/go-mfp
+          cd /tmp/go-mfp-test
           go build -o mfp-test ./cmd/mfp-test
           mkdir -p "${GITHUB_WORKSPACE}/visual-report-${{ matrix.arch }}-${{ matrix.cups }}"
           sudo ./mfp-test \
-            -m modeling/examples/Kyocera-ECOSYS-M2040dn.py \
+            -m /tmp/go-mfp/modeling/examples/Kyocera-ECOSYS-M2040dn.py \
             --quick \
             -o "${GITHUB_WORKSPACE}/visual-report-${{ matrix.arch }}-${{ matrix.cups }}/mfp-test-report.json"
 
@@ -159,9 +157,10 @@ jobs:
           install: |
             apt-get update --fix-missing -y
             DEBIAN_FRONTEND=noninteractive apt-get install -y tzdata ca-certificates git
-            # Visual test deps (best-effort; don't abort if unavailable)
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-                ghostscript poppler-utils python3-numpy python3-pil python3-skimage || true
+            if [ "${{ matrix.cups }}" = "system-2x" ]; then
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                  cups-filters ghostscript poppler-utils python3-numpy python3-pil python3-skimage
+            fi
           run: |
             set -ex
             export CUPS_KIND="${{ matrix.cups }}"
@@ -171,8 +170,11 @@ jobs:
             sh ci/ci-setup.sh pdfio
             sh ci/ci-setup.sh build-libcupsfilters
             make test-autopkgtest V=1
-            # Visual quality tests — best-effort on emulated architectures
-            python3 tests/run_visual_tests.py --report-dir visual-report || true
+            if [ "${{ matrix.cups }}" = "system-2x" ]; then
+              make install
+              ldconfig
+              python3 tests/run_visual_tests.py --report-dir visual-report --verbose
+            fi
 
       - name: Upload test artifacts (Emulated)
         if: matrix.use-qemu == true && always()
