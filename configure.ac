@@ -385,7 +385,7 @@ AS_IF([test x"$with_fontconfig" != "xno" && test "x$enable_texttopdf" != "xno"],
   PKG_CHECK_MODULES([FONTCONFIG], [fontconfig >= 2.0.0])
 ])
 m4_define([PDFIO_MIN_REQUIRED],
-          m4_esyscmd_s([sed -n 's/^PDFIO_MIN_VERSION=//p' ci/dependency-versions.env]))
+          m4_esyscmd_s([sed -n 's/^PDFIO_MIN_VERSION=//p' dependency-versions]))
 PDFIO_MIN_VERSION="PDFIO_MIN_REQUIRED"
 AC_SUBST([PDFIO_MIN_VERSION])
 PKG_CHECK_MODULES([LIBPDFIO], [pdfio >= PDFIO_MIN_REQUIRED])
