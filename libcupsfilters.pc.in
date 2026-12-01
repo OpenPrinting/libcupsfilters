@@ -7,7 +7,7 @@ Name: libcupsfilters
 Description: Library providing everything for filtering/converting print/scan job data
 Version: @VERSION@
 
-Requires: pdfio >= 1.6.4
+Requires: pdfio >= @PDFIO_MIN_VERSION@
 Libs: -L${libdir} -lcupsfilters
 Libs.private: @CUPS_LIBS@ @LIBJPEG_LIBS@ @LIBPNG_LIBS@ @LIBTIFF_LIBS@
 Cflags: -I${includedir}/cupsfilters -I${includedir} @CUPS_CFLAGS@

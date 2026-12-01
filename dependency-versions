@@ -1,0 +1,4 @@
+# Minimum dependency versions needed to configure libcupsfilters.
+# Keep this file shell-compatible so source-based consumers can read it before
+# libcupsfilters itself has been configured or installed.
+PDFIO_MIN_VERSION=1.6.7
