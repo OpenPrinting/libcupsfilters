@@ -168,13 +168,14 @@ TEST_CASES: list[dict] = [
     },
     {
         "name": "unicode_text_to_pdf",
-        "description": "UTF-8 Unicode text → PDF — font embedding + glyph check",
+        "description": "UTF-8 Unicode text → PDF — glyph extraction & blank-page check",
         "input": "sample_unicode.txt",
         "input_mime": "text/plain",
         "output_mime": "application/pdf",
         "filter": "texttopdf",
         "options": "cpi=10 lpi=6",
-        "font_check": True,
+        "glyph_check": True,
+        "blank_page_check": True,
         "ssim_check": False,
     },
     {
@@ -199,13 +200,14 @@ TEST_CASES: list[dict] = [
     },
     {
         "name": "pdftopdf_landscape_rotation",
-        "description": "Landscape PDF → pdftopdf → page must stay landscape",
-        "input": "sample_landscape.pdf",
+        "description": "Portrait PDF with orientation-requested=4 → pdftopdf → must rotate 90° to landscape",
+        "input": "sample_4page.pdf",
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
-        "options": "",
+        "options": "orientation-requested=4",
         "orientation_check": "landscape",
+        "blank_page_check": True,
         "ssim_check": False,
     },
     {
@@ -373,7 +375,10 @@ def check_pdf_page_count(pdf_bytes: bytes, expected: int) -> tuple[bool, str]:
 
 
 def check_page_orientation(pdf_bytes: bytes, expected: str) -> tuple[bool, str]:
-    """Check first-page orientation via pdfinfo. Fails if tool/parse fails."""
+    """
+    Check effective first-page orientation via pdfinfo, accounting for both
+    MediaBox dimensions ('Page size:') and rotation ('Page rot:').
+    """
     pdfinfo = shutil.which("pdfinfo")
     if not pdfinfo:
         return False, "pdfinfo not found (required for orientation check)"
@@ -384,22 +389,31 @@ def check_page_orientation(pdf_bytes: bytes, expected: str) -> tuple[bool, str]:
         rc, stdout, err = _run([pdfinfo, tmp])
         if rc != 0:
             return False, f"pdfinfo failed ({rc}): {err[:200]}"
+        w = h = None
+        rot = 0
         for line in stdout.decode("utf-8", errors="replace").splitlines():
             if "Page size:" in line:
                 parts = line.split()
                 try:
                     w = float(parts[2])
                     h = float(parts[4])
-                    actual = "landscape" if w > h else "portrait"
-                    if actual == expected:
-                        return True, f"Orientation {actual} matches expected ✓"
-                    return False, (
-                        f"Orientation {actual} ≠ expected {expected} — "
-                        f"spurious 90° rotation detected"
-                    )
                 except (IndexError, ValueError) as exc:
                     return False, f"Failed to parse Page size: {exc}"
-        return False, "Could not find 'Page size:' in pdfinfo output"
+            elif "Page rot:" in line:
+                try:
+                    rot = int(line.split(":")[1].strip()) % 360
+                except (IndexError, ValueError):
+                    pass
+        if w is None or h is None:
+            return False, "Could not find 'Page size:' in pdfinfo output"
+        effective_landscape = (w > h) ^ (rot in (90, 270))
+        actual = "landscape" if effective_landscape else "portrait"
+        if actual == expected:
+            return True, f"Orientation {actual} (size={w:.0f}x{h:.0f}, rot={rot}°) matches expected ✓"
+        return False, (
+            f"Orientation {actual} (size={w:.0f}x{h:.0f}, rot={rot}°) ≠ expected {expected} — "
+            f"rotation regression detected"
+        )
     finally:
         os.unlink(tmp)
 
@@ -649,6 +663,26 @@ class VisualTestRunner:
                 result["extra_checks"].append({"check": "margins", "passed": ok, "msg": msg})
                 if not ok:
                     return self._fail(result, msg)
+
+            if tc.get("glyph_check"):
+                pdftotext = shutil.which("pdftotext")
+                if not pdftotext:
+                    return self._fail(result, "pdftotext not found (install poppler-utils)")
+                with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+                    tf.write(output_bytes)
+                    tmp_pdf = tf.name
+                try:
+                    rc_t, txt_out, err_t = _run([pdftotext, tmp_pdf, "-"])
+                    if rc_t != 0:
+                        return self._fail(result, f"pdftotext failed ({rc_t}): {err_t[:200]}")
+                    extracted = txt_out.decode("utf-8", errors="replace")
+                    if "\ufffd" in extracted:
+                        return self._fail(result, "Replacement character U+FFFD found in extracted text")
+                    if not extracted.strip():
+                        return self._fail(result, "No text extracted from unicode_text_to_pdf output")
+                    result["font_check"] = "Glyph extraction OK (no U+FFFD) ✓"
+                finally:
+                    os.unlink(tmp_pdf)
 
             if tc.get("font_check"):
                 ok, detail = check_font_embedding(output_bytes)
