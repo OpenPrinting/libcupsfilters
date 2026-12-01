@@ -2607,7 +2607,8 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   // the page's real (post-/Rotate) visual dimensions -- a landscape page
   // saved with a portrait MediaBox and /Rotate 90 is still landscape for
   // this decision, not portrait.
-  matrix_rotatex90(rotate_m, page_rotate);
+  // /Rotate turns the page clockwise, matrix_rotatex90() counter-clockwise.
+  matrix_rotatex90(rotate_m, -page_rotate);
   visual_box = matrix_transform_rect(rotate_m, raw_box);
 
   if (((visual_box.x2 - visual_box.x1) > (visual_box.y2 - visual_box.y1) && cwidth < cheight) ||
@@ -2616,7 +2617,7 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   else
     fit_swap = false;
 
-  effective_rotate = ((page_rotate + (fit_swap ? 90 : 0)) % 360 + 360) % 360;
+  effective_rotate = ((fit_swap ? 90 : 0) - page_rotate + 360) % 360;
 
   matrix_rotatex90(rotate_m, effective_rotate);
   final_box     = matrix_transform_rect(rotate_m, raw_box);

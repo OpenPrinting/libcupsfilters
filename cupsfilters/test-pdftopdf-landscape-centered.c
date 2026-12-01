@@ -5,9 +5,10 @@
 //
 // Usage:
 //
-//   test-pdftopdf-landscape-centered make INPUT.pdf WIDTH HEIGHT
+//   test-pdftopdf-landscape-centered make INPUT.pdf WIDTH HEIGHT [ROTATE]
 //       Write a one-page test document of WIDTH x HEIGHT points showing
-//       "Page 1".  The content itself contains no "cm" operator.
+//       "Page 1", with /Rotate ROTATE if given.  The content itself
+//       contains no "cm" operator.
 //
 //   test-pdftopdf-landscape-centered box OUTPUT.pdf WIDTH HEIGHT
 //       Print the rectangle "x0 y0 x1 y1" that pdftopdf's OUTPUT.pdf places
@@ -15,6 +16,11 @@
 //       mapped through the "cm" operators that are in effect where the
 //       input page's content starts on the first output page: at the first
 //       "BT" operator (pdftopdf copies the content inline) or "Do" operator.
+//
+//   test-pdftopdf-landscape-centered up OUTPUT.pdf
+//       Print the direction "dx dy" that the top of the input page's
+//       content points to on the first output page, using the same "cm"
+//       operators.
 //
 // Copyright © 2026 by OpenPrinting
 //
@@ -36,7 +42,8 @@
 static int				// O - Exit status
 make_input(const char *filename,	// I - Output filename
            double     width,		// I - Page width in points
-           double     height)		// I - Page height in points
+           double     height,		// I - Page height in points
+           int        rotate)		// I - Page rotation
 {
   pdfio_rect_t	media;			// Page size
   pdfio_file_t	*pdf;			// Output file
@@ -65,6 +72,8 @@ make_input(const char *filename,	// I - Output filename
 
   dict = pdfioDictCreate(pdf);
   pdfioPageDictAddFont(dict, "F1", font);
+  if (rotate)
+    pdfioDictSetNumber(dict, "Rotate", rotate);
 
   if ((st = pdfioFileCreatePage(pdf, dict)) == NULL)
   {
@@ -114,7 +123,8 @@ concat(double       ctm[6],		// IO - Current transformation matrix
 static int				// O - Exit status
 print_box(const char *filename,		// I - pdftopdf output
           double     width,		// I - Input page width
-          double     height)		// I - Input page height
+          double     height,		// I - Input page height
+          bool       up)		// I - Print the content's up direction?
 {
   pdfio_file_t	*pdf;			// Output file
   pdfio_obj_t	*page;			// First page
@@ -245,6 +255,12 @@ print_box(const char *filename,		// I - pdftopdf output
     return (1);
   }
 
+  if (up)
+  {
+    printf("%.3f %.3f\n", ctm[2], ctm[3]);
+    return (0);
+  }
+
   corners[0][0] = 0.0;   corners[0][1] = 0.0;
   corners[1][0] = width; corners[1][1] = 0.0;
   corners[2][0] = 0.0;   corners[2][1] = height;
@@ -282,12 +298,15 @@ int					// O - Exit status
 main(int  argc,				// I - Number of command-line args
      char *argv[])			// I - Command-line arguments
 {
-  if (argc == 5 && !strcmp(argv[1], "make"))
-    return (make_input(argv[2], atof(argv[3]), atof(argv[4])));
+  if ((argc == 5 || argc == 6) && !strcmp(argv[1], "make"))
+    return (make_input(argv[2], atof(argv[3]), atof(argv[4]), argc == 6 ? atoi(argv[5]) : 0));
   else if (argc == 5 && !strcmp(argv[1], "box"))
-    return (print_box(argv[2], atof(argv[3]), atof(argv[4])));
+    return (print_box(argv[2], atof(argv[3]), atof(argv[4]), false));
+  else if (argc == 3 && !strcmp(argv[1], "up"))
+    return (print_box(argv[2], 0.0, 0.0, true));
 
-  fprintf(stderr, "Usage: %s make INPUT.pdf WIDTH HEIGHT\n"
-                  "       %s box OUTPUT.pdf WIDTH HEIGHT\n", argv[0], argv[0]);
+  fprintf(stderr, "Usage: %s make INPUT.pdf WIDTH HEIGHT [ROTATE]\n"
+                  "       %s box OUTPUT.pdf WIDTH HEIGHT\n"
+                  "       %s up OUTPUT.pdf\n", argv[0], argv[0], argv[0]);
   return (1);
 }
