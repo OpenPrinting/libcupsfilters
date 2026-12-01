@@ -114,6 +114,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-duplex-blank-page.sh \
 	cupsfilters/test-pdftopdf-single-document-new-sheet.sh \
 	cupsfilters/test-pdftopdf-landscape-centered.sh \
+	cupsfilters/test-pdftopdf-rotate-upright.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
@@ -179,6 +180,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-duplex-blank-page.sh \
 	cupsfilters/test-pdftopdf-single-document-new-sheet.sh \
 	cupsfilters/test-pdftopdf-landscape-centered.sh \
+	cupsfilters/test-pdftopdf-rotate-upright.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
