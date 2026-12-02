@@ -609,12 +609,16 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
     int		first, last;		// First and last page
 
     ptr = value;
-    while (ptr && *ptr && isdigit(*ptr & 255))
+    while (ptr && *ptr && (isdigit(*ptr & 255) || *ptr == '-'))
     {
-      first = (int)strtol(ptr, (char **)&ptr, 10);
+      // "-N" means pages 1 to N, "N-" page N to the end
+      first = *ptr == '-' ? 1 : (int)strtol(ptr, (char **)&ptr, 10);
 
       if (ptr && *ptr == '-')
-        last = (int)strtol(ptr + 1, (char **)&ptr, 10);
+      {
+        ptr ++;
+        last = isdigit(*ptr & 255) ? (int)strtol(ptr, (char **)&ptr, 10) : INT_MAX;
+      }
       else
         last = first;
 
