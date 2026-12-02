@@ -797,6 +797,7 @@ gs_spawn (const char *filename,
 {
   char *argument;
   char buf[BUFSIZ];
+  char gspath[1024];
   char **gsargv;
   const char* apos;
   int infds[2], errfds[2];
@@ -972,7 +973,11 @@ gs_spawn (const char *filename,
     }
 
     // Execute Ghostscript command line ...
-    execvpe(filename, gsargv, envp);
+    // execvpe() is a GNU extension, search $PATH ourselves like CUPS does
+    if (!strchr(filename, '/') &&
+	cupsFileFind(filename, getenv("PATH"), 1, gspath, sizeof(gspath)))
+      filename = gspath;
+    execve(filename, gsargv, envp);
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterGhostscript: Unable to launch Ghostscript: %s: %s",
 		 filename, strerror(errno));
