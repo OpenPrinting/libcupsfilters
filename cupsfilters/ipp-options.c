@@ -267,38 +267,32 @@ static const char		*skip_collection(const char *s);
 #endif // CUPS_VERSION_MAJOR == 2 && CUPS_VERSION_MINOR < 5
 static cf_filter_override_t	*copy_override(cf_filter_override_t *is);
 static const char		*get_option(const char *name, size_t num_options, cups_option_t *options);
+static bool			in_ranges(cf_filter_range_t *ranges, size_t num_ranges, int page);
 static bool			parse_media(const char *value, cups_media_t *media);
+static void			parse_ranges(const char *value, cf_filter_range_t *ranges, size_t *num_ranges);
 
 
 //
-// 'cfFilterOptionsIsPageInRange()' - Check whether a page number is included in the "page-ranges" value(s).
+// 'cfFilterOptionsIsInputPageInRange()' - Check whether an input page number is included in the "input-page-ranges" value(s).
+//
+
+bool	       // O - `true` if page in ranges, `false` otherwise
+cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo,  // I - IPP options
+                                  int           page)	      // I - Input page number (starting at 1)
+{
+  return (!ippo || in_ranges(ippo->input_page_ranges, ippo->num_input_page_ranges, page));
+}
+
+
+//
+// 'cfFilterOptionsIsPageInRange()' - Check whether an output page number is included in the "page-ranges" value(s).
 //
 
 bool	       // O - `true` if page in ranges, `false` otherwise
 cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo,  // I - IPP options
-                             int           page)	 // I - Page number (starting at 1)
+                             int           page)	 // I - Output page number (starting at 1)
 {
-  size_t	i;			        // Looping var
-
-  if (!ippo)
-    return (true);
-
-  if (ippo->page_set == CF_FILTER_PAGESET_ODD && (page % 2) == 0)
-    return (false); 
-
-  if (ippo->page_set == CF_FILTER_PAGESET_EVEN && (page % 2) != 0)
-    return (false);
-
-  if (ippo->num_page_ranges == 0)
-    return (true);
-
-  for (i = 0; i < ippo->num_page_ranges; i ++)
-  {
-    if (page >= ippo->page_ranges[i].lower && page <= ippo->page_ranges[i].upper)
-      return (true);
-  }
-
-  return (false);
+  return (!ippo || in_ranges(ippo->page_ranges, ippo->num_page_ranges, page));
 }
 
 
@@ -622,40 +616,13 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
     }
   }
 
-  // "input-page-ranges" selects pages of the input document, which is what
-  // the ranges below do, so it is another name for them here (Issue #241)...
-  if ((value = get_option("input-page-ranges", num_options, options)) != NULL ||
-      (value = get_option("page-ranges", num_options, options)) != NULL)
-  {
-    // Parse comma-delimited page ranges...
-    const char	*ptr;			// Pointer into value
-    int		first, last;		// First and last page
+  // "input-page-ranges" selects input pages before number-up, booklet, ...,
+  // "page-ranges" the output pages after them, like in 2.1.x...
+  if ((value = get_option("input-page-ranges", num_options, options)) != NULL)
+    parse_ranges(value, ippo->input_page_ranges, &ippo->num_input_page_ranges);
 
-    ptr = value;
-    while (ptr && *ptr && (isdigit(*ptr & 255) || *ptr == '-'))
-    {
-      // "-N" means pages 1 to N, "N-" page N to the end
-      first = *ptr == '-' ? 1 : (int)strtol(ptr, (char **)&ptr, 10);
-
-      if (ptr && *ptr == '-')
-      {
-        ptr ++;
-        last = isdigit(*ptr & 255) ? (int)strtol(ptr, (char **)&ptr, 10) : INT_MAX;
-      }
-      else
-        last = first;
-
-      if (ippo->num_page_ranges < (sizeof(ippo->page_ranges) / sizeof(ippo->page_ranges[0])))
-      {
-        ippo->page_ranges[ippo->num_page_ranges].lower = first;
-        ippo->page_ranges[ippo->num_page_ranges].upper = last;
-        ippo->num_page_ranges ++;
-      }
-
-      if (ptr && *ptr == ',')
-        ptr ++;
-    }
-  }
+  if ((value = get_option("page-ranges", num_options, options)) != NULL)
+    parse_ranges(value, ippo->page_ranges, &ippo->num_page_ranges);
 
   if ((value = get_option("print-color-mode", num_options, options)) != NULL)
     cupsCopyString(ippo->print_color_mode, value, sizeof(ippo->print_color_mode));
@@ -1026,6 +993,32 @@ get_option(const char    *name,		// I - Attribute name
 
 
 //
+// 'in_ranges()' - Check whether a page number is in the ranges, all pages
+//                 are when there are no ranges.
+//
+
+static bool				// O - `true` if page in ranges
+in_ranges(cf_filter_range_t *ranges,	// I - Ranges
+          size_t            num_ranges,	// I - Number of ranges
+          int               page)	// I - Page number (starting at 1)
+{
+  size_t	i;			// Looping var
+
+
+  if (num_ranges == 0)
+    return (true);
+
+  for (i = 0; i < num_ranges; i ++)
+  {
+    if (page >= ranges[i].lower && page <= ranges[i].upper)
+      return (true);
+  }
+
+  return (false);
+}
+
+
+//
 // 'parse_media()' - Parse a media/media-col value.
 //
 
@@ -1168,5 +1161,45 @@ parse_media(const char   *value,	// I - "media" or "media-col" value
 
   // Return...
   return (ret);
+}
+
+
+//
+// 'parse_ranges()' - Parse comma-delimited page ranges.
+//
+
+static void
+parse_ranges(const char        *value,		// I  - "page-ranges" value
+             cf_filter_range_t *ranges,		// O  - Ranges (100 entries)
+             size_t            *num_ranges)	// IO - Number of ranges
+{
+  const char	*ptr;				// Pointer into value
+  int		first, last;			// First and last page
+
+
+  ptr = value;
+  while (ptr && *ptr && (isdigit(*ptr & 255) || *ptr == '-'))
+  {
+    // "-N" means pages 1 to N, "N-" page N to the end
+    first = *ptr == '-' ? 1 : (int)strtol(ptr, (char **)&ptr, 10);
+
+    if (ptr && *ptr == '-')
+    {
+      ptr ++;
+      last = isdigit(*ptr & 255) ? (int)strtol(ptr, (char **)&ptr, 10) : INT_MAX;
+    }
+    else
+      last = first;
+
+    if (*num_ranges < 100)
+    {
+      ranges[*num_ranges].lower = first;
+      ranges[*num_ranges].upper = last;
+      (*num_ranges) ++;
+    }
+
+    if (ptr && *ptr == ',')
+      ptr ++;
+  }
 }
 

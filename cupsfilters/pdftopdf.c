@@ -366,16 +366,14 @@ page_get_rect(pdfio_obj_t  *page,       // I - Page object
 
 static bool				// O - `true` if the page is too large
 page_larger_than_media(
-    pdfio_file_t *pdf,			// I - PDF file
-    size_t       pg,			// I - Page number, 0-based
+    pdfio_obj_t  *page,			// I - Page object or NULL
     pdfio_rect_t *media)		// I - Output media box
 {
-  pdfio_obj_t	*page;			// Page object
   pdfio_rect_t	rect;			// Page rectangle
   double	w, h;			// Page dimensions, 2% tolerance
 
 
-  if ((page = pdfioFileGetPage(pdf, pg)) == NULL)
+  if (!page)
     return (false);
 
   if (!page_get_rect(page, "CropBox", &rect) &&
@@ -1047,6 +1045,49 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
 }
 
 //
+// 'select_outpages()' - Apply "page-ranges" and "page-set" to the output
+//                       pages from 'first' to 'last', after number-up,
+//                       booklet, ..., like 2.1.x did.
+//
+
+static size_t				// O - New end of the output pages
+select_outpages(xform_prepare_t *p,	// I - Preparation data
+                size_t          first,	// I - First output page
+                size_t          last)	// I - End of the output pages
+{
+  size_t	i,			// Looping var
+		end = first,		// New end of the output pages
+		in_range = 0;		// Output pages in "page-ranges"
+
+
+  for (i = first; i < last; i ++)
+  {
+    if (!cfFilterOptionsIsPageInRange(p->options, (int)(i - first + 1)))
+      continue;
+
+    // "page-set" counts only the output pages in "page-ranges"...
+    in_range ++;
+    if ((p->options->page_set == CF_FILTER_PAGESET_ODD && !(in_range & 1)) ||
+        (p->options->page_set == CF_FILTER_PAGESET_EVEN && (in_range & 1)))
+      continue;
+
+    p->outpages[end ++] = p->outpages[i];
+  }
+
+  if (end < last)
+    memset(p->outpages + end, 0, (last - end) * sizeof(xform_page_t));
+
+  // The even pages of a manual duplex job get a blank back side for the
+  // last odd page, so that both stacks have the same number of sheets...
+  if (p->options->page_set == CF_FILTER_PAGESET_EVEN && (in_range & 1) &&
+      end < XFORM_MAX_PAGES)
+    p->outpages[end ++].pdf = p->pdf;
+
+  return (end);
+}
+
+
+//
 // 'prepare_pages()' - Prepare the pages for the output document.
 //
 
@@ -1059,6 +1100,7 @@ prepare_pages(
   int		page;			// Current page number in output
   size_t	i,			// Looping var
 		current,		// Current output page index
+		doc_first = 0,		// First output page of the document
 		layout;			// Current layout cell
   xform_page_t	*outpage;		// Current output page
   xform_document_t *d;			// Current document
@@ -1080,9 +1122,9 @@ prepare_pages(
       while (page <= d->last_page)
       {
         if ((p->options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT &&
-             cfFilterOptionsIsPageInRange(p->options, page - d->first_page + 1)) ||
+             cfFilterOptionsIsInputPageInRange(p->options, page - d->first_page + 1)) ||
             (p->options->multiple_document_handling >= CF_FILTER_HANDLING_SINGLE_DOCUMENT &&
-             cfFilterOptionsIsPageInRange(p->options, page)))
+             cfFilterOptionsIsInputPageInRange(p->options, page)))
         {
           if (selected_page_count < XFORM_MAX_PAGES)
             selected_pages[selected_page_count++] =
@@ -1134,6 +1176,8 @@ prepare_pages(
       if (source_page < selected_page_count)
         outpage->input[current % pages_per_side] = selected_pages[source_page];
     }
+
+    p->num_outpages = select_outpages(p, 0, p->num_outpages);
   }
   else
   {
@@ -1143,9 +1187,9 @@ prepare_pages(
       while (page <= d->last_page)
       {
 	if (p->options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT)
-	  use_page = cfFilterOptionsIsPageInRange(p->options, page - d->first_page + 1);
+	  use_page = cfFilterOptionsIsInputPageInRange(p->options, page - d->first_page + 1);
 	else
-	  use_page = cfFilterOptionsIsPageInRange(p->options, page);
+	  use_page = cfFilterOptionsIsInputPageInRange(p->options, page);
 
         if (use_page && current >= XFORM_MAX_PAGES)
         {
@@ -1195,6 +1239,11 @@ prepare_pages(
 	  outpage ++;
 	  layout = 0;
         }
+
+        // Separate documents count their output pages from 1 each...
+        current   = select_outpages(p, doc_first, current);
+        outpage   = p->outpages + current;
+        doc_first = current;
       }
       else if (p->options->multiple_document_handling == CF_FILTER_HANDLING_SINGLE_NEW_SHEET && (current & 1))
       {
@@ -1213,7 +1262,13 @@ prepare_pages(
     if (layout)
       current ++;
 
-    p->num_outpages = current;
+    p->num_outpages = select_outpages(p, doc_first, current);
+
+    // The new sheet padding above is done before "page-ranges", which can
+    // leave an odd number of pages again...
+    if (p->options->multiple_document_handling == CF_FILTER_HANDLING_SINGLE_NEW_SHEET &&
+        (p->num_outpages & 1) && p->num_outpages < XFORM_MAX_PAGES)
+      p->outpages[p->num_outpages ++].pdf = p->pdf;
   }
 }
 
@@ -3107,41 +3162,15 @@ prepare_documents(
     {
       if (options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT)
       {
-        if (cfFilterOptionsIsPageInRange(options, page - d->first_page + 1))
+        if (cfFilterOptionsIsInputPageInRange(options, page - d->first_page + 1))
           d->num_pages ++;
       }
-      else if (cfFilterOptionsIsPageInRange(options, page))
+      else if (cfFilterOptionsIsInputPageInRange(options, page))
       {
         d->num_pages ++;
       }
 
       page ++;
-    }
-
-    // Check whether any of the pages that actually get printed is too
-    // large for the output media, for the print-scaling=auto/auto-fit
-    // decision after the document loop, like the QPDF-based pdftopdf of
-    // libcupsfilters 2.1.x did. Only the pages selected by the page
-    // ranges count, and the check is not needed when the scaling mode
-    // is fixed anyway...
-    if (options->print_scaling == CF_FILTER_SCALING_AUTO ||
-	options->print_scaling == CF_FILTER_SCALING_AUTO_FIT)
-    {
-      size_t	num_pages = (size_t)pdfioFileGetNumPages(d->pdf);
-					// Number of pages in document
-      for (size_t pg = 0; pg < num_pages; pg ++)
-      {
-	int	docpage;		// Page number for the page range check
-
-	if (options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT)
-	  docpage = (int)pg + 1;
-	else
-	  docpage = d->first_page + (int)pg;
-
-	if (cfFilterOptionsIsPageInRange(options, docpage) &&
-	    page_larger_than_media(d->pdf, pg, &p.media))
-	  document_large = true;
-      }
     }
 
     // With separate documents every document (except the last one, after
@@ -3159,6 +3188,25 @@ prepare_documents(
       d->num_pages ++;
 
     p.num_inpages += d->num_pages;
+  }
+
+  prepare_number_up(&p, pdfioFileGetPage(documents[0].pdf, 0));
+
+  // Prepare output pages...
+  prepare_pages(&p, num_documents, documents);
+
+  // Check whether any of the pages that actually get printed is too
+  // large for the output media, for the print-scaling=auto/auto-fit
+  // decision below, like the QPDF-based pdftopdf of libcupsfilters 2.1.x
+  // did. Only the pages left after the page ranges count, and the check
+  // is not needed when the scaling mode is fixed anyway...
+  if (options->print_scaling == CF_FILTER_SCALING_AUTO ||
+      options->print_scaling == CF_FILTER_SCALING_AUTO_FIT)
+  {
+    for (i = p.num_outpages, outpage = p.outpages; i > 0; i --, outpage ++)
+      for (layout = 0; layout < p.num_layout; layout ++)
+	if (page_larger_than_media(outpage->input[layout], &p.media))
+	  document_large = true;
   }
 
   // Resolve "print-scaling=auto" and "print-scaling=auto-fit" like the
@@ -3212,15 +3260,10 @@ prepare_documents(
     }
   }
 
-  prepare_number_up(&p, pdfioFileGetPage(documents[0].pdf, 0));
-
   // When doing N-up or booklet printing, the default is to scale to fit unless
   // fill is explicitly chosen...
   if (p.num_layout > 1 && options->print_scaling != CF_FILTER_SCALING_FILL)
     options->print_scaling = CF_FILTER_SCALING_FIT;
-
-  // Prepare output pages...
-  prepare_pages(&p, num_documents, documents);
 
   // With two-sided printing every copy (and the end job sheet) has to start
   // on a new sheet, so the job needs an even number of sides.  Padding the

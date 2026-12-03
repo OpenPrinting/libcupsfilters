@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Regression test: "input-page-ranges" must select pages of the input
-# document, like libcupsfilters 2.1.x did, also together with number-up
-# and booklet.
+# document before number-up, booklet, ..., and "page-ranges" and
+# "page-set" the output pages after them, like libcupsfilters 2.1.x did.
 #
 # The expected values below are the output of libcupsfilters 2.1.1.
 # output-order=normal keeps the test printer from reversing the sheets.
@@ -47,25 +47,38 @@ CHECKER="${WORKDIR}/check"
 "${CC}" -std=gnu11 -O0 ${PKG_CFLAGS} "${MAKER_SRC}" ${PKG_LIBS} -lm -o "${MAKER}"
 "${CC}" -std=gnu11 -O0 ${PKG_CFLAGS} "${CHECKER_SRC}" ${PKG_LIBS} -lm -o "${CHECKER}"
 
-"${MAKER}" make "${WORKDIR}/in8.pdf" 8
+for pages in 5 8 24; do
+  "${MAKER}" make "${WORKDIR}/in${pages}.pdf" "${pages}"
+done
 
-# options|expected pages of each sheet
+# input pages|options|expected input pages of each output page, a blank
+# page shows as nothing (the trailing space of the "page-set=even" case)
 CASES_LIST=(
-  "input-page-ranges=3-4|3 4"
-  "input-page-ranges=3-4 number-up=2|3,4"
-  "input-page-ranges=2,5-6|2 5 6"
-  "input-page-ranges=-2|1 2"
-  "input-page-ranges=6-|6 7 8"
-  "input-page-ranges=1-4 booklet=yes|4,1 2,3"
+  "8|input-page-ranges=3-4|3 4"
+  "8|input-page-ranges=3-4 number-up=2|3,4"
+  "8|input-page-ranges=2,5-6|2 5 6"
+  "8|input-page-ranges=-2|1 2"
+  "8|input-page-ranges=6-|6 7 8"
+  "8|input-page-ranges=1-4 booklet=yes|4,1 2,3"
+  "8|number-up=2 page-ranges=2|3,4"
+  "8|number-up=4 page-ranges=2|5,6,7,8"
+  "8|booklet=yes page-ranges=1|8,1"
+  "8|number-up=2 page-set=odd|1,2 5,6"
+  "8|number-up=2 page-set=even|3,4 7,8"
+  "8|page-ranges=2-7 page-set=even|3 5 7"
+  "8|input-page-ranges=3-4 page-ranges=1|3"
+  "5|page-set=even|2 4 "
+  "24|input-page-ranges=3-6,10-11,23-24 number-up=2 page-ranges=2-3|5,6 10,11"
+  "24|page-ranges=2-3 number-up=2 input-page-ranges=3-6,10-11,23-24|5,6 10,11"
 )
 
 CASES="${WORKDIR}/cases.txt"
 : > "${CASES}"
 n=0
 for c in "${CASES_LIST[@]}"; do
-  IFS='|' read -r options expected <<< "${c}"
+  IFS='|' read -r pages options expected <<< "${c}"
   printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tinput-page-ranges-user\tinput-page-ranges-%d\t1\tmedia-size=letter output-order=normal %s\tpdftopdf\n' \
-    "${WORKDIR}/in8.pdf" "${WORKDIR}/${n}.out.pdf" "${n}" "${options}" >> "${CASES}"
+    "${WORKDIR}/in${pages}.pdf" "${WORKDIR}/${n}.out.pdf" "${n}" "${options}" >> "${CASES}"
   n=$((n + 1))
 done
 
@@ -74,7 +87,7 @@ done
 status=0
 n=0
 for c in "${CASES_LIST[@]}"; do
-  IFS='|' read -r options expected <<< "${c}"
+  IFS='|' read -r pages options expected <<< "${c}"
   output="${WORKDIR}/${n}.out.pdf"
   if [[ ! -s "${output}" ]]; then
     echo "${options}: pdftopdf produced no output" >&2
