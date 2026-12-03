@@ -2411,6 +2411,7 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   pdfio_rect_t	input_cell,
 		*cell = p->layout + layout;
 					// Layout cell
+  bool		out_turn;		// Output page gets turned via /Rotate
   pdfio_rect_t	irect;			// Input page rectangle
   double	cwidth,			// Cell width
 		cheight,		// Cell height
@@ -2444,7 +2445,20 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   if (!outpage->input[layout])
     return;
 
-  if ((!p->options->pagesize_requested ||
+  out_turn = p->num_layout == 1 &&
+    (p->options->orientation_requested == CF_FILTER_ORIENT_LANDSCAPE ||
+     p->options->orientation_requested == CF_FILTER_ORIENT_REVERSE_LANDSCAPE ||
+     p->options->orientation_requested == CF_FILTER_ORIENT_REVERSE_PORTRAIT);
+
+  if (out_turn)
+  {
+    // The output page gets turned via /Rotate (see prepare_documents()):
+    // center the input page as it is on the (turned) sheet and let
+    // /Rotate do the turn, like libcupsfilters 2.1.x...
+    input_cell = outpage->media;
+    cell = &input_cell;
+  }
+  else if ((!p->options->pagesize_requested ||
        p->options->print_scaling == CF_FILTER_SCALING_NONE) &&
       p->num_layout == 1)
   {
@@ -2527,11 +2541,11 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   matrix_rotatex90(rotate_m, -page_rotate);
   visual_box = matrix_transform_rect(rotate_m, raw_box);
 
-  if (((visual_box.x2 - visual_box.x1) > (visual_box.y2 - visual_box.y1) && cwidth < cheight) ||
-      ((visual_box.x2 - visual_box.x1) < (visual_box.y2 - visual_box.y1) && cwidth > cheight))
-    fit_swap = true;
-  else
-    fit_swap = false;
+  // Turn the content to fit the cell better only when "pdfAutoRotate"
+  // allows it (the default, unless an orientation is requested)...
+  fit_swap = p->options->pdf_auto_rotate &&
+    (((visual_box.x2 - visual_box.x1) > (visual_box.y2 - visual_box.y1) && cwidth < cheight) ||
+     ((visual_box.x2 - visual_box.x1) < (visual_box.y2 - visual_box.y1) && cwidth > cheight));
 
   effective_rotate = ((fit_swap ? 90 : 0) - page_rotate + 360) % 360;
 
@@ -2541,7 +2555,13 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   final_iheight = final_box.y2 - final_box.y1;
 
   scaling = cwidth / final_iwidth;
-  if (p->options->print_scaling == CF_FILTER_SCALING_NONE)
+  if (out_turn && scaling > 1.0)
+  {
+    // Turned via /Rotate: keep the original size, /Rotate maps the page
+    // onto the sheet one-to-one...
+    scaling = 1.0;
+  }
+  else if (p->options->print_scaling == CF_FILTER_SCALING_NONE)
   {
     // No scaling, keep the input page at its original size...
     scaling = 1.0;
@@ -2856,6 +2876,25 @@ prepare_documents(
   pdfio_file_t *flattened_pdf;
   char          flattened_pdf_file[1024];
   int		outfd;			// Output temporary file
+  int		out_rotate = 0;		// /Rotate value for the output pages
+
+  // "orientation-requested" and "landscape" turn the output pages, like
+  // libcupsfilters 2.1.x did; the content stays upright on the portrait
+  // page and a viewer (or rasterizer) turns the sheet...
+  if (options->orientation_requested == CF_FILTER_ORIENT_LANDSCAPE)
+    out_rotate = 270;
+  else if (options->orientation_requested == CF_FILTER_ORIENT_REVERSE_LANDSCAPE)
+    out_rotate = 90;
+  else if (options->orientation_requested == CF_FILTER_ORIENT_REVERSE_PORTRAIT)
+    out_rotate = 180;
+
+  // "landscape" turns in the printer's preferred direction...
+  if (out_rotate == 270 &&
+      cupsGetOption("landscape", num_job_options, job_options) != NULL &&
+      (val = cfIPPAttrEnumValForPrinter(data->printer_attrs, data->job_attrs,
+					"landscape-orientation-requested-preferred")) != NULL &&
+      !strcmp(val, "5"))
+    out_rotate = 90;
 
   // Initialize data for preparing input files for transform...
   memset(&p, 0, sizeof(p));
@@ -3289,8 +3328,22 @@ prepare_documents(
 	  pdfio_dict_t *pagedict = pdfioDictCreate(p.pdf);
 					// Page dictionary
 
-	  pdfioDictSetRect(pagedict, "CropBox", &p.media);
-	  pdfioDictSetRect(pagedict, "MediaBox", &p.media);
+	  pdfio_rect_t bmedia = p.media;
+
+	  if (out_rotate && p.num_layout == 1)
+	  {
+	    if (out_rotate != 180)
+	    {
+	      double tmp = bmedia.x2;
+	      bmedia.x2 = bmedia.y2;
+	      bmedia.y2 = tmp;
+	    }
+
+	    pdfioDictSetNumber(pagedict, "Rotate", (double)out_rotate);
+	  }
+
+	  pdfioDictSetRect(pagedict, "CropBox", &bmedia);
+	  pdfioDictSetRect(pagedict, "MediaBox", &bmedia);
 	  pdfioDictSetName(pagedict, "Type", "Page");
 	  pdfioStreamClose(pdfioFileCreatePage(p.pdf, pagedict));
 	}
@@ -3328,6 +3381,21 @@ prepare_documents(
 
 	outpage->pagedict = pdfioDictCreate(p.pdf);
 	outpage->resdict  = pdfioDictCreate(p.pdf);
+
+	if (out_rotate && p.num_layout == 1)
+	{
+	  // A requested orientation turns the whole page: the media box gets
+	  // the turned dimensions and /Rotate turns it back for the viewer,
+	  // like libcupsfilters 2.1.x did...
+	  if (out_rotate != 180)
+	  {
+	    double tmp = outpage->media.x2;
+	    outpage->media.x2 = outpage->media.y2;
+	    outpage->media.y2 = tmp;
+	  }
+
+	  pdfioDictSetNumber(outpage->pagedict, "Rotate", (double)out_rotate);
+	}
 
 	pdfioDictSetRect(outpage->pagedict, "CropBox", &outpage->media);
 	pdfioDictSetRect(outpage->pagedict, "MediaBox", &outpage->media);
