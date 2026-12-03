@@ -221,6 +221,8 @@ typedef struct cf_filter_options_s	// All filter options in one structure
   char		output_bin[128];	// "output-bin" value
   cups_array_t	*overrides;		// "overrides" value(s)
   cf_filter_delivery_t page_delivery;	// "page-delivery" value
+  size_t	num_input_page_ranges;	// Number of "input-page-ranges" values
+  cf_filter_range_t input_page_ranges[100];	// "input-page-ranges" values
   size_t	num_page_ranges;	// Number of "page-ranges" values
   cf_filter_range_t page_ranges[100];	// "page-ranges" values
   cf_filter_page_set_t page_set;	// "page-set" value(odd, even, all)
@@ -255,6 +257,7 @@ typedef struct cf_filter_options_s	// All filter options in one structure
 // Functions...
 //
 
+extern bool		cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo, int page);
 extern bool		cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo, int page);
 extern void		cfFilterOptionsDelete(cf_filter_options_t *ippo);
 extern cf_filter_orient_t	ippOptionGetOverrides(cf_filter_options_t *ippo, int document, int page, cups_media_t *media);
