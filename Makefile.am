@@ -120,6 +120,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-rotate-upright.sh \
 	cupsfilters/test-pdftopdf-mirror-print.sh \
 	cupsfilters/test-pdftopdf-booklet-order.sh \
+	cupsfilters/test-pdftopdf-scaling-options.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
@@ -190,6 +191,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-rotate-upright.sh \
 	cupsfilters/test-pdftopdf-mirror-print.sh \
 	cupsfilters/test-pdftopdf-booklet-order.sh \
+	cupsfilters/test-pdftopdf-scaling-options.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
