@@ -391,7 +391,9 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
       ippo->reverse_order = true;
   }
 
-  if (get_option("landscape", num_options, options))
+  if ((value = get_option("landscape", num_options, options)) != NULL &&
+      strcasecmp(value, "false") && strcasecmp(value, "off") &&
+      strcasecmp(value, "no"))
   {
     ippo->orientation_requested = CF_FILTER_ORIENT_LANDSCAPE;
   }
@@ -880,6 +882,15 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
       cupsFreeOptions(num_col, col);
     }
   }
+
+  // Auto-rotate pages to fit the paper unless an orientation was
+  // requested; "pdfAutoRotate"/"pdftopdfAutoRotate" override the default...
+  ippo->pdf_auto_rotate = ippo->orientation_requested == CF_FILTER_ORIENT_NONE;
+
+  if ((value = get_option("pdfAutoRotate", num_options, options)) != NULL ||
+      (value = get_option("pdftopdfAutoRotate", num_options, options)) != NULL)
+    ippo->pdf_auto_rotate = strcasecmp(value, "false") &&
+			    strcasecmp(value, "off") && strcasecmp(value, "no");
 
   // Return the final IPP options...
   return (ippo);
