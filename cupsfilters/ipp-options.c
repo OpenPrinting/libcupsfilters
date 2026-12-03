@@ -439,8 +439,16 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
   if ((value = get_option("page-bottom", num_options, options)) != NULL)
     ippo->page_bottom = atoi(value);
 
-  if ((value = get_option("page-label", num_options, options)) != NULL)
+  // The CUPS server's classification comes first, like in 2.1.x...
+  if ((value = getenv("CLASSIFICATION")) != NULL)
     cupsCopyString(ippo->page_label, value, sizeof(ippo->page_label));
+
+  if ((value = get_option("page-label", num_options, options)) != NULL)
+  {
+    if (ippo->page_label[0])
+      cupsConcatString(ippo->page_label, " - ", sizeof(ippo->page_label));
+    cupsConcatString(ippo->page_label, value, sizeof(ippo->page_label));
+  }
 
   if (((value = get_option("copies", num_options, options)) != NULL ||
        (value = get_option("Copies", num_options, options)) != NULL ||
