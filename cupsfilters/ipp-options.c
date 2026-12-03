@@ -411,11 +411,19 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
     ippo->multiple_document_handling = CF_FILTER_HANDLING_COLLATED_COPIES;
   }
 
-  if (get_option("fitplot", num_options, options))
+  if (((value = get_option("fitplot", num_options, options)) != NULL ||
+       (value = get_option("fit-to-page", num_options, options)) != NULL) &&
+      strcasecmp(value, "false") && strcasecmp(value, "off") &&
+      strcasecmp(value, "no"))
     ippo->print_scaling = CF_FILTER_SCALING_FIT;
 
-  if (get_option("fill", num_options, options))
+  if ((value = get_option("fill", num_options, options)) != NULL &&
+      (!strcasecmp(value, "true") || !strcasecmp(value, "yes")))
     ippo->print_scaling = CF_FILTER_SCALING_FILL;
+
+  if ((value = get_option("crop-to-fit", num_options, options)) != NULL &&
+      (!strcasecmp(value, "true") || !strcasecmp(value, "yes")))
+    ippo->print_scaling = CF_FILTER_SCALING_NONE;
 
   if ((value = get_option("mirror", num_options, options)) != NULL ||
       (value = get_option("mirror-print", num_options, options)) != NULL)
