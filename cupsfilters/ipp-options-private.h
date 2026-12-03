@@ -200,7 +200,7 @@ typedef struct cf_filter_options_s	// All filter options in one structure
   pdftopdf_booklet_mode_t booklet;
 					// "booklet" or "imposition-template" value
   int		booklet_signature;
-					// "booklet-signature" value, in sheets; -1 means all pages
+					// "booklet-signature" value, in pages; -1 means all pages
   ippopt_error_sheet_t job_error_sheet;	// "job-error-sheet" value
   char		job_name[256];		// "job-name" value
   char		job_originating_user_name[256];
