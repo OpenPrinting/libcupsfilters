@@ -3808,6 +3808,16 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
                                  &filter_options->page_bottom_pt,
                                  &filter_options->page_right_pt,
                                  &filter_options->page_top_pt, log, ld);
+
+    // Margins can also come on their own, not only inside "media-col"
+    if ((val = cupsGetOption("media-left-margin", num_options, options)) != NULL)
+      filter_options->page_left_pt = atof(val) * 72.0 / 2540.0;
+    if ((val = cupsGetOption("media-bottom-margin", num_options, options)) != NULL)
+      filter_options->page_bottom_pt = atof(val) * 72.0 / 2540.0;
+    if ((val = cupsGetOption("media-right-margin", num_options, options)) != NULL)
+      filter_options->page_right_pt = atof(val) * 72.0 / 2540.0;
+    if ((val = cupsGetOption("media-top-margin", num_options, options)) != NULL)
+      filter_options->page_top_pt = atof(val) * 72.0 / 2540.0;
   }
 
   if (!data->printer_attrs && !filter_options->pagesize_requested &&
