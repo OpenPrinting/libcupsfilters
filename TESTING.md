@@ -78,6 +78,7 @@ The current implementation of pdfio supports many printing attributes as follows
 | **page-border**        | Border style (`none`, `single`, `double`, etc.)               |
 | **page-delivery**      | Stacking order (`same-order-face-down`, …)                    |
 | **page-ranges**        | Specific pages (e.g. `page-ranges=1-4,7,9-12`)                |
+| **input-page-ranges**  | Pages of the input document, another name for `page-ranges`   |
 | **page-set**           | `all`, `odd`, `even`                                         |
 | **sides**              | `one-sided`, `two-sided-long-edge`, `two-sided-short-edge`   |
 | **media**              | Shorthand size (`iso_a4_210x297mm`, `na_5x7_5x7in`, …)        |

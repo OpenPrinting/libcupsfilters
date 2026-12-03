@@ -622,7 +622,10 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
     }
   }
 
-  if ((value = get_option("page-ranges", num_options, options)) != NULL)
+  // "input-page-ranges" selects pages of the input document, which is what
+  // the ranges below do, so it is another name for them here (Issue #241)...
+  if ((value = get_option("input-page-ranges", num_options, options)) != NULL ||
+      (value = get_option("page-ranges", num_options, options)) != NULL)
   {
     // Parse comma-delimited page ranges...
     const char	*ptr;			// Pointer into value
