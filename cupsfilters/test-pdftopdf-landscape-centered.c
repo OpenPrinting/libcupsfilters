@@ -18,9 +18,9 @@
 //       "BT" operator (pdftopdf copies the content inline) or "Do" operator.
 //
 //   test-pdftopdf-landscape-centered up OUTPUT.pdf
-//       Print the direction "dx dy" that the top of the input page's
-//       content points to on the first output page, using the same "cm"
-//       operators.
+//       Print the directions "dx dy dx dy" that the top and the right side
+//       of the input page's content point to on the first output page,
+//       using the same "cm" operators.
 //
 // Copyright © 2026 by OpenPrinting
 //
@@ -257,7 +257,7 @@ print_box(const char *filename,		// I - pdftopdf output
 
   if (up)
   {
-    printf("%.3f %.3f\n", ctm[2], ctm[3]);
+    printf("%.3f %.3f %.3f %.3f\n", ctm[2], ctm[3], ctm[0], ctm[1]);
     return (0);
   }
 
