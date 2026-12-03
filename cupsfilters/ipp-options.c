@@ -417,7 +417,8 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
   if (get_option("fill", num_options, options))
     ippo->print_scaling = CF_FILTER_SCALING_FILL;
 
-  if ((value = get_option("mirror", num_options, options)) != NULL)
+  if ((value = get_option("mirror", num_options, options)) != NULL ||
+      (value = get_option("mirror-print", num_options, options)) != NULL)
   {
     if (!strcasecmp(value, "true") || !strcasecmp(value, "on") || 
         !strcasecmp(value, "yes"))

@@ -117,6 +117,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-page-ranges-open.sh \
 	cupsfilters/test-pdftopdf-landscape-centered.sh \
 	cupsfilters/test-pdftopdf-rotate-upright.sh \
+	cupsfilters/test-pdftopdf-mirror-print.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
@@ -184,6 +185,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-page-ranges-open.sh \
 	cupsfilters/test-pdftopdf-landscape-centered.sh \
 	cupsfilters/test-pdftopdf-rotate-upright.sh \
+	cupsfilters/test-pdftopdf-mirror-print.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
