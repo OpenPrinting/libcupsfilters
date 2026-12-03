@@ -2358,6 +2358,48 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 
   
 //
+// 'draw_page_label()' - Draw the page label at the top and bottom of a
+//                       layout cell, like libcupsfilters 2.1.x did.
+//
+
+static void
+draw_page_label(pdfio_stream_t *st,	// I - Output page content
+                const char     *label,	// I - Page label
+                pdfio_rect_t   *r)	// I - Layout cell
+{
+  double	margin = 2.25,		// Space around the label
+		height = 12.0;		// Label font size
+
+
+  pdfioContentSave(st);
+
+  // White boxes with a black outline...
+  pdfioContentSetFillColorDeviceGray(st, 1.0);
+  pdfioContentSetStrokeColorDeviceGray(st, 0.0);
+  pdfioContentSetLineWidth(st, 1.0);
+  pdfioContentPathRect(st, r->x1 + margin, r->y2 - height - 2 * margin, r->x2 - r->x1 - 2 * margin, height + 2 * margin);
+  pdfioContentFillAndStroke(st, false);
+  pdfioContentPathRect(st, r->x1 + margin, r->y1 + height + margin, r->x2 - r->x1 - 2 * margin, height + 2 * margin);
+  pdfioContentFillAndStroke(st, false);
+
+  // Black text...
+  pdfioContentSetFillColorDeviceGray(st, 0.0);
+  pdfioContentTextBegin(st);
+  pdfioContentSetTextFont(st, "pagelabel-font", height);
+  pdfioContentTextMoveTo(st, r->x1 + 2 * margin, r->y2 - height - margin);
+  pdfioContentTextShow(st, false, label);
+  pdfioContentTextEnd(st);
+
+  pdfioContentTextBegin(st);
+  pdfioContentSetTextFont(st, "pagelabel-font", height);
+  pdfioContentTextMoveTo(st, r->x1 + 2 * margin, r->y1 + height + 2 * margin);
+  pdfioContentTextShow(st, false, label);
+  pdfioContentTextEnd(st);
+
+  pdfioContentRestore(st);
+}
+
+//
 // 'copy_page()' - Copy the input page to the output page.
 //
 
@@ -2768,6 +2810,9 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   // Restore state...
   pdfioStreamPuts(outpage->output, "\n");
   pdfioContentRestore(outpage->output);
+
+  if (p->options->page_label[0])
+    draw_page_label(outpage->output, p->options->page_label, cell);
 }
 
 
@@ -3213,6 +3258,7 @@ prepare_documents(
 	strcasecmp(outformat, "image/pwg-raster") &&
 	strcasecmp(outformat, "image/urf") && 
 	!strcmp(options->page_border, "none") && 
+	!options->page_label[0] &&
 	!options->mirror && 
 	options->orientation_requested == CF_FILTER_ORIENT_NONE &&
         !p.has_form &&
@@ -3253,6 +3299,9 @@ prepare_documents(
     else
     {
       // Layout path - merge page resources and do mapping of resources as needed
+      pdfio_obj_t *label_font = options->page_label[0] ?
+          pdfioFileCreateFontObjFromBase(p.pdf, "Helvetica") : NULL;
+
       if (Verbosity)
 	fprintf(stderr, "DEBUG: Doing full layout of %u pages.\n", (unsigned)p.num_outpages);
 
@@ -3316,6 +3365,19 @@ prepare_documents(
 		      "cfFilterPDFToPDF: Unable to copy resources for output page %u.",
 		      (unsigned)(outpage - p.outpages + 1));
 	  goto done;
+	}
+
+	if (label_font)
+	{
+	  pdfio_dict_t	*fonts;		// Font resources
+
+	  if ((fonts = pdfioDictGetDict(outpage->resdict, "Font")) == NULL)
+	  {
+	    fonts = pdfioDictCreate(p.pdf);
+	    pdfioDictSetDict(outpage->resdict, "Font", fonts);
+	  }
+
+	  pdfioDictSetObj(fonts, "pagelabel-font", label_font);
 	}
 
 	// Now copy the content streams to build the composite page, using the
