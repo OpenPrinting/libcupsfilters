@@ -480,6 +480,7 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
     if (!strcasecmp(value, "shuffle-only"))
       ippo->booklet = CF_PDFTOPDF_BOOKLET_JUST_SHUFFLE;
     else if (!strcasecmp(value, "yes") ||
+             !strcasecmp(value, "on") ||
              !strcasecmp(value, "true") ||
              !strcasecmp(value, "booklet"))
       ippo->booklet = CF_PDFTOPDF_BOOKLET_ON;

@@ -119,6 +119,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-landscape-centered.sh \
 	cupsfilters/test-pdftopdf-rotate-upright.sh \
 	cupsfilters/test-pdftopdf-mirror-print.sh \
+	cupsfilters/test-pdftopdf-booklet-order.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
@@ -188,6 +189,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-landscape-centered.sh \
 	cupsfilters/test-pdftopdf-rotate-upright.sh \
 	cupsfilters/test-pdftopdf-mirror-print.sh \
+	cupsfilters/test-pdftopdf-booklet-order.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
@@ -505,6 +507,7 @@ EXTRA_DIST += cupsfilters/test-pdftopdf-duplex-backside.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-duplex-blank-page.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-single-document-new-sheet.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-landscape-centered.c
+EXTRA_DIST += cupsfilters/test-pdftopdf-booklet-order.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-form-many-pages.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-split-content-streams.c
 EXTRA_DIST += cupsfilters/test-bannertopdf-unicode.c

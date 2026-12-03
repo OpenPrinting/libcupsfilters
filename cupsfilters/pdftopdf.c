@@ -1066,12 +1066,13 @@ prepare_pages(
   bool		reached_max_outpages = false; // Logged the XFORM_MAX_PAGES overflow yet?
 
 
-  if (p->options->booklet == CF_PDFTOPDF_BOOKLET_JUST_SHUFFLE)
+  if (p->options->booklet != CF_PDFTOPDF_BOOKLET_OFF)
   {
     pdfio_obj_t *selected_pages[XFORM_MAX_PAGES] = {NULL};
     size_t selected_page_count = 0;
-    size_t output_page_count;
     size_t signature_size;
+    size_t shuffled_page_count;
+    size_t pages_per_side = p->options->booklet == CF_PDFTOPDF_BOOKLET_ON ? 2 : 1;
 
     // First collect the selected pages in their normal document order.
     for (page = 1, i = num_documents, d = documents; i > 0; i--, d++)
@@ -1083,17 +1084,15 @@ prepare_pages(
             (p->options->multiple_document_handling >= CF_FILTER_HANDLING_SINGLE_DOCUMENT &&
              cfFilterOptionsIsPageInRange(p->options, page)))
         {
-          // selected_pages is a fixed XFORM_MAX_PAGES-entry array on the stack;
-          // selected_page_count was otherwise unbounded. Past the array's
-          // capacity this would corrupt the stack frame instead of just a heap
-          // struct. The write-site guards on p->outpages[] below independently
-          // cap the actual output, so it's enough to just stop collecting here.
           if (selected_page_count < XFORM_MAX_PAGES)
-          {
-            selected_pages[selected_page_count] =
+            selected_pages[selected_page_count++] =
                 pdfioFileGetPage(d->pdf, (size_t)(page - d->first_page));
+          else if (!reached_max_outpages)
+          {
+            fprintf(stderr, "ERROR: Output page count exceeds the supported "
+                    "maximum of %d; later pages are dropped\n", XFORM_MAX_PAGES);
+            reached_max_outpages = true;
           }
-          selected_page_count++;
         }
         page++;
       }
@@ -1102,163 +1101,38 @@ prepare_pages(
         page = 1;
     }
 
-    // A sheet has two sides, so each signature contains four pages per sheet.
+    // "booklet-signature" is a number of pages, rounded up to full sheets of
+    // 4 pages; without it all pages form one signature.
     signature_size = p->options->booklet_signature > 0 ?
-        (size_t)p->options->booklet_signature * 4 : selected_page_count;
-    if (signature_size < 4)
+        (size_t)p->options->booklet_signature : selected_page_count;
+    signature_size = (signature_size + 3) / 4 * 4;
+    if (signature_size == 0)
       signature_size = 4;
 
     // Add blank pages to complete the last signature.
-    output_page_count = (selected_page_count + signature_size - 1) /
-        signature_size * signature_size;
-    if (output_page_count > XFORM_MAX_PAGES)
-    {
-      // p->outpages is a fixed XFORM_MAX_PAGES-entry array; writing or later
-      // reading past it (via p->num_outpages) corrupts/over-reads adjacent
-      // struct fields. Clamping here, not just at the write loop below, keeps
-      // p->num_outpages itself an in-bounds, accurate count of what was
-      // actually written.
-      fprintf(stderr, "ERROR: Output page count exceeds the supported "
-              "maximum of %d; later pages are dropped\n", XFORM_MAX_PAGES);
-      output_page_count = XFORM_MAX_PAGES;
-    }
-    p->num_outpages = output_page_count;
-
-    // Each signature is ordered from the outside inward:
-    // last, first, second, penultimate, ...
-    for (current = 0; current < output_page_count; current++)
-    {
-      size_t signature_start = (current / signature_size) * signature_size;
-      size_t signature_slot = current % signature_size;
-      size_t source_page;
-      size_t pair = signature_slot / 2;
-
-      if ((signature_slot & 1) == 0)
-        source_page = signature_start + signature_size - 1 - pair;
-      else
-        source_page = signature_start + pair;
-
-      p->outpages[current].pdf = p->pdf;
-      if (source_page < selected_page_count)
-        p->outpages[current].input[0] = selected_pages[source_page];
-    }
-  }
-  else if (p->options->booklet == CF_PDFTOPDF_BOOKLET_ON &&
-           p->options->booklet_signature > 0)
-  {
-    pdfio_obj_t *selected_pages[XFORM_MAX_PAGES] = { NULL };
-    size_t selected_page_count = 0;
-    size_t signature_size = (size_t)p->options->booklet_signature * 4;
-    size_t shuffled_page_count;
-
-    // Collect the pages selected for printing.
-    for (page = 1, i = num_documents, d = documents; i > 0; i--, d++)
-    {
-      while (page <= d->last_page)
-      {
-        if ((p->options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT &&
-             cfFilterOptionsIsPageInRange(p->options, page - d->first_page + 1)) ||
-            (p->options->multiple_document_handling >= CF_FILTER_HANDLING_SINGLE_DOCUMENT &&
-             cfFilterOptionsIsPageInRange(p->options, page)))
-        {
-          // See the matching comment in the BOOKLET_JUST_SHUFFLE branch above.
-          if (selected_page_count < XFORM_MAX_PAGES)
-          {
-            selected_pages[selected_page_count] =
-                pdfioFileGetPage(d->pdf, (size_t)(page - d->first_page));
-          }
-          selected_page_count++;
-        }
-
-        page++;
-      }
-
-      if (p->options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT)
-        page = 1;
-    }
-
-    // Pad each signature to a complete set of sheets, then create 2-up pages.
     shuffled_page_count = (selected_page_count + signature_size - 1) /
         signature_size * signature_size;
-    p->num_outpages = shuffled_page_count / 2;
-    if (p->num_outpages > XFORM_MAX_PAGES)
-    {
-      // p->outpages[output_page], output_page = current / 2, must stay inside
-      // the fixed XFORM_MAX_PAGES-entry array; clamp here so p->num_outpages
-      // and the loop bound below (shuffled_page_count) agree with it.
-      fprintf(stderr, "ERROR: Output page count exceeds the supported "
-              "maximum of %d; later pages are dropped\n", XFORM_MAX_PAGES);
-      p->num_outpages = XFORM_MAX_PAGES;
-      shuffled_page_count = XFORM_MAX_PAGES * 2;
-    }
+    if (shuffled_page_count > XFORM_MAX_PAGES * pages_per_side)
+      shuffled_page_count = XFORM_MAX_PAGES * pages_per_side;
+    p->num_outpages = shuffled_page_count / pages_per_side;
 
-    for (current = 0; current < shuffled_page_count; current ++)
+    // Each signature is ordered from the outside inward:
+    // last, first, second, second to last, ...
+    for (current = 0; current < shuffled_page_count; current++)
     {
       size_t signature_start = (current / signature_size) * signature_size;
       size_t signature_slot = current % signature_size;
-      size_t pair = signature_slot / 2;
       size_t source_page;
-      size_t output_page = current / 2;
-      size_t output_slot = current % 2;
 
-      if ((signature_slot & 1) == 0)
-        source_page = signature_start + signature_size - 1 - pair;
+      if (signature_slot % 4 == 0 || signature_slot % 4 == 3)
+        source_page = signature_start + signature_size - 1 - signature_slot / 2;
       else
-        source_page = signature_start + pair;
+        source_page = signature_start + signature_slot / 2;
 
-      p->outpages[output_page].pdf = p->pdf;
+      outpage      = p->outpages + current / pages_per_side;
+      outpage->pdf = p->pdf;
       if (source_page < selected_page_count)
-        p->outpages[output_page].input[output_slot] = selected_pages[source_page];
-    }
-  }
-  else if (p->options->booklet == CF_PDFTOPDF_BOOKLET_ON)
-  {
-    // Booklet printing arranges input pages so that the folded output can be
-    // stapled along the midline...
-    p->num_outpages = (size_t)(p->num_inpages + 1) / 2;
-    if (p->num_outpages & 1)
-      p->num_outpages ++;
-
-    if (p->num_outpages > XFORM_MAX_PAGES)
-    {
-      // p->outpages is a fixed XFORM_MAX_PAGES-entry array and the folding
-      // below writes up to p->outpages[p->num_outpages - 1]; make the booklet
-      // from the first 2 * XFORM_MAX_PAGES selected pages only.
-      fprintf(stderr, "ERROR: Output page count exceeds the supported "
-              "maximum of %d; later pages are dropped\n", XFORM_MAX_PAGES);
-      p->num_outpages = XFORM_MAX_PAGES;
-    }
-
-    for (current = 0, layout = 0, page = 1, i = num_documents, d = documents; i > 0; i --, d ++)
-    {
-      while (page <= d->last_page)
-      {
-	if (p->options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT)
-	  use_page = cfFilterOptionsIsPageInRange(p->options, page - d->first_page + 1);
-	else
-	  use_page = cfFilterOptionsIsPageInRange(p->options, page);
-
-	if (current >= 2 * p->num_outpages)
-	  use_page = false;
-
-  if (use_page)
-        {
-	  if (current < p->num_outpages)
-	    outpage = p->outpages + current;
-	  else
-	    outpage = p->outpages + 2 * p->num_outpages - current - 1;
-
-	  outpage->pdf           = p->pdf;
-	  outpage->input[layout] = pdfioFileGetPage(d->pdf, (size_t)(page - d->first_page));
-	  layout = 1 - layout;
-	  current ++;
-	}
-
-        page ++;
-      }
-
-      if (p->options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT)
-        page = 1;
+        outpage->input[current % pages_per_side] = selected_pages[source_page];
     }
   }
   else
