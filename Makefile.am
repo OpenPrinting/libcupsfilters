@@ -123,6 +123,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-scaling-options.sh \
 	cupsfilters/test-pdftopdf-page-label.sh \
 	cupsfilters/test-pdftopdf-orientation.sh \
+	cupsfilters/test-pdftopdf-input-page-ranges.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
@@ -196,6 +197,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-scaling-options.sh \
 	cupsfilters/test-pdftopdf-page-label.sh \
 	cupsfilters/test-pdftopdf-orientation.sh \
+	cupsfilters/test-pdftopdf-input-page-ranges.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
