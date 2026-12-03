@@ -287,6 +287,7 @@ _cfImageReadPNG(
     if (out)
       free(out);
 
+    png_destroy_read_struct(&pp, &info, NULL);
     fclose(fp);
 
     return (1);
