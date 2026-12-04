@@ -2510,6 +2510,8 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
   (void)inputseekable;
   (void)parameters;
 
+  doc.logfunc = log;
+  doc.logdata = ld;
 
   cmsSetLogErrorHandler(lcms_error_handler);
     
