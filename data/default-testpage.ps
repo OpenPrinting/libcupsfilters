@@ -1,0 +1,118 @@
+%!PS-Adobe-3.0
+%%Title: Printer Test Page
+%%BoundingBox: 0 0 595 842
+%%Pages: 1
+%%EndComments
+%
+% Licensed under Apache License v2.0.  See the file "LICENSE" for more
+% information.
+%
+% Template of the CUPS test page (data/testprint), filled in by
+% bannertopdf.  Only vector graphics, so it prints sharp at any
+% resolution and paper size.  bannertopdf adds the cm/inch rulers at
+% the left and bottom edges and the printer and job info below the
+% samples, keep these areas free.
+%
+% Make the PDF with "ps2pdf12 default-testpage.ps default-testpage.pdf"
+%
+<< /PageSize [595.276 841.89] >> setpagedevice
+
+% name size F -
+/F { exch findfont exch scalefont setfont } bind def
+% x y string ctext - (centered)
+/ctext { 3 1 roll moveto dup stringwidth pop -2 div 0 rmoveto show } bind def
+% x y w h rect -
+/rect { 4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath } bind def
+
+/x0 77.638 def	% all rows are 440 pt wide and centered
+
+% Title
+0 setgray
+/Helvetica-Bold 24 F
+297.638 772 (Printer Test Page) ctext
+
+% Solid CMYK and RGB colors
+/Helvetica 9 F
+/patches [
+  { 1 0 0 0 setcmykcolor } (Cyan)
+  { 0 1 0 0 setcmykcolor } (Magenta)
+  { 0 0 1 0 setcmykcolor } (Yellow)
+  { 0 0 0 1 setcmykcolor } (Black)
+  { 1 0 0 setrgbcolor } (Red)
+  { 0 1 0 setrgbcolor } (Green)
+  { 0 0 1 setrgbcolor } (Blue)
+] def
+0 1 6 {
+  /i exch def
+  /x x0 i 65 mul add def
+  patches i 2 mul get exec
+  x 700 50 48 rect fill
+  0 setgray
+  x 25 add 689 patches i 2 mul 1 add get ctext
+} for
+
+% Gray steps
+/Helvetica 8 F
+/pct [(0%) (10%) (20%) (30%) (40%) (50%) (60%) (70%) (80%) (90%) (100%)] def
+0 1 10 {
+  /i exch def
+  /x x0 i 40 mul add def
+  1 i 10 div sub setgray
+  x 626 40 34 rect fill
+  0 setgray
+  x 20 add 616 pct i get ctext
+} for
+0.5 setlinewidth
+x0 626 440 34 rect stroke
+
+% Smooth ramps, 256 steps each
+% proc y label ramp -  (proc gets 0..1 and sets the color)
+/ramp {
+  /l exch def /y exch def /p exch def
+  0 1 255 {
+    /i exch def
+    i 255 div p
+    x0 i 400 mul 256 div add y
+    400 256 div i 255 lt { 0.3 add } if 14 rect fill
+  } for
+  0 setgray
+  x0 406 add y 4 add moveto l show
+} bind def
+/Helvetica 8 F
+{ 1 exch sub setgray } 586 (Gray) ramp
+{ 0 0 0 setcmykcolor } 568 (Cyan) ramp
+{ 0 exch 0 0 setcmykcolor } 550 (Magenta) ramp
+{ 0 0 3 -1 roll 0 setcmykcolor } 532 (Yellow) ramp
+{ 1 exch sub /u exch def 1 u u setrgbcolor } 514 (Red) ramp
+{ 1 exch sub /u exch def u 1 u setrgbcolor } 496 (Green) ramp
+{ 1 exch sub /u exch def u u 1 setrgbcolor } 478 (Blue) ramp
+{ 1 1 sethsbcolor } 460 (Hue) ramp
+
+% Light and dark gray in 1% steps, to see whether the ends get lost
+/Helvetica 7 F
+x0 446 moveto (Light and dark gray steps in %) show
+0.5 setlinewidth
+0 1 10 {
+  /i exch def
+  /x x0 i 28 mul add def
+  1 i 100 div sub setgray
+  x 420 28 22 rect fill
+  i 90 add 100 div 1 exch sub setgray
+  x 377 28 22 rect fill
+  0 setgray
+  x 14 add 411 i 3 string cvs ctext
+  x 14 add 368 i 90 add 3 string cvs ctext
+} for
+x0 420 308 22 rect stroke
+x0 377 308 22 rect stroke
+
+% Siemens star for sharpness and resolution
+0 setgray
+0 20 340 {
+  /a exch def
+  460 409 moveto 460 409 34 a a 10 add arc closepath fill
+} for
+0.5 setlinewidth
+460 409 34 0 360 arc stroke
+showpage
+%%EOF
