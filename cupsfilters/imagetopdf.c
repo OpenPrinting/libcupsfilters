@@ -1205,6 +1205,7 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 		 "cfFilterImageToPDF: Unable to open image file for printing!");
     fclose(doc.outputfp);
     close(outputfd);
+    cupsFreeOptions(num_options, options);
     return (1);
   }
 
@@ -1435,6 +1436,7 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 		   doc.xinches, doc.yinches, doc.xprint, doc.yprint);
       fclose(doc.outputfp);
       close(outputfd);
+      cupsFreeOptions(num_options, options);
       return (1);
     }
 
@@ -1449,6 +1451,7 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 		   xp, yp);
       fclose(doc.outputfp);
       close(outputfd);
+      cupsFreeOptions(num_options, options);
       return (1);
     }
 
@@ -1593,6 +1596,8 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 			strcasestr(data->final_content_type, "/urf") ||
 			strcasestr(data->final_content_type, "/PCLm")));
   }
+
+  cupsFreeOptions(num_options, options);
 
   if (deviceCopies && doc.Collate && !deviceCollate)
   {
