@@ -15,7 +15,8 @@ doc_DATA = \
 	NOTICE \
 	README.md \
 	DEVELOPING.md \
-	CONTRIBUTING.md
+	CONTRIBUTING.md \
+	doc/libcupsfilters.html
 
 EXTRA_DIST = \
 	$(doc_DATA) \
@@ -679,3 +680,16 @@ test-autopkgtest-func: stage-ciroot
 
 .PHONY: stage-ciroot install-test-programs install-test-data \
 	test-autopkgtest test-autopkgtest-dev test-autopkgtest-func
+
+#
+# Create HTML documentation using codedoc (https://www.msweet.org/codedoc)...
+#
+
+apihelp:
+	@echo "Generating libcupsfilters API documentation..."
+	codedoc --title "libcupsfilters API" \
+		$(pkgfiltersinclude_DATA) \
+		$(filter %.c,$(libcupsfilters_la_SOURCES)) \
+		> $(srcdir)/doc/libcupsfilters.html
+
+.PHONY: apihelp

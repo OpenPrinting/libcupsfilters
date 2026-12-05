@@ -34,7 +34,7 @@
 #include <cupsfilters/libcups2-private.h>
 
 
-typedef struct cf_size_s		// Media Size (cups_size_t of libcups2)
+typedef struct cf_size_s		// Media Size (cups_size_t of libcups2) @private@
 {
   char		media[128];		// Media name to use
   int		width,			// Width in hundredths of millimeters
@@ -1076,6 +1076,8 @@ cfJoinJobOptionsAndAttrs(cf_filter_data_t* data,  // I  - Filter data
 //
 // 'strlcpy()' - Safely copy two strings.
 //
+// @private@
+//
 
 size_t					// O - Length of string
 strlcpy(char       *dst,		// O - Destination string
@@ -1187,10 +1189,13 @@ cfStrFormatd(char         *buf,		// I - String
 }
 
 //
-// 'cfStrFormatf()' - Format a floating-point number with a given number of decimal places.
-//                    
+// 'cfCompareResolutions()' - Compare two resolutions.
+//
+// Compares the number of pixels per square inch first.  If that is
+// equal, the resolution whose pixels are closer to square wins.
+//
 
-int                                         // O - Number of characters written
+int                                         // O - Result of comparison (-1, 0, or 1)
 cfCompareResolutions(void *resolution_a,    // I - First resolution
 		     void *resolution_b,                // I - Second resolution
 		     void *user_data)                   // I - User data (not used)

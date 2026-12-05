@@ -30,7 +30,7 @@
 // so our error handler can longjmp() back to the caller.
 //
 
-typedef struct
+typedef struct	// @private@
 {
   struct jpeg_error_mgr errmgr;		// Standard libjpeg error manager
   jmp_buf		jmpbuf;		// setjmp/longjmp buffer

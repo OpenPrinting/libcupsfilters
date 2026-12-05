@@ -34,7 +34,7 @@
 #include <pdfio-content.h>
 
 // Banner information flags.
-typedef enum banner_info_e
+typedef enum banner_info_e	// @private@
 {
   INFO_IMAGEABLE_AREA = 1,            // I - Imageable area
   INFO_JOB_BILLING = 1 << 1,          // I - Job billing
@@ -55,16 +55,16 @@ typedef enum banner_info_e
   INFO_TIME_AT_CREATION = 1 << 16,        // I - Time at creation
   INFO_TIME_AT_PROCESSING = 1 << 17,      // I - Time at processing
   INFO_RULERS = 1 << 18                   // I - cm and inch rulers
-} banner_info_t;
+} banner_info_t;			// @private@
 
-typedef struct banner_s         // Banner data structure
+typedef struct banner_s         // Banner data structure @private@
 {
   char *template_file;      // I - Template file path
   char *header, *footer;    // I - Header and footer text
   unsigned infos;           // I - Banner information flags
 } banner_t;
 
-typedef struct banner_font_s
+typedef struct banner_font_s	// @private@
 {
 #ifdef HAVE_FONTCONFIG
   FcPattern *pattern;
@@ -76,7 +76,7 @@ typedef struct banner_font_s
 #  define BANNER_MAX_FONTS 32
 #endif
 
-typedef struct banner_fonts_s
+typedef struct banner_fonts_s	// @private@
 {
   iterate_data_t *iterate_helper;
   cf_logfunc_t log;

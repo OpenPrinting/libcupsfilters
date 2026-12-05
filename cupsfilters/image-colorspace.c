@@ -86,7 +86,7 @@
 // Lookup table structure...
 //
 
-typedef int cups_clut_t[3][256];
+typedef int cups_clut_t[3][256];	// @private@
 
 
 //

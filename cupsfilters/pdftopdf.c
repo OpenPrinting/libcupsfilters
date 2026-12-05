@@ -1275,6 +1275,8 @@ prepare_pages(
 //
 // 'getArrayAsMatrix()' - Convert a PDF array into a transformation matrix.
 //
+// @private@
+//
 
 void
 getArrayAsMatrix(pdfio_array_t *array,      // I - PDF array containing 6 matrix values
@@ -1300,6 +1302,8 @@ getArrayAsMatrix(pdfio_array_t *array,      // I - PDF array containing 6 matrix
 
 //
 // 'get_flags()' - Get the annotation flags from a PDF annotation dictionary.
+//
+// @private@
 //
 
 double                                            // O - Annotation flags
@@ -1450,6 +1454,8 @@ transform_point(const pdfio_matrix_t matrix,
 //
 // 'transform_rectangle()' - Transform a rectangle using a transformation matrix.
 //
+// @private@
+//
 
 pdfio_rect_t                                              // O - Transformed rectangle
 transform_rectangle(const pdfio_matrix_t matrix,          // I - Transformation matrix
@@ -1487,6 +1493,8 @@ transform_rectangle(const pdfio_matrix_t matrix,          // I - Transformation 
 
 //
 // 'unparse_matrix()' - Convert a transformation matrix into a PDF matrix string.
+//
+// @private@
 //
 
 char*                                     // O - Matrix string, or NULL on error
@@ -1541,6 +1549,8 @@ unparse_matrix(pdfio_matrix_t matrix)     // I - Transformation matrix
 
 //
 // 'getAppearance()' - Get the appearance object for a PDF annotation.
+//
+// @private@
 //
 
 pdfio_obj_t*                                  // O - Appearance object, or NULL if not found
@@ -1628,6 +1638,8 @@ get_pdf_matrix(pdfio_dict_t *d,
 
 //
 // 'pdfio_annotation_get_content()' - Get the content stream for a PDF annotation.
+//
+// @private@
 //
 
 char*                                                         // O - Content stream string, or NULL on error
@@ -1725,6 +1737,8 @@ special_pdfio_annotation_get_content(pdfio_obj_t  *annot,     // I - PDF annotat
 
 //
 // 'pdfio_annotation_get_content()' - Get the content stream for a PDF annotation.
+//
+// @private@
 //
 
 char*                                                   // O - Content stream string, or NULL on error
@@ -1879,6 +1893,8 @@ pdfio_annotation_get_content(pdfio_obj_t  *annot,       // I - PDF annotation ob
 //
 // 'merge_resources()' - Merge resources from the PDF dictionary into another.
 //
+// @private@
+//
 
 void 
 merge_resources(pdfio_dict_t *dest,       // I - Destination resource dictionary
@@ -1889,6 +1905,8 @@ merge_resources(pdfio_dict_t *dest,       // I - Destination resource dictionary
 
 //
 // 'extractFontDetails()' - Extract the font key and size from a font description string.
+//
+// @private@
 //
 
 bool                                    // O - Returns true on success, false on failure.
@@ -3555,6 +3573,8 @@ prepare_documents(
 //
 // 'copy_fd_to_tempfile()' - Coping inputfp data to temp_fp, so that we have a filename, 
 //                         as it is required in pdfioFileOpen API.
+//
+// @private@
 //
 
 int                                   // O - 0 on success, -1 on failure

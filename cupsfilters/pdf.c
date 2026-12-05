@@ -76,7 +76,9 @@ cfPDFLoadTemplate(const char *filename) 	// I - Filename of the PDF file
 }
 
 //
-// 'cf_pdf_write()' - helper which writes the PDF file to a FILE*
+// 'cf_pdf_write_cb()' - helper which writes the PDF file to a FILE*
+//
+// @private@
 //
 
 ssize_t                                 // O - Number of bytes written
@@ -111,7 +113,7 @@ cfCopyPDFdoc(cf_pdf_t *input_doc,     // I - Pointer to input PDF file
 // 'cfPDFFree()' - Free pointer used by PDF object
 //
 
-void 				  // O - void
+void
 cfPDFFree(cf_pdf_t *pdf) 	// I - pointer to the cf_pdf_t struct to free
 {
   if (pdf) 

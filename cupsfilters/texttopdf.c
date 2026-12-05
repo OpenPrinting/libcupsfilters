@@ -475,13 +475,13 @@ static char *code_keywords[] =	// List of known C/C++ keywords...
 // Types...
 //
 
-typedef struct			// **** Character/attribute structure... ****
+typedef struct			// **** Character/attribute structure... **** @private@
 {
   unsigned short ch,		// Character
 		attr;		// Any attributes
 } lchar_t;
 
-typedef struct texttopdf_doc_s          // *** Document data for texttopdf filter ***
+typedef struct texttopdf_doc_s          // *** Document data for texttopdf filter *** @private@
 {
   int		NumFonts;	// Number of fonts to use
   _cf_fontembed_emb_params_t *Fonts[256][4]; // Fonts to use

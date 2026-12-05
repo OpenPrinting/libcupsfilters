@@ -46,7 +46,7 @@
 // Types...
 //
 
-typedef struct                  // **** Document information ****
+typedef struct                  // **** Document information **** @private@
 {
   int	Flip,			// Flip/mirror pages
         XPosition,		// Horizontal position on page

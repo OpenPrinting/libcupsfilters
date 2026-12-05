@@ -39,14 +39,14 @@
 // Type definitions
 //
 
-typedef enum overlong_line_e    // How to treat overlong lines
+typedef enum overlong_line_e    // How to treat overlong lines @private@
 {
   TRUNCATE = 0,     // Truncate lines to the page width
   WORDWRAP = 1,     // Wrap lines at word boundaries
   WRAPATWIDTH = 2     // Wrap lines at the page width
-} overlong_line_t;
+} overlong_line_t;			// @private@
 
-typedef enum newline_char_e     // Character to send at end of line
+typedef enum newline_char_e     // Character to send at end of line @private@
 {
   LF = 0,       // Line Feed
   CR = 1,       // Carriage Return

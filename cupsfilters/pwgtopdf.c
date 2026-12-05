@@ -76,7 +76,7 @@
 #define PRE_COMPRESS
 
 // Compression method for providing data to PCLm Streams.
-typedef enum compression_method_e
+typedef enum compression_method_e	// @private@
 {
   DCT_DECODE = 0,         // JPEG compression
   FLATE_DECODE,           // zlib compression
@@ -86,14 +86,14 @@ typedef enum compression_method_e
 // Color conversion function
 typedef unsigned char *(*convert_function)(unsigned char *src,
 					   unsigned char *dst,
-					   unsigned int pixels);
+					   unsigned int pixels);	// @private@
 
 // Bit conversion function
 typedef unsigned char *(*bit_convert_function)(unsigned char *src,
 					       unsigned char *dst,
-					       unsigned int bytes);
+					       unsigned int bytes);	// @private@
 
-typedef struct pwgtopdf_doc_s                  // Document information
+typedef struct pwgtopdf_doc_s                  // Document information @private@
 {
   cmsHPROFILE          colorProfile;    // ICC Profile to be applied to PDF
   int                  cm_disabled;        // Flag raised if color management is disabled
@@ -104,10 +104,10 @@ typedef struct pwgtopdf_doc_s                  // Document information
   void                 *logdata;               // User data for logging function, can be NULL
   cf_filter_iscanceledfunc_t iscanceledfunc;   // Function returning 1 when job is canceled, NULL for not supporting stop on cancel
   void                 *iscanceleddata;        // User data for is-canceled function, can be NULL
-} pwgtopdf_doc_t;
+} pwgtopdf_doc_t;			// @private@
 
-// PDF info structure
-struct pdf_info{
+struct pdf_info				// PDF info structure @private@
+{
     pdfio_file_t *pdf;                // PDF file
     pdfio_dict_t *page_dict;          // Page dictionary for the current page
     pdfio_obj_t *page;                // Page object for the current page
@@ -154,6 +154,8 @@ struct pdf_info{
 
 //
 // 'init_pdf_info()' - initialise pwgtopdf conversion doc
+//
+// @private@
 //
 
 void 
@@ -203,15 +205,17 @@ init_pdf_info(struct pdf_info *info)  // initialise pwgtopdf conversion doc
   info->outformat = CF_FILTER_OUT_FORMAT_PDF;
 }
 
-// PDF color conversion function
 typedef void (*pdf_convert_function)(struct pdf_info *info,
-				     pwgtopdf_doc_t *doc);
+				     pwgtopdf_doc_t *doc);	// PDF color conversion function @private@
 
-// 
+//
 // 'free_pdf_info()' - Freeing the dynamically allocated memory
 //
+// @private@
+//
 
-void free_pdf_info(struct pdf_info *info)   // Freeing the dynamically allocated memory
+void
+free_pdf_info(struct pdf_info *info)	// I - PDF info structure to free
 {
   if (info->pclm_strip_height)
   {
@@ -361,6 +365,8 @@ no_color_conversion(unsigned char *src,
 // 'split_strings()' - Split a string to a vector of strings given some
 //                     delimiters
 //
+// @private@
+//
 
 char**                                // O - std::vector of std::string after splitting
     split_strings(const char *str,      // I - input string to be split
@@ -482,6 +488,8 @@ num_digits(int n)
 //
 // 'int_to_fwstring()' - Convert a number to fixed width string by padding
 //                       with zeroes
+//
+// @private@
 //
 
 char*                       // O - converted string
