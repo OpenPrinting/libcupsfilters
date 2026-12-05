@@ -47,8 +47,16 @@ CHECKER="${WORKDIR}/check"
 "${CC}" -std=gnu11 -O0 ${PKG_CFLAGS} "${MAKER_SRC}" ${PKG_LIBS} -lm -o "${MAKER}"
 "${CC}" -std=gnu11 -O0 ${PKG_CFLAGS} "${CHECKER_SRC}" ${PKG_LIBS} -lm -o "${CHECKER}"
 
-for pages in 5 8 24; do
+for pages in 5 8 24 1112; do
   "${MAKER}" make "${WORKDIR}/in${pages}.pdf" "${pages}"
+done
+
+# 112 ranges "1-2,11-12,...,1111-1112", 2.1.1 had no limit on their number
+MANY=""
+MANY_PAGES=""
+for ((first = 1; first < 1112; first += 10)); do
+  MANY+="${MANY:+,}${first}-$((first + 1))"
+  MANY_PAGES+="${MANY_PAGES:+ }${first} $((first + 1))"
 done
 
 # input pages|options|expected input pages of each output page, a blank
@@ -70,6 +78,8 @@ CASES_LIST=(
   "5|page-set=even|2 4 "
   "24|input-page-ranges=3-6,10-11,23-24 number-up=2 page-ranges=2-3|5,6 10,11"
   "24|page-ranges=2-3 number-up=2 input-page-ranges=3-6,10-11,23-24|5,6 10,11"
+  "1112|input-page-ranges=${MANY}|${MANY_PAGES}"
+  "1112|page-ranges=${MANY}|${MANY_PAGES}"
 )
 
 CASES="${WORKDIR}/cases.txt"
