@@ -38,6 +38,11 @@
 					// Default "media-type" value
 
 
+//
+// 'cupsArrayNew1()' - Create a new array with callback functions.
+//
+// @private@
+//
 
 cups_array_t *                          // O - Array
 cupsArrayNew1(cups_array_cb_t  f,        // I - Comparison callback function or `NULL` for an unsorted array
@@ -119,6 +124,8 @@ validate_end(char *s,                   // I - Pointer to start of string
 //
 // 'cupsConcatString()' - Safely concatenate two UTF-8 strings.
 //
+// @private@
+//
 
 size_t					// O - Length of string
 cupsConcatString(char       *dst,	// O - Destination string
@@ -167,6 +174,8 @@ cupsConcatString(char       *dst,	// O - Destination string
 //
 // 'cupsArrayGetElement()' - Get the N-th element in the array.
 //
+// @private@
+//
 void *                                  // O - N-th element or `NULL`
 cupsArrayGetElement(cups_array_t *a,    // I - Array
                     size_t       n)     // I - Index into array, starting at 0
@@ -184,6 +193,8 @@ cupsArrayGetElement(cups_array_t *a,    // I - Array
 //
 // 'cupsArrayGetFirst()' - Get the first element in an array.
 //
+// @private@
+//
 
 void *                                  // O - First element or `NULL` if the array is empty
 cupsArrayGetFirst(cups_array_t *a)      // I - Array
@@ -198,6 +209,8 @@ cupsArrayGetFirst(cups_array_t *a)      // I - Array
 // undefined until you call @link cupsArrayFind@, @link cupsArrayGetElement@,
 // @link cupsArrayGetFirst@, or @link cupsArrayGetLast@ to set the current
 // element.
+//
+// @private@
 //
 
 void *                                  // O - Next element or @code NULL@
@@ -214,6 +227,8 @@ cupsArrayGetNext(cups_array_t *a)       // I - Array
 
 //
 // 'cupsCopyString()' - Safely copy a UTF-8 string.
+//
+// @private@
 //
 
 size_t                                  // O - Length of string
@@ -275,6 +290,8 @@ static void			parse_ranges(const char *value, cf_filter_range_t **ranges, size_t
 //
 // 'cfFilterOptionsIsInputPageInRange()' - Check whether an input page number is included in the "input-page-ranges" value(s).
 //
+// @private@
+//
 
 bool	       // O - `true` if page in ranges, `false` otherwise
 cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo,  // I - IPP options
@@ -287,6 +304,8 @@ cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo,  // I - IPP options
 //
 // 'cfFilterOptionsIsPageInRange()' - Check whether an output page number is included in the "page-ranges" value(s).
 //
+// @private@
+//
 
 bool	       // O - `true` if page in ranges, `false` otherwise
 cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo,  // I - IPP options
@@ -298,6 +317,8 @@ cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo,  // I - IPP options
 
 //
 // 'cfFilterOptionsDelete()' - Free memory used by IPP options.
+//
+// @private@
 //
 
 void
@@ -319,6 +340,8 @@ cfFilterOptionsDelete(cf_filter_options_t *ippo)	// I - IPP options
 //
 // This function initializes an `cf_filter_options_t` structure from the environment
 // and command-line options passed in "num_options" and "options".
+//
+// @private@
 //
 
 cf_filter_options_t *			    // O - IPP options

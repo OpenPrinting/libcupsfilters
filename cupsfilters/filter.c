@@ -27,14 +27,14 @@
 #include <unistd.h>
 
 
-extern char **environ;      // Environment variables for filter functions
+extern char **environ;      // Environment variables for filter functions @private@
 
 
 //
 // Type definitions
 //
 
-typedef struct filter_function_pid_s    // Filter in filter chain
+typedef struct filter_function_pid_s    // Filter in filter chain @private@
 {
   char          *name;                  // Filter executable name
   int           pid;                    // PID of filter process

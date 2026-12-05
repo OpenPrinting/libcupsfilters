@@ -30,7 +30,7 @@
 #define MAX_BYTES_PER_PIXEL 32
 
 // Structure to hold filter data and state
-typedef struct pclmtoraster_data_s
+typedef struct pclmtoraster_data_s	// @private@
 {
   int outformat;		// Output Format
   int numcolors;		// number of Colour components(e.g. 3 for RGB, 4 for CYMK..)
@@ -54,6 +54,8 @@ typedef struct pclmtoraster_data_s
 
 //
 // 'init_pclmtoraster_data_t()' - initialize the data structure with default values.
+//
+// @private@
 //
 
 void
@@ -82,7 +84,7 @@ typedef unsigned char *(*convert_cspace_func)(unsigned char *src,
 	       			 	 unsigned char *dst,
 					 unsigned int row,
 					 unsigned int pixels,
-					 pclmtoraster_data_t *data);
+					 pclmtoraster_data_t *data);	// @private@
 
 // function pointer for line processing (handling planes/bands)
 typedef unsigned char *(*convert_line_func)(unsigned char *src,
@@ -91,10 +93,10 @@ typedef unsigned char *(*convert_line_func)(unsigned char *src,
 				       unsigned int row,
 				       unsigned int plane,
 				       pclmtoraster_data_t *data,
-				       convert_cspace_func convertcspace);
+				       convert_cspace_func convertcspace);	// @private@
 
 // grouping the selected conversion functions
-typedef struct pclm_conversion_function_s
+typedef struct pclm_conversion_function_s	// @private@
 {
   convert_cspace_func convertcspace;// Function for conversion of colorspaces
   convert_line_func convertline;    // Function tom modify raster data of a line

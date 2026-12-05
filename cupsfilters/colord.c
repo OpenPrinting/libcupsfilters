@@ -516,11 +516,11 @@ cfColordGetInhibitForDeviceID(cf_filter_data_t *data,   // I - Filter data
 #else
 
 //
-// 'cfColordGetQualifier()' - Get the qualifier strings for the specified color space, 
-//                            media type, and resolution.
+// 'cfColordGetProfileForDeviceID()' - Get the color profile for the specified
+//                                     device ID and qualifier tuple.
 //
 
-char *                                                  // O - Qualifier strings
+char *                                                  // O - Profile filename
 cfColordGetProfileForDeviceID(cf_filter_data_t *data,   // I - Filter data
 			      const char *device_id,                    // I - Device ID
 			      const char **qualifier_tuple)             // I - Qualifier tuple

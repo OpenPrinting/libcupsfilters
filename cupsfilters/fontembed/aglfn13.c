@@ -55,7 +55,11 @@ static const char *agl_l1007f[] =
   "Uhungarumlaut", "uhungarumlaut", "Uogonek", "uogonek", "Wcircumflex", "wcircumflex", "Ycircumflex", "ycircumflex",
   "Ydieresis", "Zacute", "zacute", "Zdotaccent", "zdotaccent", "Zcaron", "zcaron", "longs"};
 
-struct agl_lt { unsigned short uid; const char *name; } agl_lxx[] =
+struct agl_lt				// Glyph list entry @private@
+{
+  unsigned short uid;			// Unicode value
+  const char     *name;			// Glyph name
+} agl_lxx[] =
 {
   {0x0192, "florin"}, {0x01A0, "Ohorn"}, {0x01A1, "ohorn"}, {0x01AF, "Uhorn"},
   {0x01B0, "uhorn"}, {0x01E6, "Gcaron"}, {0x01E7, "gcaron"}, {0x01FA, "Aringacute"},
@@ -202,7 +206,13 @@ agl_cmp(const void *a,
   return (0);
 }
 
-const char *
+//
+// 'aglfn13()' - Get the Adobe Glyph List name for a Unicode character.
+//
+// @private@
+//
+
+const char *				// O - Glyph name or `NULL`
 aglfn13(unsigned short uni)
 {
   if ((uni >= 0x0020) && (uni < 0x007f))
@@ -225,8 +235,13 @@ aglfn13(unsigned short uni)
 }
 #else
 
+//
+// 'aglfn13()' - Get the Adobe Glyph List name for a Unicode character.
+//
+// @private@
+//
 
-const char *
+const char *				// O - Glyph name or `NULL`
 aglfn13(unsigned short uni)
 {
   return (NULL);

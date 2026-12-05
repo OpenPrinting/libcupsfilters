@@ -38,7 +38,7 @@
 #define PDF_MAX_CHECK_COMMENT_LINES	20
 
 // Ghostscript document type.
-typedef enum gs_doc_e
+typedef enum gs_doc_e	// @private@
 {
   GS_DOC_TYPE_PDF,      // PDF document
   GS_DOC_TYPE_PS,       // PostScript document
@@ -46,10 +46,10 @@ typedef enum gs_doc_e
   GS_DOC_TYPE_UNKNOWN   // Unknown document type
 } gs_doc_t;
 
-typedef cups_page_header_t gs_page_header;
+typedef cups_page_header_t gs_page_header;	// @private@
 
 // Ghostscript halftone type.
-typedef enum cups_halftone_type_e
+typedef enum cups_halftone_type_e	// @private@
 {
   HALFTONE_DEFAULT,         // Default halftone type
   HALFTONE_STOCHASTIC,      // Stochastic halftone type
@@ -106,7 +106,7 @@ static const char *ht_spot_functions[] =
 // install them in different places, so we locate them ourselves.
 //
 
-typedef struct ocr_settings_s           // Resolved OCR settings
+typedef struct ocr_settings_s           // Resolved OCR settings @private@
 {
   char language[256];                   // Tesseract language(s), "eng+deu"
   int engine;                           // -dOCREngine, -1 = not set
