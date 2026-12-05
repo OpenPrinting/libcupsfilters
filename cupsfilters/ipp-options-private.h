@@ -222,9 +222,9 @@ typedef struct cf_filter_options_s	// All filter options in one structure
   cups_array_t	*overrides;		// "overrides" value(s)
   cf_filter_delivery_t page_delivery;	// "page-delivery" value
   size_t	num_input_page_ranges;	// Number of "input-page-ranges" values
-  cf_filter_range_t input_page_ranges[100];	// "input-page-ranges" values
+  cf_filter_range_t *input_page_ranges;	// "input-page-ranges" values
   size_t	num_page_ranges;	// Number of "page-ranges" values
-  cf_filter_range_t page_ranges[100];	// "page-ranges" values
+  cf_filter_range_t *page_ranges;	// "page-ranges" values
   cf_filter_page_set_t page_set;	// "page-set" value(odd, even, all)
   char		print_color_mode[128];	// "print-color-mode" value
   char		print_content_optimize[128];

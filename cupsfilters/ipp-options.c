@@ -269,7 +269,7 @@ static cf_filter_override_t	*copy_override(cf_filter_override_t *is);
 static const char		*get_option(const char *name, size_t num_options, cups_option_t *options);
 static bool			in_ranges(cf_filter_range_t *ranges, size_t num_ranges, int page);
 static bool			parse_media(const char *value, cups_media_t *media);
-static void			parse_ranges(const char *value, cf_filter_range_t *ranges, size_t *num_ranges);
+static void			parse_ranges(const char *value, cf_filter_range_t **ranges, size_t *num_ranges);
 
 
 //
@@ -309,6 +309,8 @@ cfFilterOptionsDelete(cf_filter_options_t *ippo)	// I - IPP options
 
   // Free memory
   cupsArrayDelete(ippo->overrides);
+  free(ippo->input_page_ranges);
+  free(ippo->page_ranges);
   free(ippo);
 }
 
@@ -619,10 +621,10 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
   // "input-page-ranges" selects input pages before number-up, booklet, ...,
   // "page-ranges" the output pages after them, like in 2.1.x...
   if ((value = get_option("input-page-ranges", num_options, options)) != NULL)
-    parse_ranges(value, ippo->input_page_ranges, &ippo->num_input_page_ranges);
+    parse_ranges(value, &ippo->input_page_ranges, &ippo->num_input_page_ranges);
 
   if ((value = get_option("page-ranges", num_options, options)) != NULL)
-    parse_ranges(value, ippo->page_ranges, &ippo->num_page_ranges);
+    parse_ranges(value, &ippo->page_ranges, &ippo->num_page_ranges);
 
   if ((value = get_option("print-color-mode", num_options, options)) != NULL)
     cupsCopyString(ippo->print_color_mode, value, sizeof(ippo->print_color_mode));
@@ -1169,12 +1171,14 @@ parse_media(const char   *value,	// I - "media" or "media-col" value
 //
 
 static void
-parse_ranges(const char        *value,		// I  - "page-ranges" value
-             cf_filter_range_t *ranges,		// O  - Ranges (100 entries)
-             size_t            *num_ranges)	// IO - Number of ranges
+parse_ranges(const char        *value,		// I - "page-ranges" value
+             cf_filter_range_t **ranges,	// O - Ranges, free() when done
+             size_t            *num_ranges)	// O - Number of ranges
 {
   const char	*ptr;				// Pointer into value
   int		first, last;			// First and last page
+  size_t	alloc_ranges = 0;		// Allocated ranges
+  cf_filter_range_t *temp;			// New ranges array
 
 
   ptr = value;
@@ -1191,12 +1195,17 @@ parse_ranges(const char        *value,		// I  - "page-ranges" value
     else
       last = first;
 
-    if (*num_ranges < 100)
+    if (*num_ranges >= alloc_ranges)
     {
-      ranges[*num_ranges].lower = first;
-      ranges[*num_ranges].upper = last;
-      (*num_ranges) ++;
+      alloc_ranges = alloc_ranges ? 2 * alloc_ranges : 16;
+      if ((temp = realloc(*ranges, alloc_ranges * sizeof(cf_filter_range_t))) == NULL)
+        break;
+      *ranges = temp;
     }
+
+    (*ranges)[*num_ranges].lower = first;
+    (*ranges)[*num_ranges].upper = last;
+    (*num_ranges) ++;
 
     if (ptr && *ptr == ',')
       ptr ++;
