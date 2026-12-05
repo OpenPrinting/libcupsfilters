@@ -453,7 +453,6 @@ span.string {
 <li><a href="#cf_res_t">cf_res_t</a></li>
 <li><a href="#cf_rgb_t">cf_rgb_t</a></li>
 <li><a href="#cf_sample_t">cf_sample_t</a></li>
-<li><a href="#cf_size_t">cf_size_t</a></li>
 <li><a href="#iterate_data_t">iterate_data_t</a></li>
 </ul></li>
 <li><a href="#STRUCTURES">Structures</a><ul class="subcontents">
@@ -471,7 +470,6 @@ span.string {
 <li><a href="#cf_res_s">cf_res_s</a></li>
 <li><a href="#cf_rgb_s">cf_rgb_s</a></li>
 <li><a href="#cf_sample_s">cf_sample_s</a></li>
-<li><a href="#cf_size_s">cf_size_s</a></li>
 <li><a href="#iterate_data_s">iterate_data_s</a></li>
 </ul></li>
 <li><a href="#VARIABLES">Variables</a><ul class="subcontents">
@@ -3383,11 +3381,6 @@ typedef struct <a href="#cf_rgb_s">cf_rgb_s</a> cf_rgb_t;
 <p class="code">
 typedef struct <a href="#cf_sample_s">cf_sample_s</a> cf_sample_t;
 </p>
-<h3 class="typedef"><a id="cf_size_t">cf_size_t</a></h3>
-<p class="description">Media Size (cups_size_t of libcups2)</p>
-<p class="code">
-typedef struct <a href="#cf_size_s">cf_size_s</a> cf_size_t;
-</p>
 <h3 class="typedef"><a id="iterate_data_t">iterate_data_t</a></h3>
 <p class="description">Helper structure for PDF page iteration</p>
 <p class="code">
@@ -3674,19 +3667,6 @@ typedef struct <a href="#iterate_data_s">iterate_data_s</a> iterate_data_t;
 <td class="description">Color values</td></tr>
 <tr><th>rgb[3] </th>
 <td class="description">sRGB values</td></tr>
-</tbody></table>
-<h3 class="struct"><a id="cf_size_s">cf_size_s</a></h3>
-<p class="description">Media Size (cups_size_t of libcups2)</p>
-<p class="code"><span class="reserved">struct</span> cf_size_s {<br>
-&#160;&#160;&#160;&#160;<span class="reserved">char</span> media[128];<br>
-&#160;&#160;&#160;&#160;<span class="reserved">int</span> width, length, bottom, left, right, top;<br>
-};</p>
-<h4 class="members">Members</h4>
-<table class="list"><tbody>
-<tr><th>media[128] </th>
-<td class="description">Media name to use</td></tr>
-<tr><th>top </th>
-<td class="description">Top margin in hundredths of millimeters</td></tr>
 </tbody></table>
 <h3 class="struct"><a id="iterate_data_s">iterate_data_s</a></h3>
 <p class="description">Helper structure for PDF page iteration</p>
