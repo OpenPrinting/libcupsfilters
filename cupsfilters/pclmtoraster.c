@@ -203,6 +203,8 @@ parse_opts(cf_filter_data_t *data,			// I - Job and Print data
 		  	   !strncasecmp(val, "bi-level", 8))
     pclmtoraster_data->bi_level = 1;
 
+  cupsFreeOptions(num_options, options);
+
   strncpy(pclmtoraster_data->pageSizeRequested, header->cupsPageSizeName, 63);
   pclmtoraster_data->pageSizeRequested[63] = '\0';
   if (log) log(ld, CF_LOGLEVEL_DEBUG,

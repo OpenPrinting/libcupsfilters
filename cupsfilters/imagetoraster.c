@@ -336,12 +336,6 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   doc.logdata = data->logdata;
 
   //
-  // Option list...
-  //
-
-  num_options = cfJoinJobOptionsAndAttrs(data, num_options, &options);
-
-  //
   // Open the input data stream specified by the inputfd ...
   //
 
@@ -415,6 +409,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   //
   // Process job options...
   //
+
+  num_options = cfJoinJobOptionsAndAttrs(data, num_options, &options);
 
   cfRasterPrepareHeader(&header, data, outformat,
 			CF_FILTER_OUT_FORMAT_CUPS_RASTER, 0, &cspace);
@@ -709,6 +705,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  unlink(tempfile);
 	if (fp)
 	  fclose(fp);
+	cupsFreeOptions(num_options, options);
 	return(1);
 	break;
   }
@@ -1042,6 +1039,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterImageToRaster: The print file could not be opened.");
+    cupsFreeOptions(num_options, options);
     return (1);
   }
 
@@ -1370,6 +1368,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	    "cfFilterImageToRaster: Unsupported output dimensions (row would "
 	    "need %llu bytes).", (unsigned long long)bytes_per_line);
       cfImageClose(img);
+      cupsFreeOptions(num_options, options);
       return (1);
     }
 
@@ -1585,6 +1584,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     ((val = cupsGetOption("hardware-copies", num_options, options)) == NULL ||
      !strcasecmp(val, "false") || !strcasecmp(val, "off") ||
      !strcasecmp(val, "no"));
+
+  cupsFreeOptions(num_options, options);
 
   if (doc.Copies > 1 && !slowcollate && !slowcopies)
   {
