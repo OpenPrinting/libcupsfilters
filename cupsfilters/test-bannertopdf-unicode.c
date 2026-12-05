@@ -106,7 +106,7 @@ main(int argc, char *argv[])
 {
   pdfio_file_t *pdf;
   pdfio_obj_t *page;
-  pdfio_dict_t *resources, *fonts, *unicode_font;
+  pdfio_dict_t *resources, *fonts, *unicode_font, *xobjects;
   char *contents;
   int status = 1;
 
@@ -137,9 +137,12 @@ main(int argc, char *argv[])
     goto done;
   }
 
-  if (get_dict(fonts, "R7") == NULL || get_dict(fonts, "R8") == NULL)
+  if ((xobjects = get_dict(resources, "XObject")) == NULL ||
+      pdfioDictGetObj(xobjects, "x6") == NULL ||
+      pdfioDictGetObj(xobjects, "x7") == NULL ||
+      pdfioDictGetObj(xobjects, "x8") == NULL)
   {
-    fputs("Template font resources were not preserved.\n", stderr);
+    fputs("Template image resources were not preserved.\n", stderr);
     goto done;
   }
 
@@ -188,10 +191,11 @@ main(int argc, char *argv[])
     goto done;
   }
 
-  if (!strstr(contents, "/R7 24 Tf") ||
-      !strstr(contents, "/R8 9 Tf"))
+  if (!strstr(contents, "/x6 Do") ||
+      !strstr(contents, "/x7 Do") ||
+      !strstr(contents, "/x8 Do"))
   {
-    fputs("Template text drawing commands were not preserved.\n", stderr);
+    fputs("Template image drawing commands were not preserved.\n", stderr);
     free(contents);
     goto done;
   }
