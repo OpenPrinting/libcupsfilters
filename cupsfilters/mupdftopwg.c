@@ -34,7 +34,7 @@
 #define CUPS_IPTEMPFILE "/tmp/ip-XXXXXX"
 #define CUPS_OPTEMPFILE "/tmp/op-XXXXXX"
 
-typedef cups_page_header_t mupdf_page_header;   // Use the same page header structure as in libcupsfilters/raster.h
+typedef cups_page_header_t mupdf_page_header;   // Use the same page header structure as in libcupsfilters/raster.h @private@
 
 
 static int

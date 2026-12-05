@@ -513,7 +513,7 @@ get_glyphname(const char *post,
 // }}}
 
 
-struct OUTFILTER_PS
+struct OUTFILTER_PS	// @private@
 {
   _cf_fontembed_output_fn_t out;
   void *ctx;
