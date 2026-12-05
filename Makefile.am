@@ -686,7 +686,7 @@ test-autopkgtest-func: stage-ciroot
 #
 
 apihelp:
-	echo "Generating libcupsfilters API documentation..."
+	@echo "Generating libcupsfilters API documentation..."
 	codedoc --title "libcupsfilters API" \
 		$(pkgfiltersinclude_DATA) \
 		$(filter %.c,$(libcupsfilters_la_SOURCES)) \
