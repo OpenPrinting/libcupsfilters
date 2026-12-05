@@ -53,7 +53,8 @@ typedef enum banner_info_e
   INFO_PRINTER_MAKE_AND_MODEL = 1 << 14,    // I - Printer make and model
   INFO_PRINTER_NAME = 1 << 15,            // I - Printer name
   INFO_TIME_AT_CREATION = 1 << 16,        // I - Time at creation
-  INFO_TIME_AT_PROCESSING = 1 << 17       // I - Time at processing
+  INFO_TIME_AT_PROCESSING = 1 << 17,      // I - Time at processing
+  INFO_RULERS = 1 << 18                   // I - cm and inch rulers
 } banner_info_t;
 
 typedef struct banner_s         // Banner data structure
@@ -189,6 +190,8 @@ parse_show(char *s,
       info |= INFO_TIME_AT_CREATION;
     else if (!strcasecmp(tok, "time-at-processing"))
       info |= INFO_TIME_AT_PROCESSING;
+    else if (!strcasecmp(tok, "rulers"))
+      info |= INFO_RULERS;
     else if (log)
       log(ld, CF_LOGLEVEL_ERROR, "cfFilterBannerToPDF: error: unknown value for 'Show': %s\n", tok);
   }
@@ -802,6 +805,72 @@ info_line_time(FILE *s,
     info_line(s, font_context, key, "unknown");
 }
 
+//
+// 'draw_rulers()' - Draw cm and inch rulers in real size along the left
+//                   and bottom edges of the imageable area, so one can
+//                   see whether the page prints in original size.
+//
+
+static void
+draw_rulers(FILE *s,
+	    const float *limits)	// I - Imageable area (left, bottom,
+					//     right, top)
+{
+  float x0 = limits[0] + 18.0,		// Zero point of both rulers
+	y0 = limits[1] + 18.0,
+	xlen = limits[2] - 6.0 - x0,	// Lengths of the rulers
+	ylen = limits[3] - 6.0 - y0,
+	pos, len, w;
+  int	i;
+
+  fputs("q\n0 0 0 RG\n0.3 w\n", s);
+  fprintf(s, "%.2f %.2f m %.2f %.2f l\n", x0, y0, x0 + xlen, y0);
+  fprintf(s, "%.2f %.2f m %.2f %.2f l\n", x0, y0, x0, y0 + ylen);
+
+  // mm ticks above and right of the base lines
+  for (i = 1; (pos = i * 72.0 / 25.4) <= xlen || pos <= ylen; i ++)
+  {
+    len = (i % 10 == 0 ? 8.0 : i % 5 == 0 ? 5.0 : 3.0);
+    if (pos <= xlen)
+      fprintf(s, "%.2f %.2f m %.2f %.2f l\n", x0 + pos, y0, x0 + pos, y0 + len);
+    if (pos <= ylen)
+      fprintf(s, "%.2f %.2f m %.2f %.2f l\n", x0, y0 + pos, x0 + len, y0 + pos);
+  }
+
+  // 1/8 inch ticks below and left of the base lines
+  for (i = 1; (pos = i * 9.0) <= xlen || pos <= ylen; i ++)
+  {
+    len = (i % 8 == 0 ? 8.0 : i % 4 == 0 ? 6.0 : i % 2 == 0 ? 4.5 : 3.0);
+    if (pos <= xlen)
+      fprintf(s, "%.2f %.2f m %.2f %.2f l\n", x0 + pos, y0, x0 + pos, y0 - len);
+    if (pos <= ylen)
+      fprintf(s, "%.2f %.2f m %.2f %.2f l\n", x0, y0 + pos, x0 - len, y0 + pos);
+  }
+  fputs("S\n", s);
+
+  // Numbers, a digit of 6 pt Courier is 3.6 pt wide
+  fputs("BT\n/bannertopdf-font 6 Tf\n", s);
+  fprintf(s, "1 0 0 1 %.2f %.2f Tm (cm) Tj\n", x0 + 5.5, y0 + 9.0);
+  fprintf(s, "1 0 0 1 %.2f %.2f Tm (in) Tj\n", x0 + 2.0, y0 - 14.0);
+  for (i = 1; (pos = i * 72.0 / 2.54) <= xlen || pos <= ylen; i ++)
+  {
+    w = (i < 10 ? 3.6 : 7.2);
+    if (pos <= xlen)
+      fprintf(s, "1 0 0 1 %.2f %.2f Tm (%d) Tj\n", x0 + pos - w / 2, y0 + 9.0, i);
+    if (pos <= ylen)
+      fprintf(s, "1 0 0 1 %.2f %.2f Tm (%d) Tj\n", x0 + 9.0, y0 + pos - 2.0, i);
+  }
+  for (i = 1; (pos = i * 72.0) <= xlen || pos <= ylen; i ++)
+  {
+    w = (i < 10 ? 3.6 : 7.2);
+    if (pos <= xlen)
+      fprintf(s, "1 0 0 1 %.2f %.2f Tm (%d) Tj\n", x0 + pos - w / 2, y0 - 14.0, i);
+    if (pos <= ylen)
+      fprintf(s, "1 0 0 1 %.2f %.2f Tm (%d) Tj\n", x0 - 10.0 - w, y0 + pos - 2.0, i);
+  }
+  fputs("ET\nQ\n", s);
+}
+
 static const char *
 human_time(const char *timestamp)
 {
@@ -1107,6 +1176,9 @@ generate_banner_pdf(banner_t *banner,
 	    media_limits[3] - media_limits[1] - 2.0);
     fprintf(s, "Q\n");
   }
+
+  if (banner->infos & INFO_RULERS)
+    draw_rulers(s, media_limits);
 
   fprintf(s, "%f 0 0 %f 0 0 cm\n", page_scale, page_scale);
 
