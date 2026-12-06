@@ -238,6 +238,7 @@ typedef struct cf_filter_options_s	// All filter options in one structure
   bool 		reverse_order;		// "output-order" value
   cups_media_t	separator_media;	// "separator-sheets" "media" or "media-col" value
   char		sides[128];		// "sides" value
+  bool          even_duplex;           	// "even-duplex" value
   bool          mirror;                	// "mirror" value
   char          page_border[128];      	// "page-border" value
   int           page_top, page_left,   	// Margin values

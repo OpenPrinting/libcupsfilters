@@ -3277,7 +3277,8 @@ prepare_documents(
   // 2.1.x, which only inserted filler pages on request ("even-duplex"),
   // for reverse output order, or for copies collated in software...
   if (duplex && (p.num_outpages & 1) && p.num_outpages < XFORM_MAX_PAGES &&
-      ((generate_copies && options->copies > 1) ||
+      (options->even_duplex ||
+       (generate_copies && options->copies > 1) ||
        job_sheet_wanted(options->job_sheets, true)))
   {
     p.outpages[p.num_outpages].pdf = p.pdf;
