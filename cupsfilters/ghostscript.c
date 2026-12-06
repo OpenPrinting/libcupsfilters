@@ -2016,6 +2016,20 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
   // get all the data from the header and pass it to ghostscript
   header_to_gs_args(&h, gs_args, hdr_outformat, pxlcolor);
 
+  // Enable anti-aliasing for 8-bit+ raster output; Ghostscript rejects
+  // AlphaBits on vector devices (pdfwrite, pxlmono/pxlcolor) and it does
+  // not help 1-bit/low-bit-depth dithered output.
+  if (((outformat == CF_FILTER_OUT_FORMAT_CUPS_RASTER ||
+	outformat == CF_FILTER_OUT_FORMAT_PWG_RASTER ||
+	outformat == CF_FILTER_OUT_FORMAT_APPLE_RASTER) &&
+       h.cupsBitsPerColor >= 8) ||
+      outformat == CF_FILTER_OUT_FORMAT_PCLM ||
+      outformat == CF_FILTER_OUT_FORMAT_PDF_IMAGE)
+  {
+    cupsArrayAdd(gs_args, strdup("-dGraphicsAlphaBits=4"));
+    cupsArrayAdd(gs_args, strdup("-dTextAlphaBits=4"));
+  }
+
   // CUPS Raster versions: 2 = compressed; 3 = uncompressed
   // Requires Ghostscript 10.00.0 or later
   if (outformat == CF_FILTER_OUT_FORMAT_CUPS_RASTER &&
