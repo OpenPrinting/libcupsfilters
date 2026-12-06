@@ -1677,6 +1677,8 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
   //
 
   doc.row = malloc(cfImageGetWidth(doc.img) * abs(doc.colorspace) + 3);
+  if (!doc.row)
+    goto out_of_memory;
 
   if (log)
   {
