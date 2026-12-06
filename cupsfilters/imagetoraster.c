@@ -960,10 +960,12 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
       posh = (1 - doc.YPosition) * posh;
       // Check whether the unprintable margins hide away a part of the image,
       // if so, correct the image cut
+      int pdir = (doc.Orientation >= 2) ? -1 : 1;
       if (doc.Orientation & 1)
       {
 	float margin, cutoff;
-	margin = (doc.PageLength - final_w * 72.0 / img->xppi) / 2;
+	margin = (1 + pdir * doc.XPosition) *
+		 (doc.PageLength - final_w * 72.0 / img->xppi) / 2;
 	if (margin >= doc.PageBottom)
 	  doc.PageBottom = margin;
 	else
@@ -977,7 +979,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  doc.PageTop = margin;
 	else
 	  final_w -= (margin - doc.PageTop) * img->xppi / 72.0;
-	margin = (doc.PageWidth - final_h * 72.0 / img->yppi) / 2;
+	margin = (1 + pdir * doc.YPosition) *
+		 (doc.PageWidth - final_h * 72.0 / img->yppi) / 2;
 	if (margin >= doc.PageLeft)
 	  doc.PageLeft = margin;
 	else
@@ -995,7 +998,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
       else
       {
 	float margin, cutoff;
-	margin = (doc.PageLength - final_h * 72.0 / img->yppi) / 2;
+	margin = (1 + pdir * doc.YPosition) *
+		 (doc.PageLength - final_h * 72.0 / img->yppi) / 2;
 	if (margin >= doc.PageBottom)
 	  doc.PageBottom = margin;
 	else
@@ -1009,7 +1013,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  doc.PageTop = margin;
 	else
 	  final_h -= (margin - doc.PageTop) * img->yppi / 72.0;
-	margin = (doc.PageWidth - final_w * 72.0 / img->xppi) / 2;
+	margin = (1 + pdir * doc.XPosition) *
+		 (doc.PageWidth - final_w * 72.0 / img->xppi) / 2;
 	if (margin >= doc.PageLeft)
 	  doc.PageLeft = margin;
 	else
