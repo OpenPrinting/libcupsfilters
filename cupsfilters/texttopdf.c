@@ -1570,7 +1570,7 @@ font_load(const char *font,
 	  cf_logfunc_t log,
 	  void *ld)
 {
-  _cf_fontembed_otf_file_t *otf;
+  _cf_fontembed_otf_file_t *otf = NULL;
 
   FcPattern *pattern;
   FcFontSet *candidates;
@@ -1581,7 +1581,7 @@ font_load(const char *font,
   if ((font[0] == '/') || (font[0] == '.'))
   {
     candidates = NULL;
-    fontname = (FcChar8 *)strdup(font);
+    otf = _cfFontEmbedOTFLoad(font);
   }
   else
   {
@@ -1597,10 +1597,8 @@ font_load(const char *font,
     if (candidates)
     {
       FcCharSet  *wanted;		// Code points this font is used for
-      const char *fallback = NULL,	// Format of first usable candidate
-		 *chosen = NULL;	// Format of first covering candidate
-      int	 fallback_i = -1,	// Index of first usable candidate
-		 chosen_i = -1;		// Index of first covering candidate
+      const char *fallback = NULL;	// Format of first usable candidate
+      int	 fallback_i = -1;	// Index of first usable candidate
       int	 c;
 
       //
@@ -1621,12 +1619,21 @@ font_load(const char *font,
 	FcCharSetAddChar(wanted, (FcChar32)c);
 
       // In the list of fonts returned by FcFontSort() find the first one
-      // that is in TrueType or CFF format and has glyphs for the range
+      // that is an embeddable TrueType or CFF outline font with glyphs
+      // for the range (skipping color/bitmap fonts that lack glyf/CFF).
       for (i = 0; i < candidates->nfont; i ++)
       {
 	FcChar8   *fontformat = NULL;
 	FcCharSet *fontcs = NULL;
+	FcBool     color = FcFalse, outline = FcTrue;
 	const char *fmt;
+
+	if (FcPatternGetBool(candidates->fonts[i], FC_COLOR, 0,
+			     &color) == FcResultMatch && color)
+	  continue;
+	if (FcPatternGetBool(candidates->fonts[i], FC_OUTLINE, 0,
+			     &outline) == FcResultMatch && !outline)
+	  continue;
 
 	FcPatternGetString(candidates->fonts[i], FC_FONTFORMAT, 0, &fontformat);
 	if (!fontformat)
@@ -1639,48 +1646,85 @@ font_load(const char *font,
 	else
 	  continue;
 
-	if (fallback_i < 0)
-	{
-	  fallback_i = i;
-	  fallback = fmt;
-	}
-
 	if (!wanted ||
 	    (FcPatternGetCharSet(candidates->fonts[i], FC_CHARSET, 0,
 				 &fontcs) == FcResultMatch &&
 	     FcCharSetIntersectCount(fontcs, wanted) > 0))
 	{
-	  chosen_i = i;
-	  chosen = fmt;
+	  fontname = FcPatternFormat(candidates->fonts[i],
+				     (const FcChar8 *)fmt);
+	  if (!fontname)
+	    continue;
+	  otf = _cfFontEmbedOTFLoad((const char *)fontname);
+	  free(fontname);
+	  fontname = NULL;
+	  if (!otf)
+	    continue;
+
+	  if (fallback_i >= 0 && i != fallback_i && log)
+	  {
+	    FcChar8 *skipped =
+	      FcPatternFormat(candidates->fonts[fallback_i],
+			      (const FcChar8 *)"%{family[0]}");
+	    log(ld, CF_LOGLEVEL_DEBUG,
+		"cfFilterTextToPDF: Font \"%s\" has no glyphs for U+%04X-U+%04X, "
+		"skipping it for \"%s\"", skipped ? (char *)skipped : "?",
+		start, end, font);
+	    free(skipped);
+	  }
 	  break;
+	}
+	else if (fallback_i < 0)
+	{
+	  fallback_i = i;
+	  fallback = fmt;
 	}
       }
 
-      if (chosen_i >= 0)
+      if (!otf && fallback_i >= 0)
       {
-	if (chosen_i != fallback_i && log)
+	// No covering candidate loaded; try non-covering fallback candidates
+	for (i = fallback_i; i < candidates->nfont; i ++)
 	{
-	  FcChar8 *skipped =
-	    FcPatternFormat(candidates->fonts[fallback_i],
-			    (const FcChar8 *)"%{family[0]}");
-	  log(ld, CF_LOGLEVEL_DEBUG,
-	      "cfFilterTextToPDF: Font \"%s\" has no glyphs for U+%04X-U+%04X, "
-	      "skipping it for \"%s\"", skipped ? (char *)skipped : "?",
-	      start, end, font);
-	  free(skipped);
+	  FcChar8 *fontformat = NULL;
+	  FcBool   color = FcFalse, outline = FcTrue;
+	  const char *fmt;
+
+	  if (FcPatternGetBool(candidates->fonts[i], FC_COLOR, 0,
+			       &color) == FcResultMatch && color)
+	    continue;
+	  if (FcPatternGetBool(candidates->fonts[i], FC_OUTLINE, 0,
+			       &outline) == FcResultMatch && !outline)
+	    continue;
+
+	  FcPatternGetString(candidates->fonts[i], FC_FONTFORMAT, 0, &fontformat);
+	  if (!fontformat)
+	    continue;
+
+	  if (strcmp((const char *)fontformat, "TrueType") == 0)
+	    fmt = "%{file|cescape}/%{index}";
+	  else if (strcmp((const char *)fontformat, "CFF") == 0)
+	    fmt = "%{file|cescape}";
+	  else
+	    continue;
+
+	  fontname = FcPatternFormat(candidates->fonts[i],
+				     (const FcChar8 *)fmt);
+	  if (!fontname)
+	    continue;
+	  otf = _cfFontEmbedOTFLoad((const char *)fontname);
+	  free(fontname);
+	  fontname = NULL;
+	  if (otf)
+	  {
+	    if (log)
+	      log(ld, CF_LOGLEVEL_WARN,
+		  "cfFilterTextToPDF: No font for \"%s\" has glyphs for "
+		  "U+%04X-U+%04X, using the best match anyway", font, start, end);
+	    break;
+	  }
 	}
-	fontname = FcPatternFormat(candidates->fonts[chosen_i],
-				   (const FcChar8 *)chosen);
-      }
-      else if (fallback_i >= 0)
-      {
-	// No candidate covers the range, keep the previous behaviour
-	if (log)
-	  log(ld, CF_LOGLEVEL_WARN,
-	      "cfFilterTextToPDF: No font for \"%s\" has glyphs for "
-	      "U+%04X-U+%04X, using the best match anyway", font, start, end);
-	fontname = FcPatternFormat(candidates->fonts[fallback_i],
-				   (const FcChar8 *)fallback);
+	(void)fallback;
       }
 
       if (wanted)
@@ -1689,18 +1733,13 @@ font_load(const char *font,
     }
   }
 
-  if (!fontname)
+  if (!otf)
   {
     // TODO: try /usr/share/fonts/*/*/%s.ttf
     if(log) log(ld, CF_LOGLEVEL_ERROR,
 		"cfFilterTextToPDF: No viable font found.");
     return (NULL);
   }
-
-  otf = _cfFontEmbedOTFLoad((const char *)fontname);
-  free(fontname);
-  if (!otf)
-    return (NULL);
 
   _cf_fontembed_fontfile_t *ff = _cfFontEmbedFontFileOpenSFNT(otf);
   DEBUG_assert(ff);
@@ -2347,9 +2386,21 @@ write_prolog(const char *title,		// I - Title of job
 
   if (doc->NumFonts == 0)
   {
-    if (log) log(ld, CF_LOGLEVEL_ERROR,
-		 "cfFilterTextToPDF:No usable font available");
-    return (1);
+    if (log) log(ld, CF_LOGLEVEL_WARN,
+		 "cfFilterTextToPDF: No embeddable font available, falling back to standard Courier");
+    doc->UTF8 = 0;
+    doc->NumFonts = 1;
+    doc->Fonts[0][ATTR_NORMAL]     = font_std("Courier");
+    doc->Fonts[0][ATTR_BOLD]       = font_std("Courier-Bold");
+    doc->Fonts[0][ATTR_ITALIC]     = font_std("Courier-Oblique");
+    doc->Fonts[0][ATTR_BOLDITALIC] = font_std("Courier-BoldOblique");
+    doc->Widths[0]     = 1;
+    doc->Directions[0] = 1;
+    for (i = 32; i < 127; i ++)
+    {
+      doc->Chars[i] = i;
+      doc->Codes[i] = 0;
+    }
   }
 
   doc->FontScaleX = 120.0 / (doc->CharsPerInch);

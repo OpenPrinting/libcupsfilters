@@ -224,6 +224,7 @@ otf_do_load(_cf_fontembed_otf_file_t *otf,
     _cfFontEmbedOTFClose(otf);
     return (NULL);
   }
+  int has_outline = 0;
   for (iA = 0; iA < otf->numTables; iA ++)
   {
     if (!otf_read(otf, buf, pos, 16))
@@ -235,21 +236,33 @@ otf_do_load(_cf_fontembed_otf_file_t *otf,
     otf->tables[iA].checkSum = __cfFontEmbedGetULong(buf + 4);
     otf->tables[iA].offset = __cfFontEmbedGetULong(buf + 8);
     otf->tables[iA].length = __cfFontEmbedGetULong(buf + 12);
-    if ((otf->tables[iA].tag == _CF_FONTEMBED_OTF_TAG('C', 'F', 'F', ' ')) &&
-	((otf->flags & _CF_FONTEMBED_OTF_F_FMT_CFF) == 0))
+    if (otf->tables[iA].tag == _CF_FONTEMBED_OTF_TAG('C', 'F', 'F', ' '))
     {
-      fprintf(stderr, "Wrong magic\n");
-      _cfFontEmbedOTFClose(otf);
-      return (NULL);
+      if ((otf->flags & _CF_FONTEMBED_OTF_F_FMT_CFF) == 0)
+      {
+        fprintf(stderr, "Wrong magic\n");
+        _cfFontEmbedOTFClose(otf);
+        return (NULL);
+      }
+      has_outline = 1;
     }
-    else if ((otf->tables[iA].tag == _CF_FONTEMBED_OTF_TAG('g', 'l', 'y', 'p')) &&
-	     (otf->flags & _CF_FONTEMBED_OTF_F_FMT_CFF))
+    else if (otf->tables[iA].tag == _CF_FONTEMBED_OTF_TAG('g', 'l', 'y', 'f'))
     {
-      fprintf(stderr, "Wrong magic\n");
-      _cfFontEmbedOTFClose(otf);
-      return (NULL);
+      if (otf->flags & _CF_FONTEMBED_OTF_F_FMT_CFF)
+      {
+        fprintf(stderr, "Wrong magic\n");
+        _cfFontEmbedOTFClose(otf);
+        return (NULL);
+      }
+      has_outline = 1;
     }
     pos += 16;
+  }
+  if (!has_outline)
+  {
+    fprintf(stderr, "Unsupported OTF font / missing glyf or CFF table\n");
+    _cfFontEmbedOTFClose(otf);
+    return (NULL);
   }
   // }}}
 
