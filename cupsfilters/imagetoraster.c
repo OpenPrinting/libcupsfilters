@@ -1661,7 +1661,15 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     return (1);
   }
 
-  row = malloc(2 * (size_t)header.cupsBytesPerLine);
+  if ((row = malloc(2 * (size_t)header.cupsBytesPerLine)) == NULL)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterImageToRaster: Unable to allocate memory for "
+		 "%u-byte raster row.", header.cupsBytesPerLine);
+    cfImageClose(img);
+    return (1);
+  }
+
   ras = cupsRasterOpen(outputfd, CUPS_RASTER_WRITE);
 
   for (i = 0, page = 1; i < doc.Copies; i ++)
