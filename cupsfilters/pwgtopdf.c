@@ -1210,7 +1210,7 @@ finish_page(struct pdf_info *info,
   {
     char transform_cmd[256];
     int bytes = snprintf(transform_cmd, sizeof(transform_cmd),
-                         "q\n%.2f 0 0 %.2f 0 0 cm\n/I Do\niQ\n",
+                         "q\n%.2f 0 0 %.2f 0 0 cm\n/I Do\nQ\n",
                          info->page_width, info->page_height);
     if (bytes < 0 || bytes >= (int)sizeof(transform_cmd) ||
         !pdfioStreamWrite(info->page_stream, transform_cmd, (size_t)bytes))
