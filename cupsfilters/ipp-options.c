@@ -350,6 +350,10 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
   ippo->reverse_order 		   = false;
   ippo->mirror                     = false;
   ippo->pdf_auto_rotate            = false;
+  ippo->page_top                   = -1;
+  ippo->page_left                  = -1;
+  ippo->page_right                 = -1;
+  ippo->page_bottom                = -1;
 
   cupsCopyString(ippo->number_up_layout, "lrtb", sizeof(ippo->number_up_layout));
   cupsCopyString(ippo->page_border, "none", sizeof(ippo->page_border));

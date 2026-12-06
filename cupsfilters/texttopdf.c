@@ -823,6 +823,19 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
     doc.PageRight = doc.PageWidth - doc.PageRight;
   }
 
+  if ((val = cupsGetOption("page-left",
+			   data->num_options, data->options)) != NULL)
+    doc.PageLeft = (float)atof(val);
+  if ((val = cupsGetOption("page-right",
+			   data->num_options, data->options)) != NULL)
+    doc.PageRight = doc.PageWidth - (float)atof(val);
+  if ((val = cupsGetOption("page-bottom",
+			   data->num_options, data->options)) != NULL)
+    doc.PageBottom = (float)atof(val);
+  if ((val = cupsGetOption("page-top",
+			   data->num_options, data->options)) != NULL)
+    doc.PageTop = doc.PageLength - (float)atof(val);
+
   //
   // Process command-line options and write the prolog...
   //
