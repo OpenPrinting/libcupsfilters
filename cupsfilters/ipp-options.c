@@ -348,6 +348,7 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
   ippo->orientation_requested      = CF_FILTER_ORIENT_NONE;
   ippo->page_set      		   = CF_FILTER_PAGESET_ALL;
   ippo->reverse_order 		   = false;
+  ippo->even_duplex                = false;
   ippo->mirror                     = false;
   ippo->pdf_auto_rotate            = false;
 
@@ -402,6 +403,11 @@ cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line option
     else if (!strcasecmp(value, "DuplexTumble"))
       cupsCopyString(ippo->sides, "two-sided-short-edge", sizeof(ippo->sides));
   }
+
+  if ((value = get_option("even-duplex", num_options, options)) != NULL &&
+      (!strcasecmp(value, "true") || !strcasecmp(value, "on") ||
+       !strcasecmp(value, "yes")))
+    ippo->even_duplex = true;
 
   if ((value = get_option("Collate", num_options, options)) != NULL &&
     (!strcasecmp(value, "true") || !strcasecmp(value, "on") || !strcasecmp(value, "yes")))
