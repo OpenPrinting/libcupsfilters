@@ -170,6 +170,7 @@ _cfImageReadPNG(
   {
     DEBUG_printf(("DEBUG: PNG image has invalid dimensions %ux%u!\n",
 		  (unsigned)width, (unsigned)height));
+    png_destroy_read_struct(&pp, &info, NULL);
     fclose(fp);
     return (1);
   }
@@ -254,6 +255,7 @@ _cfImageReadPNG(
       {
 	DEBUG_printf(("DEBUG: PNG image dimensions (%ux%u) too large!\n",
 		      (unsigned)width, (unsigned)height));
+	png_destroy_read_struct(&pp, &info, NULL);
 	fclose(fp);
 	return (1);
       }
@@ -266,6 +268,7 @@ _cfImageReadPNG(
       {
 	DEBUG_printf(("DEBUG: PNG image dimensions (%ux%u) too large!\n",
 		      (unsigned)width, (unsigned)height));
+	png_destroy_read_struct(&pp, &info, NULL);
 	fclose(fp);
 	return (1);
       }
