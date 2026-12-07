@@ -1175,20 +1175,25 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
       }
       cfImageClose(doc.img);
       doc.img = img2;
+      int pdir = (doc.Orientation >= 2) ? -1 : 1;
       if (doc.Orientation & 1)
       {
-	doc.PageBottom = (doc.PageLength -
+	doc.PageBottom = (1 + pdir * doc.XPosition) *
+			 (doc.PageLength -
 			  final_w * 72.0 / doc.img->xppi) / 2;
 	doc.PageTop = doc.PageBottom + final_w * 72.0 / doc.img->xppi;
-	doc.PageLeft = (doc.PageWidth - final_h * 72.0 / doc.img->yppi) / 2;
+	doc.PageLeft = (1 + pdir * doc.YPosition) *
+		       (doc.PageWidth - final_h * 72.0 / doc.img->yppi) / 2;
 	doc.PageRight = doc.PageLeft + final_h * 72.0 / doc.img->yppi;
       }
       else
       {
-	doc.PageBottom = (doc.PageLength -
-			   final_h * 72.0 / doc.img->yppi) / 2;
+	doc.PageBottom = (1 + pdir * doc.YPosition) *
+			 (doc.PageLength -
+			  final_h * 72.0 / doc.img->yppi) / 2;
 	doc.PageTop = doc.PageBottom + final_h * 72.0 / doc.img->yppi;
-	doc.PageLeft = (doc.PageWidth - final_w * 72.0 / doc.img->xppi) / 2;
+	doc.PageLeft = (1 + pdir * doc.XPosition) *
+		       (doc.PageWidth - final_w * 72.0 / doc.img->xppi) / 2;
 	doc.PageRight = doc.PageLeft + final_w * 72.0 / doc.img->xppi;
       }
       if (doc.PageBottom < 0) doc.PageBottom = 0;
