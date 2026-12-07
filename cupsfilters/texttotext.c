@@ -120,7 +120,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
   cups_array_t  *page_array = NULL;     // Array to hold the output pages
 					// for collated copies and reverse
 					// output order
-  iconv_t       cd;                     // Conversion descriptor, describes
+  iconv_t       cd = (iconv_t) -1;      // Conversion descriptor, describes
 					// between which encodings iconv
 					// should convert
   char          outbuf[4096];           // Output buffer for iconv
@@ -802,7 +802,14 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
   page_size = ((num_columns + 2) * num_lines + 2) * 4;
 
   // Allocate output page buffer
-  out_page = calloc(page_size, sizeof(char));
+  if ((out_page = calloc(page_size, sizeof(char))) == NULL)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterTextToText: Unable to allocate memory for "
+		 "output page buffer");
+    exit_status = 1;
+    goto error;
+  }
 
   // Set conversion mode of iconv
   cd = iconv_open(encoding, "UTF-8");
