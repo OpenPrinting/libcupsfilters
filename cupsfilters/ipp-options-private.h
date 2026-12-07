@@ -258,11 +258,11 @@ typedef struct cf_filter_options_s	// All filter options in one structure
 // Functions...
 //
 
-extern bool		cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo, int page);
-extern bool		cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo, int page);
-extern void		cfFilterOptionsDelete(cf_filter_options_t *ippo);
+extern bool		_cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo, int page);
+extern bool		_cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo, int page);
+extern void		_cfFilterOptionsDelete(cf_filter_options_t *ippo);
 extern cf_filter_orient_t	ippOptionGetOverrides(cf_filter_options_t *ippo, int document, int page, cups_media_t *media);
-extern cf_filter_options_t  *cfFilterOptionsCreate(size_t num_options, cups_option_t *options);
+extern cf_filter_options_t  *_cfFilterOptionsCreate(size_t num_options, cups_option_t *options);
 
 
 #endif // !IPP_OPTIONS_H

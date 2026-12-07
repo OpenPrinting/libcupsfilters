@@ -228,7 +228,7 @@ job_sheet_wanted(const char *job_sheets,// I - "job-sheets" value
 //
 // 'job_option_requested()' - Check whether the job sets an option.
 //
-// Like cfFilterOptionsCreate(), this looks at the job's options (together
+// Like _cfFilterOptionsCreate(), this looks at the job's options (together
 // with the job's IPP attributes) and at the "IPP_NAME" and
 // "IPP_NAME_DEFAULT" environment variables.
 //
@@ -271,7 +271,7 @@ job_option_requested(
 //                              order, page delivery, or output bin.
 //
 // This checks the same options and environment variables from which
-// cfFilterOptionsCreate() sets the "reverse_order", "page_delivery", and
+// _cfFilterOptionsCreate() sets the "reverse_order", "page_delivery", and
 // "output_bin" members of the filter options.
 //
 
@@ -1062,7 +1062,7 @@ select_outpages(xform_prepare_t *p,	// I - Preparation data
 
   for (i = first; i < last; i ++)
   {
-    if (!cfFilterOptionsIsPageInRange(p->options, (int)(i - first + 1)))
+    if (!_cfFilterOptionsIsPageInRange(p->options, (int)(i - first + 1)))
       continue;
 
     // "page-set" counts only the output pages in "page-ranges"...
@@ -1122,9 +1122,9 @@ prepare_pages(
       while (page <= d->last_page)
       {
         if ((p->options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT &&
-             cfFilterOptionsIsInputPageInRange(p->options, page - d->first_page + 1)) ||
+             _cfFilterOptionsIsInputPageInRange(p->options, page - d->first_page + 1)) ||
             (p->options->multiple_document_handling >= CF_FILTER_HANDLING_SINGLE_DOCUMENT &&
-             cfFilterOptionsIsInputPageInRange(p->options, page)))
+             _cfFilterOptionsIsInputPageInRange(p->options, page)))
         {
           if (selected_page_count < XFORM_MAX_PAGES)
             selected_pages[selected_page_count++] =
@@ -1187,9 +1187,9 @@ prepare_pages(
       while (page <= d->last_page)
       {
 	if (p->options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT)
-	  use_page = cfFilterOptionsIsInputPageInRange(p->options, page - d->first_page + 1);
+	  use_page = _cfFilterOptionsIsInputPageInRange(p->options, page - d->first_page + 1);
 	else
-	  use_page = cfFilterOptionsIsInputPageInRange(p->options, page);
+	  use_page = _cfFilterOptionsIsInputPageInRange(p->options, page);
 
         if (use_page && current >= XFORM_MAX_PAGES)
         {
@@ -3239,10 +3239,10 @@ prepare_documents(
     {
       if (options->multiple_document_handling < CF_FILTER_HANDLING_SINGLE_DOCUMENT)
       {
-        if (cfFilterOptionsIsInputPageInRange(options, page - d->first_page + 1))
+        if (_cfFilterOptionsIsInputPageInRange(options, page - d->first_page + 1))
           d->num_pages ++;
       }
-      else if (cfFilterOptionsIsInputPageInRange(options, page))
+      else if (_cfFilterOptionsIsInputPageInRange(options, page))
       {
         d->num_pages ++;
       }
@@ -3825,11 +3825,11 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   // as the QPDF-based pdftopdf did
   num_options = cfJoinJobOptionsAndAttrs(data, num_options, &options);
 
-  filter_options = cfFilterOptionsCreate(num_options, options);
+  filter_options = _cfFilterOptionsCreate(num_options, options);
 
   // CUPS passes the copy count through the standard "copies" filter argument
   // (argv[4], exposed here as data->copies) and strips the "copies" option
-  // from the options string (argv[5]).  cfFilterOptionsCreate() only reads
+  // from the options string (argv[5]).  _cfFilterOptionsCreate() only reads
   // the copy count from the options string, so it defaults to 1 and the
   // requested number of copies is lost.  Honor data->copies as a fallback so
   // that printing multiple copies works for raster drivers going through the
@@ -4000,7 +4000,7 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   if (!prepare_documents(1, &file, filter_options, pdf_file, sizeof(pdf_file), output_type, &pdf_pages, device_copies == 1, num_options, options, data))
   {
     // Unable to prepare documents, exit...
-    cfFilterOptionsDelete(filter_options);
+    _cfFilterOptionsDelete(filter_options);
     cupsFreeOptions(num_options, options);
     return (1);
   }
@@ -4013,7 +4013,7 @@ unlink(temp_filename); // Remove the initial temporary file
   ret = write_output(pdf_file, outputfd, device_copies, device_collate,
 		     log, ld);
   unlink(pdf_file);
-  cfFilterOptionsDelete(filter_options);
+  _cfFilterOptionsDelete(filter_options);
   cupsFreeOptions(num_options, options);
 
   return (ret);
