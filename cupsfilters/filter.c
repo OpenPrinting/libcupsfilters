@@ -648,8 +648,7 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
   char          buf[4096];
   ssize_t       bytes;
   cups_array_t	*pids;		     // Executed filters array
-  filter_function_pid_t	*pid_entry,  // Entry in executed filters array
-		key;		     // Search key for filters
+  filter_function_pid_t	*pid_entry;  // Entry in executed filters array
   cf_logfunc_t log = data->logfunc;
   void          *ld = data->logdata;
   cf_filter_iscanceledfunc_t iscanceled = data->iscanceledfunc;
@@ -866,77 +865,99 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
   time_t first_exit_time = 0;
   while (cupsArrayGetCount(pids) > 0)
   {
-    pid = waitpid(-1, &status, WNOHANG);
-    if (pid == 0)
+    int reaped = 0;
+    int canceled = 0;
+
+    for (int idx = 0; idx < cupsArrayGetCount(pids); )
+    {
+      pid_entry = (filter_function_pid_t *)cupsArrayGetElement(pids, idx);
+      if (!pid_entry)
+        break;
+
+      pid = waitpid(pid_entry->pid, &status, WNOHANG);
+      if (pid == 0)
+      {
+        idx ++;
+      }
+      else if (pid < 0)
+      {
+        if (errno == EINTR)
+        {
+          if (iscanceled && iscanceled(icd))
+          {
+            if (log) log(ld, CF_LOGLEVEL_DEBUG,
+                         "cfFilterChain: Job canceled, killing filters ...");
+            for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
+                 pid_entry;
+                 pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
+            {
+              kill(pid_entry->pid, SIGTERM);
+              free(pid_entry);
+            }
+            canceled = 1;
+            break;
+          }
+          continue;
+        }
+        else
+        {
+          cupsArrayRemove(pids, pid_entry);
+          free(pid_entry);
+        }
+      }
+      else
+      {
+        reaped = 1;
+        cupsArrayRemove(pids, pid_entry);
+        if (status)
+        {
+          if (WIFEXITED(status))
+          {
+            if (log) log(ld, CF_LOGLEVEL_ERROR,
+                         "cfFilterChain: %s (PID %d) stopped with status %d",
+                         pid_entry->name, pid, WEXITSTATUS(status));
+            if (WEXITSTATUS(status))
+              retval = 1;
+          }
+          else
+          {
+            if (log) log(ld, CF_LOGLEVEL_ERROR,
+                         "cfFilterChain: %s (PID %d) crashed on signal %d",
+                         pid_entry->name, pid, WTERMSIG(status));
+          }
+          retval = 1;
+        }
+        else
+        {
+          if (log) log(ld, CF_LOGLEVEL_INFO,
+                       "cfFilterChain: %s (PID %d) exited with no errors.",
+                       pid_entry->name, pid);
+        }
+        free(pid_entry);
+        if (retval && !first_exit_time)
+          first_exit_time = time(NULL);
+      }
+    }
+
+    if (canceled || cupsArrayGetCount(pids) == 0)
+      break;
+
+    if (!reaped)
     {
       if (first_exit_time && (time(NULL) - first_exit_time) > 60)
       {
-	if (log) log(ld, CF_LOGLEVEL_ERROR,
-		     "cfFilterChain: Timeout expired, killing hanging filters ...");
-	for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
-	     pid_entry;
-	     pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
+        if (log) log(ld, CF_LOGLEVEL_ERROR,
+                     "cfFilterChain: Timeout expired, killing hanging filters ...");
+        for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
+             pid_entry;
+             pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
         {
-	  kill(pid_entry->pid, SIGTERM);
-	  free(pid_entry);
-	}
-	break;
+          kill(pid_entry->pid, SIGTERM);
+          free(pid_entry);
+        }
+        break;
       }
-      sleep(1);
-      continue;
-    }
-    else if (pid < 0)
-    {
-      if (errno == EINTR && iscanceled && iscanceled(icd))
-      {
-	if (log) log(ld, CF_LOGLEVEL_DEBUG,
-		     "cfFilterChain: Job canceled, killing filters ...");
-	for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
-	     pid_entry;
-	     pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
-        {
-	  kill(pid_entry->pid, SIGTERM);
-	  free(pid_entry);
-	}
-	break;
-      }
-      else
-	continue;
-    }
-    else
-    {
-      key.pid = pid;
-      if ((pid_entry = (filter_function_pid_t *)cupsArrayFind(pids, &key)) != NULL)
-      {
-	cupsArrayRemove(pids, pid_entry);
-	if (status)
-        {
-	  if (WIFEXITED(status))
-          {
-	    if (log) log(ld, CF_LOGLEVEL_ERROR,
-			 "cfFilterChain: %s (PID %d) stopped with status %d",
-			 pid_entry->name, pid, WEXITSTATUS(status));
-	    if (WEXITSTATUS(status))
-	      retval = 1;
-	  }
-	  else
-          {
-	    if (log) log(ld, CF_LOGLEVEL_ERROR,
-			 "cfFilterChain: %s (PID %d) crashed on signal %d",
-			 pid_entry->name, pid, WTERMSIG(status));
-	  }
-	  retval = 1;
-	}
-	else
-        {
-	  if (log) log(ld, CF_LOGLEVEL_INFO,
-		       "cfFilterChain: %s (PID %d) exited with no errors.",
-		       pid_entry->name, pid);
-	}
-	free(pid_entry);
-	if (retval && !first_exit_time)
-	  first_exit_time = time(NULL);
-      }
+      usleep(10000);
     }
   }
 
@@ -1578,21 +1599,54 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 
   while (pid > 0 || stderrpid > 0)
   {
-    if ((wpid = wait(&wstatus)) < 0)
+    int flags = (pid > 0 && stderrpid > 0) ? WNOHANG : 0;
+
+    wpid = 0;
+    if (pid > 0)
+    {
+      wpid = waitpid(pid, &wstatus, flags);
+      if (wpid < 0 && errno != EINTR)
+      {
+	pid = -1;
+	continue;
+      }
+    }
+    if (wpid == 0 && stderrpid > 0)
+    {
+      wpid = waitpid(stderrpid, &wstatus, flags);
+      if (wpid < 0 && errno != EINTR)
+      {
+	stderrpid = -1;
+	continue;
+      }
+    }
+
+    if (wpid < 0)
     {
       if (errno == EINTR && iscanceled && iscanceled(icd))
       {
 	if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		     "cfFilterExternal (%s): Job canceled, killing %s ...",
 		     filter_name, params->exec_mode > 0 ? "backend" : "filter");
-	kill(pid, SIGTERM);
-	pid = -1;
-	kill(stderrpid, SIGTERM);
-	stderrpid = -1;
+	if (pid > 0)
+	{
+	  kill(pid, SIGTERM);
+	  pid = -1;
+	}
+	if (stderrpid > 0)
+	{
+	  kill(stderrpid, SIGTERM);
+	  stderrpid = -1;
+	}
 	break;
       }
       else
 	continue;
+    }
+    else if (wpid == 0)
+    {
+      usleep(10000);
+      continue;
     }
 
     // How did the filter terminate
