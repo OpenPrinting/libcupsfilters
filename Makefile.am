@@ -23,6 +23,7 @@ EXTRA_DIST = \
 	autogen.sh \
 	dependency-versions \
 	config.rpath \
+	doc/libcupsfilters.md \
 	libcupsfilters.pc.in
 
 EXTRA_DIST += \
@@ -687,7 +688,8 @@ test-autopkgtest-func: stage-ciroot
 
 apihelp:
 	@echo "Generating libcupsfilters API documentation..."
-	codedoc --title "libcupsfilters API" \
+	codedoc \
+		--body $(srcdir)/doc/libcupsfilters.md \
 		$(pkgfiltersinclude_DATA) \
 		$(filter %.c,$(libcupsfilters_la_SOURCES)) \
 		> $(srcdir)/doc/libcupsfilters.html
