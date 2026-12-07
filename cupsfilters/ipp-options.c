@@ -288,41 +288,41 @@ static void			parse_ranges(const char *value, cf_filter_range_t **ranges, size_t
 
 
 //
-// 'cfFilterOptionsIsInputPageInRange()' - Check whether an input page number is included in the "input-page-ranges" value(s).
+// '_cfFilterOptionsIsInputPageInRange()' - Check whether an input page number is included in the "input-page-ranges" value(s).
 //
 // @private@
 //
 
 bool	       // O - `true` if page in ranges, `false` otherwise
-cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo,  // I - IPP options
-                                  int           page)	      // I - Input page number (starting at 1)
+_cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo,  // I - IPP options
+                                   int           page)	      // I - Input page number (starting at 1)
 {
   return (!ippo || in_ranges(ippo->input_page_ranges, ippo->num_input_page_ranges, page));
 }
 
 
 //
-// 'cfFilterOptionsIsPageInRange()' - Check whether an output page number is included in the "page-ranges" value(s).
+// '_cfFilterOptionsIsPageInRange()' - Check whether an output page number is included in the "page-ranges" value(s).
 //
 // @private@
 //
 
 bool	       // O - `true` if page in ranges, `false` otherwise
-cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo,  // I - IPP options
-                             int           page)	 // I - Output page number (starting at 1)
+_cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo,  // I - IPP options
+                              int           page)	 // I - Output page number (starting at 1)
 {
   return (!ippo || in_ranges(ippo->page_ranges, ippo->num_page_ranges, page));
 }
 
 
 //
-// 'cfFilterOptionsDelete()' - Free memory used by IPP options.
+// '_cfFilterOptionsDelete()' - Free memory used by IPP options.
 //
 // @private@
 //
 
 void
-cfFilterOptionsDelete(cf_filter_options_t *ippo)	// I - IPP options
+_cfFilterOptionsDelete(cf_filter_options_t *ippo)	// I - IPP options
 {
   // Range check input...
   if (!ippo)
@@ -336,7 +336,7 @@ cfFilterOptionsDelete(cf_filter_options_t *ippo)	// I - IPP options
 }
 
 //
-// 'cfFilterOptionsCreate()' - Allocate memory for IPP options and populate.
+// '_cfFilterOptionsCreate()' - Allocate memory for IPP options and populate.
 //
 // This function initializes an `cf_filter_options_t` structure from the environment
 // and command-line options passed in "num_options" and "options".
@@ -345,8 +345,8 @@ cfFilterOptionsDelete(cf_filter_options_t *ippo)	// I - IPP options
 //
 
 cf_filter_options_t *			    // O - IPP options
-cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line options
-              cups_option_t *options)	    // I - Command-line options
+_cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line options
+               cups_option_t *options)	    // I - Command-line options
 {
   cf_filter_options_t	*ippo;		// IPP options
   const char	*value;			// Option value...
