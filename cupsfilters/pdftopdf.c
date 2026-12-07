@@ -2971,6 +2971,65 @@ prepare_documents(
     p.crop.y2 = options->page_height_pt - options->page_top_pt;
   }
 
+  // Apply explicit "page-left", "page-right", "page-bottom", "page-top"
+  // margins (in points), mapped according to orientation-requested, unless
+  // overridden by "media-*-margin"...
+  {
+    int orient = 0;
+    switch (options->orientation_requested)
+    {
+      case CF_FILTER_ORIENT_LANDSCAPE :         orient = 1; break;
+      case CF_FILTER_ORIENT_REVERSE_PORTRAIT :  orient = 2; break;
+      case CF_FILTER_ORIENT_REVERSE_LANDSCAPE : orient = 3; break;
+      default :                                 orient = 0; break;
+    }
+
+    if (options->page_left >= 0 &&
+        !cupsGetOption("media-left-margin", num_job_options, job_options))
+    {
+      switch (orient)
+      {
+        case 0 : p.crop.x1 = options->page_left; break;
+        case 1 : p.crop.y1 = options->page_left; break;
+        case 2 : p.crop.x2 = p.media.x2 - options->page_left; break;
+        case 3 : p.crop.y2 = p.media.y2 - options->page_left; break;
+      }
+    }
+    if (options->page_right >= 0 &&
+        !cupsGetOption("media-right-margin", num_job_options, job_options))
+    {
+      switch (orient)
+      {
+        case 0 : p.crop.x2 = p.media.x2 - options->page_right; break;
+        case 1 : p.crop.y2 = p.media.y2 - options->page_right; break;
+        case 2 : p.crop.x1 = options->page_right; break;
+        case 3 : p.crop.y1 = options->page_right; break;
+      }
+    }
+    if (options->page_bottom >= 0 &&
+        !cupsGetOption("media-bottom-margin", num_job_options, job_options))
+    {
+      switch (orient)
+      {
+        case 0 : p.crop.y1 = options->page_bottom; break;
+        case 1 : p.crop.x1 = options->page_bottom; break;
+        case 2 : p.crop.y2 = p.media.y2 - options->page_bottom; break;
+        case 3 : p.crop.x2 = p.media.x2 - options->page_bottom; break;
+      }
+    }
+    if (options->page_top >= 0 &&
+        !cupsGetOption("media-top-margin", num_job_options, job_options))
+    {
+      switch (orient)
+      {
+        case 0 : p.crop.y2 = p.media.y2 - options->page_top; break;
+        case 1 : p.crop.x2 = p.media.x2 - options->page_top; break;
+        case 2 : p.crop.y1 = options->page_top; break;
+        case 3 : p.crop.x1 = options->page_top; break;
+      }
+    }
+  }
+
   // No back side transform here: as in the former QPDF-based implementation
   // (2.1.x), the back side orientation of duplex sheets
   // (cfGetBackSideOrientation()) is applied by the rasterizing filters
@@ -3342,6 +3401,10 @@ prepare_documents(
 	strcasecmp(outformat, "image/urf") && 
 	!strcmp(options->page_border, "none") && 
 	!options->page_label[0] &&
+	options->page_left < 0 &&
+	options->page_right < 0 &&
+	options->page_top < 0 &&
+	options->page_bottom < 0 &&
 	!options->mirror && 
 	options->orientation_requested == CF_FILTER_ORIENT_NONE &&
         !p.has_form &&
