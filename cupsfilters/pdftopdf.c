@@ -417,6 +417,119 @@ page_get_rotate(pdfio_obj_t *page)      // I - Page object
 
 
 //
+// 'page_is_landscape()' - Is a page visually landscape, taking its own
+//                         /Rotate into account?  A landscape page stored
+//                         with a portrait MediaBox and /Rotate 90 is
+//                         landscape for this purpose.
+//
+
+static bool                             // O - true when wider than tall
+page_is_landscape(pdfio_obj_t *page)    // I - Page object or NULL
+{
+  pdfio_rect_t  rect;                   // Page rectangle
+  double        w, h;                   // Page dimensions
+  int           rot;                    // Page /Rotate
+
+
+  if (!page)
+    return (false);
+
+  if (!page_get_rect(page, "CropBox", &rect) &&
+      !page_get_rect(page, "MediaBox", &rect))
+    return (false);
+
+  w = rect.x2 - rect.x1;
+  h = rect.y2 - rect.y1;
+  rot = ((page_get_rotate(page) % 360) + 360) % 360;
+  if (rot == 90 || rot == 270)
+  {
+    double t = w;
+    w = h;
+    h = t;
+  }
+
+  return (w > h);
+}
+
+
+//
+// 'turn_matches_page()' - Can a requested orientation turn be done by
+//                         turning the sheet (turned MediaBox plus
+//                         /Rotate)?  That only works when the input page
+//                         already has the turned orientation; otherwise
+//                         the content would stick out of the sheet and
+//                         get clipped, and it has to be rotated into the
+//                         portrait sheet instead.
+//
+
+static bool                             // O - true when /Rotate can do the turn
+turn_matches_page(int          out_rotate,// I - Requested /Rotate (90/180/270)
+                  pdfio_obj_t *page)      // I - Input page or NULL
+{
+  bool  input_landscape = page_is_landscape(page);
+					// Input page orientation
+
+
+  if (out_rotate == 180)
+    return (!input_landscape);
+
+  return (input_landscape);
+}
+
+
+//
+// 'page_larger_turned()' - Is a page too large for the output media once
+//                          a requested orientation turn is applied to
+//                          the content?  Unlike page_larger_than_media()
+//                          the turned footprint is compared in its own
+//                          orientation only, as the content cannot fit
+//                          the other way anymore.
+//
+
+static bool				// O - `true` if the turned page is too large
+page_larger_turned(
+    int          out_rotate,		// I - Requested /Rotate (90/180/270)
+    pdfio_obj_t  *page,			// I - Page object or NULL
+    pdfio_rect_t *media)		// I - Output media box
+{
+  pdfio_rect_t	rect;			// Page rectangle
+  double	w, h,			// Page dimensions, 2% tolerance
+		tmp;			// Swapper
+  int		rot;			// Page /Rotate
+
+
+  if (!page)
+    return (false);
+
+  if (!page_get_rect(page, "CropBox", &rect) &&
+      !page_get_rect(page, "MediaBox", &rect))
+    return (false);
+
+  w = (rect.x2 - rect.x1) * 100.0 / 102.0;
+  h = (rect.y2 - rect.y1) * 100.0 / 102.0;
+
+  // Take the page's own /Rotate into account first...
+  rot = ((page_get_rotate(page) % 360) + 360) % 360;
+  if (rot == 90 || rot == 270)
+  {
+    tmp = w;
+    w   = h;
+    h   = tmp;
+  }
+
+  // ...and then the requested quarter turn of the content.
+  if (out_rotate == 90 || out_rotate == 270)
+  {
+    tmp = w;
+    w   = h;
+    h   = tmp;
+  }
+
+  return (w > (media->x2 - media->x1) || h > (media->y2 - media->y1));
+}
+
+
+//
 // 'prepare_log()' - Log an informational or error message while preparing
 //                   documents for printing.
 //
@@ -2518,10 +2631,8 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   if (!outpage->input[layout])
     return;
 
-  out_turn = p->num_layout == 1 &&
-    (p->options->orientation_requested == CF_FILTER_ORIENT_LANDSCAPE ||
-     p->options->orientation_requested == CF_FILTER_ORIENT_REVERSE_LANDSCAPE ||
-     p->options->orientation_requested == CF_FILTER_ORIENT_REVERSE_PORTRAIT);
+  out_turn = p->num_layout == 1 && p->out_rotate != 0 &&
+    turn_matches_page(p->out_rotate, outpage->input[layout]);
 
   if (out_turn)
   {
@@ -2621,6 +2732,17 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
      ((visual_box.x2 - visual_box.x1) < (visual_box.y2 - visual_box.y1) && cwidth > cheight));
 
   effective_rotate = ((fit_swap ? 90 : 0) - page_rotate + 360) % 360;
+
+  if (p->num_layout == 1 && p->out_rotate != 0 &&
+      !turn_matches_page(p->out_rotate, outpage->input[layout]))
+  {
+    // The requested orientation does not match the input page, so the
+    // sheet could not be turned via /Rotate (prepare_documents()): turn
+    // the content the requested way instead, scaled to fit the portrait
+    // sheet.  out_rotate is the clockwise sheet turn, the content goes
+    // the other way...
+    effective_rotate = ((360 - p->out_rotate) - page_rotate + 720) % 360;
+  }
 
   matrix_rotatex90(rotate_m, effective_rotate);
   final_box     = matrix_transform_rect(rotate_m, raw_box);
@@ -2977,6 +3099,7 @@ prepare_documents(
   p.logfunc = data->logfunc;
   p.logdata = data->logdata;
   p.errors  = cupsArrayNew(NULL, NULL, NULL, 0, (cups_acopy_cb_t)strdup, (cups_afree_cb_t)free);
+  p.out_rotate = out_rotate;		// copy_page() needs the requested turn
 
   media_to_rect(&options->media, &p.media, &p.crop);
   if (options->page_width_pt > 0.0f && options->page_height_pt > 0.0f)
@@ -3282,8 +3405,20 @@ prepare_documents(
   {
     for (i = p.num_outpages, outpage = p.outpages; i > 0; i --, outpage ++)
       for (layout = 0; layout < p.num_layout; layout ++)
+      {
 	if (page_larger_than_media(outpage->input[layout], &p.media))
 	  document_large = true;
+	else if (p.num_layout == 1 && out_rotate != 0 &&
+		 !turn_matches_page(out_rotate, outpage->input[layout]) &&
+		 page_larger_turned(out_rotate, outpage->input[layout], &p.media))
+	{
+	  // The requested orientation does not match this page, so the
+	  // content gets turned instead of the sheet: it then counts as
+	  // too large when its turned footprint sticks out of the media,
+	  // otherwise it would get clipped...
+	  document_large = true;
+	}
+      }
   }
 
   // Resolve "print-scaling=auto" and "print-scaling=auto-fit" like the
@@ -3507,11 +3642,16 @@ prepare_documents(
 	outpage->pagedict = pdfioDictCreate(p.pdf);
 	outpage->resdict  = pdfioDictCreate(p.pdf);
 
-	if (out_rotate && p.num_layout == 1)
+	if (out_rotate && p.num_layout == 1 &&
+	    turn_matches_page(out_rotate, outpage->input[0]))
 	{
-	  // A requested orientation turns the whole page: the media box gets
-	  // the turned dimensions and /Rotate turns it back for the viewer,
-	  // like libcupsfilters 2.1.x did...
+	  // A requested orientation turns the whole page when the input
+	  // page already has the turned orientation: the media box gets
+	  // the turned dimensions and /Rotate turns it back for the
+	  // viewer, like libcupsfilters 2.1.x did.  Otherwise the content
+	  // would stick out of the turned sheet and get clipped, so the
+	  // page stays unturned and copy_page() rotates the content
+	  // instead...
 	  if (out_rotate != 180)
 	  {
 	    double tmp = outpage->media.x2;
