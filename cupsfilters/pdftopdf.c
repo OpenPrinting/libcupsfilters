@@ -3731,10 +3731,22 @@ prepare_documents(
 	for (layout = 0; layout < p.num_layout; layout ++)
 	{
 	  copy_page(&p, outpage, layout);
+	  if (outpage->copy_failed)
+	    break;
 	}
 
 	pdfioStreamClose(outpage->output);
 	outpage->output = NULL;
+
+	if (outpage->copy_failed)
+	{
+	  // Do not silently drop page content and report success...
+	  if (p.logfunc)
+	    p.logfunc(p.logdata, CF_LOGLEVEL_ERROR,
+		      "cfFilterPDFToPDF: Unable to copy content for output page %u.",
+		      (unsigned)(outpage - p.outpages + 1));
+	  goto done;
+	}
       }
     }
   }
