@@ -150,6 +150,7 @@ check_PROGRAMS = \
 	test-raster-color-mode \
 	test-ipp-media-sizes \
 	test-filter-allocation \
+	test-filter-chain-status \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
@@ -167,6 +168,7 @@ TESTS = \
 	test-raster-color-mode \
 	test-ipp-media-sizes \
 	test-filter-allocation \
+	test-filter-chain-status \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
@@ -410,6 +412,15 @@ test_filter_allocation_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_filter_allocation_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_filter_chain_status_SOURCES = \
+	cupsfilters/test-filter-chain-status.c
+test_filter_chain_status_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_filter_chain_status_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
