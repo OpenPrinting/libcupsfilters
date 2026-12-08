@@ -66,6 +66,11 @@ else
   CUPS_LIBS="-lcups"
 fi
 
+# Build the harness the way the library was built, so that a sanitizer
+# runtime the library needs is linked in as well
+BUILD_CFLAGS="$(sed -n 's/^CFLAGS = //p' "${BUILD_ROOT}/Makefile")"
+BUILD_LDFLAGS="$(sed -n 's/^LDFLAGS = //p' "${BUILD_ROOT}/Makefile")"
+
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/ghostscript-ocr.XXXXXX")"
 cleanup() {
   rm -rf "${WORKDIR}"
@@ -76,10 +81,10 @@ HARNESS_SRC="${ROOT}/test-ghostscript-ocr.c"
 HARNESS_OBJ="${WORKDIR}/test-ghostscript-ocr.lo"
 HARNESS_BIN="${WORKDIR}/test-ghostscript-ocr"
 
-"${LIBTOOL}" --quiet --mode=compile --tag=CC "${CC}" -std=c11 -O0 -g \
+"${LIBTOOL}" --quiet --mode=compile --tag=CC "${CC}" -std=c11 ${BUILD_CFLAGS} \
   -I"${BUILD_ROOT}" -I"${BUILD_ROOT}/cupsfilters" ${CUPS_CFLAGS} \
   -c "${HARNESS_SRC}" -o "${HARNESS_OBJ}"
-"${LIBTOOL}" --quiet --mode=link --tag=CC "${CC}" "${HARNESS_OBJ}" \
+"${LIBTOOL}" --quiet --mode=link --tag=CC "${CC}" ${BUILD_LDFLAGS} "${HARNESS_OBJ}" \
   "${BUILD_ROOT}/libcupsfilters.la" ${CUPS_LIBS} \
   -o "${HARNESS_BIN}"
 
