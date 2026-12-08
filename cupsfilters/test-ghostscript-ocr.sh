@@ -55,6 +55,17 @@ done
 
 [[ -x "${LIBTOOL}" ]] || { echo "libtool helper not found at ${LIBTOOL}" >&2; exit 99; }
 
+if pkg-config --exists cups 2>/dev/null; then
+  CUPS_CFLAGS="$(pkg-config --cflags cups)"
+  CUPS_LIBS="$(pkg-config --libs cups)"
+elif pkg-config --exists cups3 2>/dev/null; then
+  CUPS_CFLAGS="$(pkg-config --cflags cups3)"
+  CUPS_LIBS="$(pkg-config --libs cups3)"
+else
+  CUPS_CFLAGS=""
+  CUPS_LIBS="-lcups"
+fi
+
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/ghostscript-ocr.XXXXXX")"
 cleanup() {
   rm -rf "${WORKDIR}"
@@ -66,10 +77,10 @@ HARNESS_OBJ="${WORKDIR}/test-ghostscript-ocr.lo"
 HARNESS_BIN="${WORKDIR}/test-ghostscript-ocr"
 
 "${LIBTOOL}" --quiet --mode=compile --tag=CC "${CC}" -std=c11 -O0 -g \
-  -I"${BUILD_ROOT}" -I"${BUILD_ROOT}/cupsfilters" $(pkg-config --cflags cups 2>/dev/null) \
+  -I"${BUILD_ROOT}" -I"${BUILD_ROOT}/cupsfilters" ${CUPS_CFLAGS} \
   -c "${HARNESS_SRC}" -o "${HARNESS_OBJ}"
 "${LIBTOOL}" --quiet --mode=link --tag=CC "${CC}" "${HARNESS_OBJ}" \
-  "${BUILD_ROOT}/libcupsfilters.la" $(pkg-config --libs cups 2>/dev/null || echo -lcups) \
+  "${BUILD_ROOT}/libcupsfilters.la" ${CUPS_LIBS} \
   -o "${HARNESS_BIN}"
 
 run_harness() {
