@@ -32,9 +32,6 @@ jobs:
         env:
           CUPS_KIND: system-2x
           EMULATED: "0"
-          CFLAGS: -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
-          CXXFLAGS: -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
-          LDFLAGS: -fsanitize=address,undefined
           # Leak detection is off for now: the filters still have many small
           # known leaks, which would fail the suite on otherwise clean runs.
           ASAN_OPTIONS: detect_leaks=0
@@ -44,7 +41,14 @@ jobs:
           sh ci/ci-setup.sh deps
           sh ci/ci-setup.sh cups system-2x
           sh ci/ci-setup.sh pdfio
-          sh ci/ci-setup.sh build-libcupsfilters
+          # The flags apply ONLY to libcupsfilters itself: some tests compile
+          # checker programs with a bare cc against the system pdfio, so an
+          # instrumented pdfio would fail them with "ASan runtime does not
+          # come first in initial library list".
+          CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" \
+          CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" \
+          LDFLAGS="-fsanitize=address,undefined" \
+            sh ci/ci-setup.sh build-libcupsfilters
 
       - name: Upload test artifacts
         if: always()
