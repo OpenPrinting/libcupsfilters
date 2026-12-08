@@ -2090,7 +2090,7 @@ extractFontDetails(const char *da,    // I - input string
   return found_key;
 }
 
-static void
+static bool
 flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	    xform_page_ext_t *outpage,          // I - Output page
 	    size_t 	    pg,			// Page number
@@ -2496,7 +2496,7 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   if ((outpage->output = pdfioFileCreatePage(outpage->pdf, outpage->pagedict)) == NULL)
   {
     fprintf(stderr, "ERROR: not able to create output page stream\n");
-    return;
+    return (false);
   }
   pdfioContentSave(outpage->output);
 
@@ -2513,13 +2513,19 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       // boundary don't merge (e.g. "Q" + "Q" -> "QQ", Issue #293)...
       pdfioStreamPuts(outpage->output, "\n");
 
+      bytes = 0;
       while ((bytes = pdfioStreamRead(st, buffer, sizeof(buffer))) > 0)
       {
         pdfioStreamWrite(outpage->output, buffer, (size_t)bytes);
       }
 
       pdfioStreamClose(st);
+
+      if (bytes < 0)
+        return (false);
     }
+    else
+      return (false);
   }
 
 
@@ -2540,6 +2546,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   // Restore state...
   pdfioStreamPuts(outpage->output, "\n");
   pdfioContentRestore(outpage->output);
+
+  return (true);
 }
 
   
