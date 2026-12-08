@@ -3019,6 +3019,17 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
       }
 
       pdfioStreamClose(st);
+
+      if (bytes < 0)
+      {
+        outpage->copy_failed = true;
+        return;
+      }
+    }
+    else
+    {
+      outpage->copy_failed = true;
+      return;
     }
   }
 
