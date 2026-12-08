@@ -3347,7 +3347,20 @@ prepare_documents(
           fprintf(stderr, "DEBUG: No Resources for page %u.\n", (unsigned)pg);
 
 	flattened_page->output = NULL;
-	flatten_pdf(&p, flattened_page, pg, an_print, an_hidden);
+	if (!flatten_pdf(&p, flattened_page, pg, an_print, an_hidden))
+	{
+	  if (flattened_page->output)
+	    pdfioStreamClose(flattened_page->output);
+	  pdfioFileClose(flattened_pdf);
+	  unlink(flattened_pdf_file);
+	  free(flattened_page->input);
+	  free(flattened_page);
+	  if (p.logfunc)
+	    p.logfunc(p.logdata, CF_LOGLEVEL_ERROR,
+		      "cfFilterPDFToPDF: Unable to flatten content for page %u.",
+		      (unsigned)pg + 1);
+	  goto done;
+	}
 
 	if (flattened_page->output)
 	  pdfioStreamClose(flattened_page->output);
