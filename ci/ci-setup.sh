@@ -54,7 +54,10 @@ cmd_deps() {
 		libqpdf-dev libexif-dev liblcms2-dev libfontconfig1-dev libfreetype6-dev \
 		libcairo2-dev libjpeg-dev libpng-dev libtiff-dev libjxl-dev \
 		libpoppler-cpp-dev libdbus-1-dev libopenjp2-7-dev \
-		mupdf-tools poppler-utils ghostscript
+		mupdf-tools poppler-utils ghostscript \
+		tesseract-ocr-eng tesseract-ocr-deu
+	# The Tesseract language data lets test-ghostscript-ocr.sh run; the
+	# distro Ghostscript already has the pdfocr8 device.
 	# Never let a packaged libcupsfilters shadow the source build under test.
 	$SUDO apt-get remove -y libcupsfilters-dev || true
 }
