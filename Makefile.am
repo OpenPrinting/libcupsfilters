@@ -127,6 +127,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-input-page-ranges.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
+	cupsfilters/test-pdftopdf-stream-error.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
@@ -203,6 +204,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-input-page-ranges.sh \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
+	cupsfilters/test-pdftopdf-stream-error.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
