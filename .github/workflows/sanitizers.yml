@@ -1,0 +1,60 @@
+# AddressSanitizer + UndefinedBehaviorSanitizer Build and Test Workflow
+#
+# Single x86_64 leg against the distro CUPS (2.4.x).  Sanitizers under QEMU
+# emulation are flaky, so armv7/riscv64 are intentionally not covered here.
+# The instrumented build runs the full "make check" suite so memory errors
+# and undefined behaviour in the filters fail CI instead of reaching users.
+name: Sanitizers (ASan + UBSan)
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  asan-ubsan:
+    runs-on: ubuntu-latest
+    name: Build & Test (ASan + UBSan)
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build & Test with ASan + UBSan
+        env:
+          CUPS_KIND: system-2x
+          EMULATED: "0"
+          CFLAGS: -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+          CXXFLAGS: -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+          LDFLAGS: -fsanitize=address,undefined
+          # Leak detection is off for now: the filters still have many small
+          # known leaks, which would fail the suite on otherwise clean runs.
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -ex
+          sh ci/ci-setup.sh deps
+          sh ci/ci-setup.sh cups system-2x
+          sh ci/ci-setup.sh pdfio
+          sh ci/ci-setup.sh build-libcupsfilters
+
+      - name: Upload test artifacts
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: libcupsfilters-logs-asan-ubsan
+          path: |
+            config.log
+            test-suite.log
+            cupsfilters/*.log
+          if-no-files-found: ignore
