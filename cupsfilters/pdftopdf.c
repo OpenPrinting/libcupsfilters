@@ -2090,7 +2090,7 @@ extractFontDetails(const char *da,    // I - input string
   return found_key;
 }
 
-static void
+static bool
 flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	    xform_page_ext_t *outpage,          // I - Output page
 	    size_t 	    pg,			// Page number
@@ -2496,7 +2496,7 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   if ((outpage->output = pdfioFileCreatePage(outpage->pdf, outpage->pagedict)) == NULL)
   {
     fprintf(stderr, "ERROR: not able to create output page stream\n");
-    return;
+    return (false);
   }
   pdfioContentSave(outpage->output);
 
@@ -2513,13 +2513,19 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       // boundary don't merge (e.g. "Q" + "Q" -> "QQ", Issue #293)...
       pdfioStreamPuts(outpage->output, "\n");
 
+      bytes = 0;
       while ((bytes = pdfioStreamRead(st, buffer, sizeof(buffer))) > 0)
       {
         pdfioStreamWrite(outpage->output, buffer, (size_t)bytes);
       }
 
       pdfioStreamClose(st);
+
+      if (bytes < 0)
+        return (false);
     }
+    else
+      return (false);
   }
 
 
@@ -2540,6 +2546,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   // Restore state...
   pdfioStreamPuts(outpage->output, "\n");
   pdfioContentRestore(outpage->output);
+
+  return (true);
 }
 
   
@@ -3019,6 +3027,17 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
       }
 
       pdfioStreamClose(st);
+
+      if (bytes < 0)
+      {
+        outpage->copy_failed = true;
+        return;
+      }
+    }
+    else
+    {
+      outpage->copy_failed = true;
+      return;
     }
   }
 
@@ -3328,7 +3347,20 @@ prepare_documents(
           fprintf(stderr, "DEBUG: No Resources for page %u.\n", (unsigned)pg);
 
 	flattened_page->output = NULL;
-	flatten_pdf(&p, flattened_page, pg, an_print, an_hidden);
+	if (!flatten_pdf(&p, flattened_page, pg, an_print, an_hidden))
+	{
+	  if (flattened_page->output)
+	    pdfioStreamClose(flattened_page->output);
+	  pdfioFileClose(flattened_pdf);
+	  unlink(flattened_pdf_file);
+	  free(flattened_page->input);
+	  free(flattened_page);
+	  if (p.logfunc)
+	    p.logfunc(p.logdata, CF_LOGLEVEL_ERROR,
+		      "cfFilterPDFToPDF: Unable to flatten content for page %u.",
+		      (unsigned)pg + 1);
+	  goto done;
+	}
 
 	if (flattened_page->output)
 	  pdfioStreamClose(flattened_page->output);
@@ -3720,10 +3752,22 @@ prepare_documents(
 	for (layout = 0; layout < p.num_layout; layout ++)
 	{
 	  copy_page(&p, outpage, layout);
+	  if (outpage->copy_failed)
+	    break;
 	}
 
 	pdfioStreamClose(outpage->output);
 	outpage->output = NULL;
+
+	if (outpage->copy_failed)
+	{
+	  // Do not silently drop page content and report success...
+	  if (p.logfunc)
+	    p.logfunc(p.logdata, CF_LOGLEVEL_ERROR,
+		      "cfFilterPDFToPDF: Unable to copy content for output page %u.",
+		      (unsigned)(outpage - p.outpages + 1));
+	  goto done;
+	}
       }
     }
   }
