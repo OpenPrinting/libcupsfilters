@@ -94,6 +94,8 @@ typedef struct xform_prepare_s          // Preparation data
   pdfio_file_t  *inpdf;			// INPUT PDF FILE
   pdfio_rect_t  media;                  // Default media box
   pdfio_rect_t  crop;                   // Default crop box
+  int           out_rotate;             // /Rotate value for requested
+                                        // orientation turns, 0 when none
   size_t        num_outpages;           // Number of output pages
   xform_page_t  outpages[XFORM_MAX_PAGES];  // Output pages
   size_t        num_layout;             // Number of layout rectangles
