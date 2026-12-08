@@ -644,6 +644,8 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
 		status,		     // Exit status
 		retval,		     // Return value
 		ret;
+  int		last_pid = -1,	     // Process ID of last filter in chain
+		last_status = 0;     // Exit status of last filter in chain
   int		infd, outfd;         // Temporary file descriptors
   char          buf[4096];
   ssize_t       bytes;
@@ -817,6 +819,8 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
 
       pid_entry->pid = pid;
       pid_entry->name = filter->name ? filter->name : "Unspecified filter";
+      if (!next)
+	last_pid = pid;
       if (!cupsArrayAdd(pids, pid_entry))
       {
         kill(pid, SIGKILL);
@@ -916,8 +920,8 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
             if (log) log(ld, CF_LOGLEVEL_ERROR,
                          "cfFilterChain: %s (PID %d) stopped with status %d",
                          pid_entry->name, pid, WEXITSTATUS(status));
-            if (WEXITSTATUS(status))
-              retval = 1;
+            if (pid == last_pid)
+              last_status = WEXITSTATUS(status);
           }
           else
           {
@@ -962,6 +966,15 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
   }
 
   cupsArrayDelete(pids);
+
+  //
+  // Return the exit status of the last filter in the chain (usually a
+  // CUPS backend) if it failed, so that the caller can pass it on, for
+  // example CUPS_BACKEND_CANCEL for a job canceled at the printer
+  //
+
+  if (retval && last_status)
+    retval = last_status;
 
   return (retval);
 }
@@ -1662,6 +1675,12 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 		      (params->exec_mode > 0 ? "Backend" : "Filter") :
 		      "Logging"),
 		     wpid, WEXITSTATUS(wstatus));
+
+	// Return the exit status of a CUPS backend unchanged, so that the
+	// caller can tell, for example, a job canceled at the printer
+	// (CUPS_BACKEND_CANCEL) from a failure (CUPS_BACKEND_FAILED)
+	if (wpid == pid && params->exec_mode > 0)
+	  status = WEXITSTATUS(wstatus);
       }
       else
       {
@@ -1674,7 +1693,8 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 		      "Logging"),
 		     wpid, WTERMSIG(wstatus));
       }
-      status = 1;
+      if (status == 0)
+	status = 1;
     }
     else
     {
