@@ -128,6 +128,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-pdftopdf-stream-error.sh \
+	cupsfilters/test-pdftopdf-page-box.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
@@ -205,6 +206,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-form-many-pages.sh \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-pdftopdf-stream-error.sh \
+	cupsfilters/test-pdftopdf-page-box.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
@@ -529,6 +531,7 @@ EXTRA_DIST += cupsfilters/test-pdftopdf-duplex-backside.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-duplex-blank-page.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-single-document-new-sheet.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-landscape-centered.c
+EXTRA_DIST += cupsfilters/test-pdftopdf-page-box.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-booklet-order.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-page-label.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-orientation.c
