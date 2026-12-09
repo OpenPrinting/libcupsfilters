@@ -1529,7 +1529,10 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
       // Ghostscript runs too long on files converted from djvu files
       // Using -dDEVICEWIDTHPOINTS -dDEVICEHEIGHTPOINTS params solves the
       // problem
-      snprintf(gscommand, 65536, "%s -q -dNOPAUSE -dBATCH -sDEVICE=bbox -dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 %s 2>&1 | grep -c HiResBoundingBox",
+      // The bbox device renders at 4000 dpi by default, which takes
+      // minutes for large images on slow machines.  We only count the
+      // pages here, so render at 300 dpi (OpenPrinting/cups-filters#848).
+      snprintf(gscommand, 65536, "%s -q -dNOPAUSE -dBATCH -sDEVICE=bbox -r300 -dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 %s 2>&1 | grep -c HiResBoundingBox",
 	       CUPS_GHOSTSCRIPT, filename);
     
       FILE *pd = popen(gscommand, "r");
