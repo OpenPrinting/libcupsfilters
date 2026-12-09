@@ -579,18 +579,16 @@ modify_pdf_color(struct pdf_info *info,
 		 convert_function fn,
 		 pwgtopdf_doc_t *doc)
 {
-  unsigned old_bpp = info->bpp;
-  unsigned old_bpc = info->bpc;
-  double old_ncolor = old_bpp / old_bpc;
+  unsigned long long out_bytes =
+    ((unsigned long long)info->width * (unsigned)bpp + 7) / 8;
 
-  unsigned old_line_bytes = info->line_bytes;
-
-  double new_ncolor = bpp / bpc;
-
-  info->line_bytes = (unsigned)old_line_bytes * (new_ncolor / old_ncolor);
+  if (out_bytes == 0 || out_bytes > UINT_MAX)
+    info->line_bytes = 0;
+  else
+    info->line_bytes = (unsigned)out_bytes;
   info->bpp = bpp;
   info->bpc = bpc;
-  doc->conversion_function = fn; 
+  doc->conversion_function = fn;
 }
 
 
@@ -1469,6 +1467,26 @@ add_pdf_page(struct pdf_info *info,
 	     unsigned ydpi,
 	     pwgtopdf_doc_t *doc)
 {
+  if (width == 0 || height == 0 || bpp <= 0 || bpc <= 0 || bpl <= 0 ||
+      bpc > bpp || (bpp % bpc) != 0)
+  {
+    if (doc->logfunc)
+      doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
+		   "cfFilterPWGToPDF: Invalid raster page parameters (width=%u, height=%u, bpp=%d, bpc=%d, bpl=%d).",
+		   width, height, bpp, bpc, bpl);
+    return (1);
+  }
+
+  unsigned long long min_bpl = ((unsigned long long)width * (unsigned)bpp + 7) / 8;
+  if (min_bpl > (unsigned long long)(unsigned)bpl)
+  {
+    if (doc->logfunc)
+      doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
+		   "cfFilterPWGToPDF: Raster cupsBytesPerLine (%d) is smaller than required (%llu) for width %u and %d bpp.",
+		   bpl, min_bpl, width, bpp);
+    return (1);
+  }
+
   if (prepare_pdf_page(info, width, height, bpl, bpp,
 		       bpc, render_intent, color_space, doc))
     return (1);
@@ -1496,7 +1514,7 @@ add_pdf_page(struct pdf_info *info,
   
   info->page_dict = page_dict;
  
-  if(info->height > UINT_MAX / info->line_bytes)
+  if (info->line_bytes == 0 || info->height > UINT_MAX / info->line_bytes)
   {
     if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
 		     "cfFilterPWGToPDF: Page too big");
@@ -1591,15 +1609,22 @@ convert_raster(cups_raster_t *ras,
   unsigned cur_line = 0;
   unsigned char *PixelBuffer, *ptr = NULL, *buff;
 
-  if (!ras || !info || bpl <= 0) 
+  if (!ras || !info || !doc || bpl <= 0 || info->line_bytes == 0 ||
+      !doc->conversion_function || !doc->bit_function)
   {
-    if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG, 
+    if (doc && doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
 		    "Invalid raster conversion parameters");
     return 1;
   }
 
-  PixelBuffer = (unsigned char *)malloc(bpl);
-  buff = (unsigned char *)malloc(info->line_bytes);
+  PixelBuffer = (unsigned char *)calloc(1, (size_t)bpl);
+  buff = (unsigned char *)calloc(1, (size_t)info->line_bytes);
+  if (!PixelBuffer || !buff)
+  {
+    free(buff);
+    free(PixelBuffer);
+    return 1;
+  }
   
   while (cur_line < height) 
   {
@@ -1623,7 +1648,7 @@ convert_raster(cups_raster_t *ras,
     {
       // Swap byte pairs for endianess (cupsRasterReadPixels() switches
       // from Big Endian back to the system's Endian)
-      for (i = bpl, ptr = PixelBuffer; i > 0; i -= 2, ptr += 2) 
+      for (i = bpl, ptr = PixelBuffer; i >= 2; i -= 2, ptr += 2)
       {
         unsigned char swap = *ptr;
 	*ptr = *(ptr + 1);
