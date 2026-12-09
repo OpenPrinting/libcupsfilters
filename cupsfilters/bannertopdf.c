@@ -797,9 +797,13 @@ info_line_time(FILE *s,
 
   if (timestamp)
   {
+    struct tm tm;
     time = (time_t)atoll(timestamp);
-    strftime(buf, sizeof buf, "%c", localtime(&time));
-    info_line(s, font_context, key, buf);
+    if (localtime_r(&time, &tm) != NULL &&
+	strftime(buf, sizeof buf, "%c", &tm) > 0)
+      info_line(s, font_context, key, buf);
+    else
+      info_line(s, font_context, key, "unknown");
   }
   else
     info_line(s, font_context, key, "unknown");
@@ -883,8 +887,10 @@ human_time(const char *timestamp)
 
   if (timestamp)
   {
+    struct tm tm;
     time = (time_t)atoll(timestamp);
-    strftime(buf, size, "%c", localtime(&time));
+    if (localtime_r(&time, &tm) != NULL)
+      strftime(buf, size, "%c", &tm);
   }
 
   return (buf);
@@ -1350,10 +1356,22 @@ generate_banner_pdf(banner_t *banner,
     }
   }
 
-  copies = get_int_option("number-up", num_options, options, 1);
+  if (data->copies > 0)
+    copies = (unsigned)data->copies;
+  else
+    copies = get_int_option("copies", num_options, options, 1);
+
+  if (copies == 0)
+    copies = 1;
+  else if (copies > 1000)
+    copies = 1000;
 
   if (duplex_marked(data))
+  {
     copies *= 2;
+    if (copies > 1000)
+      copies = 1000;
+  }
 
   if (copies > 1)
   {
