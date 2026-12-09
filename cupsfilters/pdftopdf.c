@@ -312,12 +312,49 @@ media_to_rect(cups_media_t *size,       // I - CUPS media (size) information
 }
 
 //
+// 'rect_normalize()' - Put a rectangle's corners in lower-left/upper-right
+//                      order and check that it is not empty.
+//
+// A PDF rectangle may be given by any two diagonally opposite corners
+// (ISO 32000-1 section 7.9.5), so "[612 792 0 0]" is a valid US Letter
+// page.  The rest of pdftopdf computes page sizes as "x2 - x1" and
+// "y2 - y1", so swap the coordinates where needed.  A rectangle without
+// width or height cannot be scaled onto the output page.
+//
+
+static bool                             // O - `true` if usable, `false` if empty
+rect_normalize(pdfio_rect_t *rect)      // IO - Rectangle
+{
+  double        temp;                   // Swap variable
+
+
+  if (rect->x1 > rect->x2)
+  {
+    temp     = rect->x1;
+    rect->x1 = rect->x2;
+    rect->x2 = temp;
+  }
+
+  if (rect->y1 > rect->y2)
+  {
+    temp     = rect->y1;
+    rect->y1 = rect->y2;
+    rect->y2 = temp;
+  }
+
+  return (rect->x2 > rect->x1 && rect->y2 > rect->y1);
+}
+
+//
 // 'page_get_rect()' - Look up an inheritable rectangle attribute ("MediaBox"
 //                     or "CropBox") for a page.
 //
 // Page attributes may be inherited from ancestor /Pages nodes (ISO 32000-1
 // section 7.7.3.4), so walk up the /Parent chain.  Also resolve an indirect
 // reference to the rectangle array, which pdfioDictGetRect() does not do.
+// The rectangle is returned normalized (see rect_normalize()); an empty one
+// is skipped as if it were not there, so that the caller falls back to the
+// next box or to the output page size.
 //
 
 static bool                             // O - `true` if found, `false` otherwise
@@ -337,7 +374,7 @@ page_get_rect(pdfio_obj_t  *page,       // I - Page object
     if ((dict = pdfioObjGetDict(obj)) == NULL)
       break;
 
-    if (pdfioDictGetRect(dict, key, rect))
+    if (pdfioDictGetRect(dict, key, rect) && rect_normalize(rect))
       return (true);
 
     if ((ref = pdfioDictGetObj(dict, key)) != NULL && (array = pdfioObjGetArray(ref)) != NULL && pdfioArrayGetSize(array) == 4)
@@ -346,7 +383,8 @@ page_get_rect(pdfio_obj_t  *page,       // I - Page object
       rect->y1 = pdfioArrayGetNumber(array, 1);
       rect->x2 = pdfioArrayGetNumber(array, 2);
       rect->y2 = pdfioArrayGetNumber(array, 3);
-      return (true);
+      if (rect_normalize(rect))
+        return (true);
     }
 
     obj = pdfioDictGetObj(dict, "Parent");
