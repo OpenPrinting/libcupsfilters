@@ -872,6 +872,20 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
     int reaped = 0;
     int canceled = 0;
 
+    if (iscanceled && iscanceled(icd))
+    {
+      if (log) log(ld, CF_LOGLEVEL_DEBUG,
+                   "cfFilterChain: Job canceled, killing filters ...");
+      for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
+           pid_entry;
+           pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
+      {
+        kill(pid_entry->pid, SIGTERM);
+        free(pid_entry);
+      }
+      break;
+    }
+
     for (int idx = 0; idx < cupsArrayGetCount(pids); )
     {
       pid_entry = (filter_function_pid_t *)cupsArrayGetElement(pids, idx);
