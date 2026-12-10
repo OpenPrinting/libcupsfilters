@@ -134,7 +134,8 @@ check_SCRIPTS = \
 	cupsfilters/test-texttopdf-font-coverage.sh \
 	cupsfilters/test-texttopdf-invalid-utf8-title.sh \
 	cupsfilters/test-ghostscript-ocr.sh \
-	cupsfilters/test-image-tiff-scanline.sh
+	cupsfilters/test-image-tiff-scanline.sh \
+	cupsfilters/test-ghostscript-adobe-reader-ps.sh
 
 check_PROGRAMS = \
 	testcmyk \
@@ -214,7 +215,8 @@ TESTS = \
 	cupsfilters/test-texttopdf-font-coverage.sh \
 	cupsfilters/test-texttopdf-invalid-utf8-title.sh \
 	cupsfilters/test-ghostscript-ocr.sh \
-	cupsfilters/test-image-tiff-scanline.sh
+	cupsfilters/test-image-tiff-scanline.sh \
+	cupsfilters/test-ghostscript-adobe-reader-ps.sh
 
 #	testcmyk # fails as it opens some image.ppm which is nowerhe to be found.
 #	testimage # requires also some ppm file as argument
