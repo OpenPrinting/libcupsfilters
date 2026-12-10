@@ -1480,9 +1480,26 @@ _cfImageReadTIFF(
               }
               else if (img->colorspace == CF_IMAGE_CMYK)
 	      {
+	        //
+	        // Copy the CMYK samples as they are and store the row here:
+	        // the RGB conversion below works on "in", which this branch
+	        // does not fill, and would overwrite the row with black
+	        // (OpenPrinting/cups-filters#602).
+	        //
+
 	        if (TIFFReadScanline(tif, scanline, row, 0) <= 0)
 	          goto fail;
-		_cfImagePutRow(img, 0, y, img->xsize, scanline);
+
+		for (xcount = img->xsize, p = out + xstart * 4, scanptr = scanline;
+		     xcount > 0;
+		     xcount --, p += xdir * 4, scanptr += 4)
+		  memcpy(p, scanptr, 4);
+
+		if (lut)
+		  cfImageLut(out, img->xsize * 4, lut);
+
+		_cfImagePutRow(img, 0, y, img->xsize, out);
+		continue;
 	      }
 	      else
               {

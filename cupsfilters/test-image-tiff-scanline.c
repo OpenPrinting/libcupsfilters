@@ -15,7 +15,9 @@
 //   into (#116),
 // - 2- and 4-bit RGB and RGBA, whose samples are packed across byte
 //   boundaries (#172), and 8-bit RGB and RGBA,
-// - some of them right to left (ORIENTATION_TOPRIGHT) as well.
+// - some of them right to left (ORIENTATION_TOPRIGHT) as well,
+// - 8-bit CMYK read into a CMYK image, which used to come out all black
+//   (OpenPrinting/cups-filters#602).
 //
 // test-image-tiff-scanline.sh builds it with AddressSanitizer when it can,
 // so libtiff writing a scanline past the pixel buffer aborts the test; a
@@ -137,7 +139,7 @@ check_image(const char *name,		// I - Case name
             uint16_t   orientation)	// I - Orientation
 {
   cf_image_t	*img;			// Image
-  cf_ib_t	pixels[TEST_WIDTH * 3];	// Decoded row
+  cf_ib_t	pixels[TEST_WIDTH * 4];	// Decoded row
   int		colors,			// Color samples per pixel
 		x, y, c,		// Looping vars
 		tx;			// Column in the TIFF file
@@ -145,7 +147,8 @@ check_image(const char *name,		// I - Case name
 		expected;		// Expected pixel value
 
 
-  colors = photometric == PHOTOMETRIC_RGB ? 3 : 1;
+  colors = photometric == PHOTOMETRIC_RGB ? 3 :
+           photometric == PHOTOMETRIC_SEPARATED ? 4 : 1;
 
   if (write_tiff(filename, photometric, samples, bits, colors,
                  alpha_sample, orientation))
@@ -154,8 +157,11 @@ check_image(const char *name,		// I - Case name
     return (1);
   }
 
-  if ((img = cfImageOpen(filename, CF_IMAGE_RGB, CF_IMAGE_WHITE, 100, 0,
-                         NULL)) == NULL)
+  // CMYK files are read into a CMYK image, all others into RGB or gray
+  if ((img = cfImageOpen(filename,
+                         photometric == PHOTOMETRIC_SEPARATED ?
+                             CF_IMAGE_RGB_CMYK : CF_IMAGE_RGB,
+                         CF_IMAGE_WHITE, 100, 0, NULL)) == NULL)
   {
     printf("FAIL: %s: cfImageOpen() returned NULL\n", name);
     return (1);
@@ -252,6 +258,11 @@ main(void)
                           PHOTOMETRIC_RGB, 3, 8, -1, ORIENTATION_TOPRIGHT);
   failures += check_image("RGBA 8-bit", filename, PHOTOMETRIC_RGB, 4, 8, 3,
                           ORIENTATION_TOPLEFT);
+  failures += check_image("CMYK 8-bit", filename, PHOTOMETRIC_SEPARATED, 4,
+                          8, -1, ORIENTATION_TOPLEFT);
+  failures += check_image("CMYK 8-bit, right to left", filename,
+                          PHOTOMETRIC_SEPARATED, 4, 8, -1,
+                          ORIENTATION_TOPRIGHT);
 
   unlink(filename);
 
