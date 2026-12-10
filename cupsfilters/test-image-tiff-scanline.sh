@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
 # Regression test for the scanline handling of _cfImageReadTIFF() (issues
-# #116 and #172).
+# #116 and #172, and OpenPrinting/cups-filters#602).
 #
 # The C harness (test-image-tiff-scanline.c) writes small TIFF files with
 # libtiff -- gray with 1, 2 and 4 samples per pixel, RGB and RGBA with 2, 4
-# and 8 bits per sample -- opens each with cfImageOpen() and compares the
-# decoded pixels.  Where AddressSanitizer can run, the harness is built with
+# and 8 bits per sample, and 8-bit CMYK -- opens each with cfImageOpen() and
+# compares the decoded pixels.  Where AddressSanitizer can run, the harness is built with
 # it, so libtiff writing a scanline into a buffer smaller than
 # TIFFScanlineSize() aborts the test.
 #
