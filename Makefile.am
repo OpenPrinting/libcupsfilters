@@ -156,6 +156,7 @@ check_PROGRAMS = \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
+	test-catalog-uri \
 	testfilters
 
 TESTS = \
@@ -174,6 +175,7 @@ TESTS = \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
+	test-catalog-uri \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
@@ -398,6 +400,15 @@ test_raster_color_mode_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_raster_color_mode_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_catalog_uri_SOURCES = \
+	cupsfilters/test-catalog-uri.c
+test_catalog_uri_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_catalog_uri_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 

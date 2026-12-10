@@ -25,6 +25,9 @@
 #include <cupsfilters/catalog.h>
 #include <cupsfilters/libcups2-private.h>
 
+// Maximum size of a downloaded or loaded catalog file (4 MiB).
+#define CF_CATALOG_MAX_BYTES (4 * 1024 * 1024)
+
 //
 // 'cfGetURI()' - Get a file from the given URI and save it to a temporary file.
 //
@@ -43,11 +46,21 @@ cfGetURI(const char *url,	    	// I  - URL to get
   http_encryption_t	encryption;	// Type of encryption to use
   http_status_t		status;		// Status of GET request
   int			fd;		// Temporary file
+  char			buf[8192];	// Read buffer
+  ssize_t		bytes;		// Bytes read
+  size_t		total = 0;	// Total bytes written
+  off_t			content_len;	// Content-Length if known
 
+
+  if (!url || !name || namesize == 0)
+    return (0);
 
   if (httpSeparateURI(HTTP_URI_CODING_ALL, url, scheme, sizeof(scheme),
 		      userpass, sizeof(userpass), host, sizeof(host), &port,
 		      resource, sizeof(resource)) < HTTP_URI_STATUS_OK)
+    return (0);
+
+  if (strcmp(scheme, "http") && strcmp(scheme, "https"))
     return (0);
 
   if (port == 443 || !strcmp(scheme, "https"))
@@ -60,10 +73,80 @@ cfGetURI(const char *url,	    	// I  - URL to get
   if (!http)
     return (0);
 
-  if ((fd = cupsCreateTempFd(NULL, NULL, name, (int)namesize)) < 0)
-    return (0);
+  httpSetTimeout(http, 5.0, NULL, NULL);
+  httpClearFields(http);
+  httpSetField(http, HTTP_FIELD_HOST, host);
 
-  status = cupsGetFd(http, resource, fd);
+#ifdef HAVE_LIBCUPS2
+  if (httpGet(http, resource) < 0)
+#else
+  if (!httpWriteRequest(http, "GET", resource))
+#endif
+  {
+    httpClose(http);
+    return (0);
+  }
+
+  while ((status = httpUpdate(http)) == HTTP_STATUS_CONTINUE)
+    ;
+
+  if (status != HTTP_STATUS_OK)
+  {
+    httpClose(http);
+    return (0);
+  }
+
+#ifdef HAVE_LIBCUPS2
+  content_len = httpGetLength2(http);
+#else
+  content_len = httpGetLength(http);
+#endif
+  if (content_len > (off_t)CF_CATALOG_MAX_BYTES)
+  {
+    httpClose(http);
+    return (0);
+  }
+
+  if ((fd = cupsCreateTempFd(NULL, NULL, name, (int)namesize)) < 0)
+  {
+    httpClose(http);
+    return (0);
+  }
+
+#ifdef HAVE_LIBCUPS2
+  while ((bytes = httpRead2(http, buf, sizeof(buf))) > 0)
+#else
+  while ((bytes = httpRead(http, buf, sizeof(buf))) > 0)
+#endif
+  {
+    ssize_t	written = 0;
+
+    if ((size_t)bytes > CF_CATALOG_MAX_BYTES - total)
+    {
+      status = HTTP_STATUS_ERROR;
+      break;
+    }
+
+    while (written < bytes)
+    {
+      ssize_t w = write(fd, buf + written, (size_t)(bytes - written));
+      if (w <= 0)
+      {
+	if (w < 0 && errno == EINTR)
+	  continue;
+	status = HTTP_STATUS_ERROR;
+	break;
+      }
+      written += w;
+    }
+    if (status != HTTP_STATUS_OK)
+      break;
+
+    total += (size_t)bytes;
+  }
+
+  if (bytes < 0)
+    status = HTTP_STATUS_ERROR;
 
   close(fd);
   httpClose(http);
@@ -596,16 +679,23 @@ cfCatalogLoad(const char *location,             // I - Catalog file location (pa
   if (location == NULL || (strncasecmp(location, "http:", 5) &&
 			   strncasecmp(location, "https:", 6)))
   {
-    if (location == NULL ||
-	(stat(location, &statbuf) == 0 &&
-	 S_ISDIR(statbuf.st_mode))) // directory?
+    if (location == NULL)
     {
       filename = cfCatalogFind(location, preferredlocale);
       if (filename)
         found_in_catalog = 1;
     }
-    else
-      filename = location;
+    else if (stat(location, &statbuf) == 0)
+    {
+      if (S_ISDIR(statbuf.st_mode))
+      {
+        filename = cfCatalogFind(location, preferredlocale);
+        if (filename)
+          found_in_catalog = 1;
+      }
+      else if (S_ISREG(statbuf.st_mode))
+        filename = location;
+    }
   }
   else
   {

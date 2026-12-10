@@ -94,6 +94,14 @@ test-pdf
 test-ps
 testfilters
 test-analyze
+test-catalog-uri
+test-filter-allocation
+test-filter-chain-status
+test-ipp-media-sizes
+test-pclmtoraster-stream-errors
+test-pdf-widths
+test-pdftopdf-null-value
+test-pdftopdf-printer-defaults
 Test_summary_final.txt
 test.pdf
 test.ps
