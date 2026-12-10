@@ -370,6 +370,8 @@ cfRasterPrepareHeader(cups_page_header_t *h,   // I  - Raster header
   if (data->content_type == NULL ||
       (strcmp(data->content_type, "application/postscript") &&
        strcmp(data->content_type, "application/vnd.cups-postscript") &&
+       strcmp(data->content_type,
+	      "application/vnd.adobe-reader-postscript") &&
        strcmp(data->content_type, "application/pdf") &&
        strcmp(data->content_type, "application/vnd.cups-pdf") &&
        strcmp(data->content_type, "application/vnd.cups-raster") &&

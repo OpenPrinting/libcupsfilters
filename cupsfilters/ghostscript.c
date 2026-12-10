@@ -1611,7 +1611,15 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
   cupsArrayAdd(gs_args, strdup("-dNOPAUSE"));
   cupsArrayAdd(gs_args, strdup("-dBATCH"));
   cupsArrayAdd(gs_args, strdup("-dNOINTERPOLATE"));
-  cupsArrayAdd(gs_args, strdup("-dNOMEDIAATTRS"));
+  //
+  // PostScript from the Adobe Reader sets up its pages by itself, with
+  // -dNOMEDIAATTRS the content of the first page gets shrunk to a small
+  // fraction of its size (OpenPrinting/cups-filters#621)
+  //
+  if (!data->content_type ||
+      strcasecmp(data->content_type,
+		 "application/vnd.adobe-reader-postscript"))
+    cupsArrayAdd(gs_args, strdup("-dNOMEDIAATTRS"));
   if (cm_disabled)
     cupsArrayAdd(gs_args, strdup("-dUseFastColor"));
   else
