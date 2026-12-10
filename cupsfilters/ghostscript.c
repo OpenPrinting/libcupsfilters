@@ -1171,6 +1171,8 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
   int cm_disabled = 0;
   int i;
   int num_options;
+  int pages = 0;                          // Number of input pages, 0 if unknown
+  int manual_copies;                      // Copies made by Ghostscript?
   int status = 1;
   ipp_t *printer_attrs = data->printer_attrs;
   ipp_t *job_attrs = data->job_attrs;
@@ -1500,7 +1502,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 
     if (doc_type == GS_DOC_TYPE_PDF)
     {
-      int pages = cfPDFPagesFP(fp);
+      pages = cfPDFPagesFP(fp);
 
       if (pages == 0)
       {
@@ -1524,7 +1526,6 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
     {
       char gscommand[65536];
       char output[31] = "";
-      int pagecount;
       size_t bytes;
       // Ghostscript runs too long on files converted from djvu files
       // Using -dDEVICEWIDTHPOINTS -dDEVICEHEIGHTPOINTS params solves the
@@ -1547,10 +1548,10 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
       bytes = fread(output, 1, 31, pd);
       pclose(pd);
 
-      if (bytes <= 0 || sscanf(output, "%d", &pagecount) < 1)
-	pagecount = -1;
+      if (bytes <= 0 || sscanf(output, "%d", &pages) < 1)
+	pages = -1;
 
-      if (pagecount == 0)
+      if (pages == 0)
       {
 	if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		     "cfFilterGhostscript: No pages left, outputting empty file.");
@@ -1561,7 +1562,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 	  bytes = write(outputfd, "RaS2", 4);
 	goto out;
       }
-      if (pagecount < 0)
+      if (pages < 0)
       {
 	if (log) log(ld, CF_LOGLEVEL_ERROR,
 		     "cfFilterGhostscript: Unexpected page count");
@@ -2024,6 +2025,30 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
     h.HWResolution[1] = ocr.resolution;
   }
 
+  // Copies made by Ghostscript itself (hardware-copies=false)?
+  manual_copies = ((t = cupsGetOption("hardware-copies",
+				      num_options, options)) != NULL &&
+		   (!strcasecmp(t, "false") || !strcasecmp(t, "off") ||
+		    !strcasecmp(t, "no")));
+
+  // Set the total page count for PWG and Apple Raster, also if the header
+  // is based on a sample header (PPD). Prefer the pages we have actually
+  // counted, as "job-impressions" does not consider page ranges, N-up, ...
+  if (outformat == CF_FILTER_OUT_FORMAT_PWG_RASTER ||
+      outformat == CF_FILTER_OUT_FORMAT_APPLE_RASTER)
+  {
+    if (pages > 0)
+    {
+      h.cupsInteger[0] = pages;
+      if (manual_copies && h.NumCopies > 1)
+	h.cupsInteger[0] *= h.NumCopies;
+    }
+    else if ((t = cupsGetOption("job-impressions",
+				num_options, options)) != NULL &&
+	     atoi(t) > 0)
+      h.cupsInteger[0] = atoi(t);
+  }
+
   // get all the data from the header and pass it to ghostscript
   header_to_gs_args(&h, gs_args, hdr_outformat, pxlcolor);
 
@@ -2101,10 +2126,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 
   // Manual Copies needed (no device copies functionality available)
   // Requires Ghostscript 10.00.0 or later
-  if ((t = cupsGetOption("hardware-copies",
-			 num_options, options)) != NULL &&
-      (!strcasecmp(t, "false") || !strcasecmp(t, "off") ||
-       !strcasecmp(t, "no")))
+  if (manual_copies)
     cupsArrayAdd(gs_args, strdup("-dcupsManualCopies"));
 
   // CUPS font path
