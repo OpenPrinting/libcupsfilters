@@ -1138,38 +1138,43 @@ gs_spawn (const char *filename,
 //
 
 static int
-gs_count_ps_pages(const char *filename,
-		  int use_1x1)
+gs_count_ps_pages(const char *filename)
 {
   char gscommand[65536];
   char line[1024];
-  int pagecount = 0;
-  int gs_status;
 
+  // Ghostscript runs too long on files converted from djvu files.
+  // Using -dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 solves the problem,
+  // but some PostScript files fail on a 1x1 page size, so retry once with
+  // normal page dimensions if Ghostscript exits with an error.
   // The bbox device renders at 4000 dpi by default, which takes minutes
   // for large images on slow machines. We only count the pages here, so
   // render at 300 dpi (OpenPrinting/cups-filters#848).
-  snprintf(gscommand, sizeof(gscommand),
-	   "%s -q -dNOPAUSE -dBATCH -sDEVICE=bbox -r300 %s%s 2>&1",
-	   CUPS_GHOSTSCRIPT,
-	   use_1x1 ? "-dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 " : "",
-	   filename);
-
-  FILE *pd = popen(gscommand, "r");
-  if (!pd)
-    return (-2);
-
-  while (fgets(line, sizeof(line), pd))
+  for (int i = 0; i < 2; i ++)
   {
-    if (strstr(line, "HiResBoundingBox") != NULL)
-      pagecount ++;
+    int pagecount = 0;
+
+    snprintf(gscommand, sizeof(gscommand),
+	     "%s -q -dNOPAUSE -dBATCH -sDEVICE=bbox -r300 %s%s 2>&1",
+	     CUPS_GHOSTSCRIPT,
+	     i == 0 ? "-dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 " : "",
+	     filename);
+
+    FILE *pd = popen(gscommand, "r");
+    if (!pd)
+      return (-2);
+
+    while (fgets(line, sizeof(line), pd))
+    {
+      if (strstr(line, "HiResBoundingBox") != NULL)
+	pagecount ++;
+    }
+
+    if (pclose(pd) == 0)
+      return (pagecount);
   }
 
-  gs_status = pclose(pd);
-  if (gs_status != 0)
-    return (-1);
-
-  return (pagecount);
+  return (-1);
 }
 
 //
@@ -1565,13 +1570,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
     }
     else
     {
-      // Ghostscript runs too long on files converted from djvu files
-      // Using -dDEVICEWIDTHPOINTS -dDEVICEHEIGHTPOINTS params solves the
-      // problem, but some PostScript files fail on a 1x1 page size, so fall
-      // back to normal page dimensions if Ghostscript exits with an error.
-      pages = gs_count_ps_pages(filename, 1);
-      if (pages == -1)
-	pages = gs_count_ps_pages(filename, 0);
+      pages = gs_count_ps_pages(filename);
 
       if (pages == -2)
       {
