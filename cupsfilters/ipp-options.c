@@ -10,6 +10,7 @@
 //
 
 #include "ipp-options-private.h"
+#include <cupsfilters/ipp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -338,14 +339,17 @@ _cfFilterOptionsDelete(cf_filter_options_t *ippo)	// I - IPP options
 //
 // '_cfFilterOptionsCreate()' - Allocate memory for IPP options and populate.
 //
-// This function initializes an `cf_filter_options_t` structure from the environment
-// and command-line options passed in "num_options" and "options".
+// This function initializes an `cf_filter_options_t` structure from the environment,
+// the command-line options passed in "num_options" and "options", and the
+// filter data passed in "data" (copies, job title and user, and the printer's
+// "sides" default and page dimensions).
 //
 // @private@
 //
 
 cf_filter_options_t *			    // O - IPP options
-_cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line options
+_cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
+               size_t num_options,   // I - Number of command-line options
                cups_option_t *options)	    // I - Command-line options
 {
   cf_filter_options_t	*ippo;		// IPP options
@@ -362,6 +366,7 @@ _cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line optio
     return (NULL);
 
   ippo->copies                     = 1;
+  ippo->collate                    = false;
   ippo->booklet                    = CF_PDFTOPDF_BOOKLET_OFF;
   ippo->booklet_signature          = -1;
   ippo->image_orientation          = CF_FILTER_ORIENT_NONE;
@@ -496,6 +501,14 @@ _cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line optio
 	(intvalue = atoi(value)) >= 1 && intvalue <= 999)
     ippo->copies = intvalue;
 
+  // CUPS passes the copy count through the standard "copies" filter argument
+  // (argv[4], exposed as data->copies) and strips the "copies" option from
+  // the options string (argv[5]).  Honor data->copies as a fallback so that
+  // printing multiple copies works for raster drivers going through the
+  // "universal" filter.
+  if (data && data->copies > 1 && ippo->copies <= 1)
+    ippo->copies = data->copies;
+
   if ((value = get_option("page-set", num_options, options)) != NULL)
   {
     if (!strcasecmp(value, "odd"))
@@ -562,10 +575,25 @@ _cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line optio
     cupsFreeOptions(num_col, col);
   }
 
-  if ((value = get_option("job-name", num_options, options)) != NULL)
+  // CUPS passes the job title and user as argv[3] and argv[2], not as
+  // "job-name" and "job-originating-user-name" options, so use them for the
+  // banner unless the options are present.
+  if (data && data->job_title && data->job_title[0] &&
+      !cupsGetOption("job-name", num_options, options))
+    value = data->job_title;
+  else
+    value = get_option("job-name", num_options, options);
+
+  if (value)
     cupsCopyString(ippo->job_name, value, sizeof(ippo->job_name));
 
-  if ((value = get_option("job-originating-user-name", num_options, options)) != NULL)
+  if (data && data->job_user && data->job_user[0] &&
+      !cupsGetOption("job-originating-user-name", num_options, options))
+    value = data->job_user;
+  else
+    value = get_option("job-originating-user-name", num_options, options);
+
+  if (value)
     cupsCopyString(ippo->job_originating_user_name, value, sizeof(ippo->job_originating_user_name));
 
   if ((value = get_option("job-pages-per-set", num_options, options)) != NULL && (intvalue = atoi(value)) >= 1)
@@ -615,6 +643,20 @@ _cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line optio
       }
     }
   }
+
+  // Collated copies?  Like the QPDF-based pdftopdf, "Collate" and
+  // "sheet-collate" come first, then "multiple-document-handling" from the
+  // job or the printer's default...
+  if ((value = cupsGetOption("Collate", num_options, options)) != NULL &&
+      (!strcasecmp(value, "true") || !strcasecmp(value, "on") || !strcasecmp(value, "yes")))
+    ippo->collate = true;
+  else if ((value = cupsGetOption("sheet-collate", num_options, options)) != NULL)
+    ippo->collate = strcasecmp(value, "uncollated") != 0;
+  else if ((value = cupsGetOption("multiple-document-handling", num_options, options)) != NULL ||
+           (data &&
+            (value = cfIPPAttrEnumValForPrinter(data->printer_attrs, data->job_attrs,
+                                                "multiple-document-handling")) != NULL))
+    ippo->collate = strcasecmp(value, "separate-documents-uncollated-copies") != 0;
 
   if ((value = get_option("number-up", num_options, options)) != NULL && (intvalue = atoi(value)) >= 1)
     ippo->number_up = intvalue;
@@ -746,7 +788,15 @@ _cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line optio
     cupsFreeOptions(num_col, col);
   }
 
-  if ((value = get_option("sides", num_options, options)) != NULL)
+  // Without "sides" or "Duplex" in the job, use the printer's default for
+  // "sides", as the QPDF-based pdftopdf did.  With a PPD, libppd provides it
+  // from *DefaultDuplex.  Documents and copies are only padded to whole
+  // sheets, and reversed pages are only paired correctly on the sheets, if
+  // pdftopdf knows that the job is printed duplex.
+  if ((value = get_option("sides", num_options, options)) != NULL ||
+      (data && !get_option("Duplex", num_options, options) &&
+       (value = cfIPPAttrEnumValForPrinter(data->printer_attrs,
+					   data->job_attrs, "sides")) != NULL))
     cupsCopyString(ippo->sides, value, sizeof(ippo->sides));
 
   if ((value = get_option("x-image-position", num_options, options)) != NULL)
@@ -896,6 +946,46 @@ _cfFilterOptionsCreate(size_t num_options,   // I - Number of command-line optio
       (value = get_option("pdftopdfAutoRotate", num_options, options)) != NULL)
     ippo->pdf_auto_rotate = strcasecmp(value, "false") &&
 			    strcasecmp(value, "off") && strcasecmp(value, "no");
+
+  ippo->page_width_pt  = -1.0f;
+  ippo->page_height_pt = -1.0f;
+  ippo->page_left_pt   = -1.0f;
+  ippo->page_bottom_pt = -1.0f;
+  ippo->page_right_pt  = -1.0f;
+  ippo->page_top_pt    = -1.0f;
+
+  if (data && data->printer_attrs)
+  {
+    ippo->pagesize_requested =
+        (cfGetPageDimensions(data->printer_attrs, data->job_attrs,
+                             (int)num_options, options, NULL, 0,
+                             &ippo->page_width_pt, &ippo->page_height_pt,
+                             &ippo->page_left_pt, &ippo->page_bottom_pt,
+                             &ippo->page_right_pt, &ippo->page_top_pt,
+                             NULL, NULL) == 1);
+    cfSetPageDimensionsToDefault(&ippo->page_width_pt, &ippo->page_height_pt,
+                                 &ippo->page_left_pt, &ippo->page_bottom_pt,
+                                 &ippo->page_right_pt, &ippo->page_top_pt,
+                                 data->logfunc, data->logdata);
+
+    // Margins can also come on their own, not only inside "media-col"
+    if ((value = cupsGetOption("media-left-margin", num_options, options)) != NULL)
+      ippo->page_left_pt = atof(value) * 72.0 / 2540.0;
+    if ((value = cupsGetOption("media-bottom-margin", num_options, options)) != NULL)
+      ippo->page_bottom_pt = atof(value) * 72.0 / 2540.0;
+    if ((value = cupsGetOption("media-right-margin", num_options, options)) != NULL)
+      ippo->page_right_pt = atof(value) * 72.0 / 2540.0;
+    if ((value = cupsGetOption("media-top-margin", num_options, options)) != NULL)
+      ippo->page_top_pt = atof(value) * 72.0 / 2540.0;
+  }
+
+  if ((!data || !data->printer_attrs) && !ippo->pagesize_requested &&
+      ippo->booklet == CF_PDFTOPDF_BOOKLET_OFF && ippo->number_up == 1)
+    ippo->print_scaling = CF_FILTER_SCALING_NONE;
+  else if (ippo->print_scaling != CF_FILTER_SCALING_NONE ||
+           ippo->booklet != CF_PDFTOPDF_BOOKLET_OFF ||
+           ippo->number_up > 1)
+    ippo->pagesize_requested = true;
 
   // Return the final IPP options...
   return (ippo);
