@@ -351,6 +351,9 @@ add_unique(char       *s,		// I - List
   size_t	len = strlen(item);	// Length of item
 
 
+  if (!len)
+    return;
+
   for (ptr = s; (ptr = strstr(ptr, item)) != NULL; ptr += len)
   {
     if ((ptr == s || (ptr - s >= 3 && !strncmp(ptr - 3, " / ", 3))) && (!ptr[len] || !strncmp(ptr + len, " / ", 3)))
