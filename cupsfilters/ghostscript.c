@@ -1132,6 +1132,47 @@ gs_spawn (const char *filename,
 }
 
 //
+// 'gs_count_ps_pages()' - Count PostScript pages via Ghostscript bbox device.
+//                         Returns >= 0 on success, -1 if Ghostscript exited
+//                         with an error, -2 if popen() failed.
+//
+
+static int
+gs_count_ps_pages(const char *filename,
+		  int use_1x1)
+{
+  char gscommand[65536];
+  char line[1024];
+  int pagecount = 0;
+  int gs_status;
+
+  // The bbox device renders at 4000 dpi by default, which takes minutes
+  // for large images on slow machines. We only count the pages here, so
+  // render at 300 dpi (OpenPrinting/cups-filters#848).
+  snprintf(gscommand, sizeof(gscommand),
+	   "%s -q -dNOPAUSE -dBATCH -sDEVICE=bbox -r300 %s%s 2>&1",
+	   CUPS_GHOSTSCRIPT,
+	   use_1x1 ? "-dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 " : "",
+	   filename);
+
+  FILE *pd = popen(gscommand, "r");
+  if (!pd)
+    return (-2);
+
+  while (fgets(line, sizeof(line), pd))
+  {
+    if (strstr(line, "HiResBoundingBox") != NULL)
+      pagecount ++;
+  }
+
+  gs_status = pclose(pd);
+  if (gs_status != 0)
+    return (-1);
+
+  return (pagecount);
+}
+
+//
 // 'ghostscript_filter()' - Worker of cfFilterGhostscript(): Use
 //                          Ghostscript for print/scan data conversions
 //
@@ -1524,32 +1565,21 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
     }
     else
     {
-      char gscommand[65536];
-      char output[31] = "";
-      size_t bytes;
       // Ghostscript runs too long on files converted from djvu files
       // Using -dDEVICEWIDTHPOINTS -dDEVICEHEIGHTPOINTS params solves the
-      // problem
-      // The bbox device renders at 4000 dpi by default, which takes
-      // minutes for large images on slow machines.  We only count the
-      // pages here, so render at 300 dpi (OpenPrinting/cups-filters#848).
-      snprintf(gscommand, 65536, "%s -q -dNOPAUSE -dBATCH -sDEVICE=bbox -r300 -dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 %s 2>&1 | grep -c HiResBoundingBox",
-	       CUPS_GHOSTSCRIPT, filename);
-    
-      FILE *pd = popen(gscommand, "r");
-      if (!pd)
+      // problem, but some PostScript files fail on a 1x1 page size, so fall
+      // back to normal page dimensions if Ghostscript exits with an error.
+      pages = gs_count_ps_pages(filename, 1);
+      if (pages == -1)
+	pages = gs_count_ps_pages(filename, 0);
+
+      if (pages == -2)
       {
 	if (log) log(ld, CF_LOGLEVEL_ERROR,
 		     "cfFilterGhostscript: Failed to execute ghostscript to determine "
 		     "number of input pages!");
 	goto out;
       }
-
-      bytes = fread(output, 1, 31, pd);
-      pclose(pd);
-
-      if (bytes <= 0 || sscanf(output, "%d", &pages) < 1)
-	pages = -1;
 
       if (pages == 0)
       {
