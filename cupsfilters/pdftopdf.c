@@ -3369,7 +3369,7 @@ prepare_documents(
     if (p.has_form || p.has_annotations)
     {
       if ((flattened_pdf = pdfioFileCreateTemporary(flattened_pdf_file, sizeof(flattened_pdf_file), "1.7", &p.media, &p.media, pdfio_error_cb, &p)) == NULL)
-	return (false);
+	goto done;
 
       xform_page_ext_t *flattened_page = (xform_page_ext_t*)malloc(sizeof(xform_page_ext_t));
       if (!flattened_page)
@@ -3460,6 +3460,7 @@ prepare_documents(
       pdfioFileClose(flattened_pdf);
       free(flattened_page->input);
       free(flattened_page);
+      snprintf(d->tempfile, sizeof(d->tempfile), "%s", flattened_pdf_file);
 
       if ((d->pdf = pdfioFileOpen(flattened_pdf_file, NULL, &documents, pdfio_error_cb, &p)) == NULL)
       goto done;
@@ -4111,6 +4112,7 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterPDFToPDF: Unable to create temporary file: %s",
 		 strerror(errno));
+    _cfFilterOptionsDelete(filter_options);
     cupsFreeOptions(num_options, options);
     return 1;
   }
@@ -4122,6 +4124,7 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
       close(temp_fd);
       close(inputfd);
       unlink(temp_filename);
+      _cfFilterOptionsDelete(filter_options);
       cupsFreeOptions(num_options, options);
       return 1;
   }
@@ -4130,6 +4133,7 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
         fclose(inputfp);
         close(inputfd);
         unlink(temp_filename); // Clean up temporary file
+        _cfFilterOptionsDelete(filter_options);
         cupsFreeOptions(num_options, options);
         return 1;
     }
