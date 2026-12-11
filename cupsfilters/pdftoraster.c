@@ -491,6 +491,11 @@ parse_pdftopdf_comment(FILE *fp,		// I - Pointer to File
       char *p;
 
       p = strchr(buf + 19, ':');
+      if (!p)
+      {
+        (*deviceCopies) = 1;
+        continue;
+      }
       (*deviceCopies) = atoi(p + 1);
     }
     else if (strncmp(buf, "%%PDFTOPDFCollate", 17) == 0)
@@ -498,6 +503,12 @@ parse_pdftopdf_comment(FILE *fp,		// I - Pointer to File
       char *p;
 
       p = strchr(buf + 17, ':');
+      if (!p)
+      {
+        *deviceCollate = false;
+        continue;
+      }
+      p ++;
       while (*p == ' ' || *p == '\t') p ++;
       if (strncasecmp(p, "true", 4) == 0)
         *deviceCollate = true;
@@ -2606,8 +2617,12 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
   doc.input_filename = strdup(name);
   doc.pdf_doc = pdfioFileOpen(name, NULL, NULL, NULL, NULL);
 
+  // The input has been read to its end by now, so read the comments from the
+  // temporary file. Closing inputfp also closes inputfd.
+  cupsFileClose(inputfp);
+
   FILE *fp;
-  if ((fp = fdopen(inputfd, "rb")) == 0)
+  if ((fp = fopen(name, "rb")) == 0)
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
                  "cfFilterPDFToRaster: Can't open input file.");
