@@ -3163,7 +3163,8 @@ prepare_documents(
 {
   bool			ret = false;	// Return value
   int			copies;		// Number of copies
-  size_t		i;		// Looping var
+  size_t		page_copies,	// Copies of each page
+			i;		// Looping var
   xform_prepare_t	p;		// Preparation data
   xform_document_t	*d;		// Current document
   xform_page_t		*outpage;	// Current output page
@@ -3647,8 +3648,22 @@ prepare_documents(
 	      "cfFilterPDFToPDF: Output order: %s",
 	      reverse_order ? "reverse" : "normal");
 
+  // Uncollated copies repeat each page, like the QPDF-based pdftopdf of
+  // libcupsfilters 2.1.x did.  Two-sided copies stay collated, so that no
+  // copy starts on the back side of the previous one...
+  if (generate_copies && options->copies > 1 && !options->collate && !duplex)
+  {
+    copies      = 1;
+    page_copies = (size_t)options->copies;
+  }
+  else
+  {
+    copies      = generate_copies ? options->copies : 1;
+    page_copies = 1;
+  }
+
   // Copy pages to the output file...
-  for (copies = generate_copies ? options->copies : 1; copies > 0; copies --)
+  for (; copies > 0; copies --)
   {
     if (reverse_order)
     {
@@ -3688,7 +3703,7 @@ prepare_documents(
       if (Verbosity)
 	fputs("DEBUG: Doing fast copy of pages.\n", stderr);
 
-      for (i = p.num_outpages; i > 0; i --, outpage += outdir)
+      for (i = p.num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
 	if (outpage->input[0])
 	{
@@ -3739,7 +3754,7 @@ prepare_documents(
       if (Verbosity)
 	fprintf(stderr, "DEBUG: Doing full layout of %u pages.\n", (unsigned)p.num_outpages);
 
-      for (i = p.num_outpages; i > 0; i --, outpage += outdir)
+      for (i = p.num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
 	pdfio_rect_t	input_media;	// Input page dimensions
 
