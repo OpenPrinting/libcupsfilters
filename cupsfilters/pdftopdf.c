@@ -613,6 +613,60 @@ is_true(const char *value)		// I - Option value
 
 
 //
+// 'get_device_copies()' - Get the number of copies to leave to the printer.
+//
+// libppd tells the "hardware-copies" and "hardware-collate" options
+// whether the printer makes and collates copies, otherwise PDF printers are
+// assumed to make and collate the copies themselves and raster drivers to
+// need software copies.  Copies left to the printer are passed on to the
+// following filters with the "%%PDFTOPDFNumCopies" comment.
+//
+
+static int
+get_device_copies(
+    cf_filter_data_t    *data,		        // I - Filter data
+    cf_filter_options_t *options,	        // I - Filter options
+    int                 num_job_options,  // I - Number of job options
+    cups_option_t       *job_options,	    // I - Job options and attributes
+    bool                *device_collate)  // O - Does the printer collate?
+{
+  const char	*val;			// Option value
+  bool		hw_copies,		// Does the printer make copies?
+      		hw_collate;		// Does the printer collate copies?
+
+  *device_collate = false;
+
+  if ((val = cupsGetOption("hardware-copies", num_job_options,
+			   job_options)) != NULL)
+    hw_copies = is_true(val);
+  else
+    hw_copies = (data->final_content_type &&
+		 (strcasestr(data->final_content_type, "/pdf") ||
+		  strcasestr(data->final_content_type, "/vnd.cups-pdf")));
+
+  if ((val = cupsGetOption("hardware-collate", num_job_options, job_options)) != NULL)
+    hw_collate = is_true(val);
+  else
+    hw_collate = (data->final_content_type &&
+		  (strcasestr(data->final_content_type, "/pdf") ||
+		   strcasestr(data->final_content_type, "/vnd.cups-pdf") ||
+		   strcasestr(data->final_content_type, "/pwg-raster") ||
+		   strcasestr(data->final_content_type, "/urf") ||
+		   strcasestr(data->final_content_type, "/PCLm")));
+
+  // The printer can only be left collating if it is able to, otherwise
+  // the copies have to be collated in software
+  if (options->copies > 1 && hw_copies && (hw_collate || !options->collate))
+  {
+    *device_collate = options->collate;
+    return (options->copies);
+  }
+
+  return (1);
+}
+
+
+//
 // 'write_all()' - Write a buffer completely to a file descriptor.
 //
 
@@ -3102,8 +3156,6 @@ prepare_documents(
     cf_filter_options_t  *options,	// I - IPP options
     char             *outfile,		// I - Output filename buffer
     size_t           outsize,		// I - Output filename buffer size
-    const char       *outformat,	// I - Output format
-    unsigned         *outpages,		// O - Number of pages
     bool             generate_copies,	// I - Generate copies in output PDF?
     int              num_job_options,	// I - Number of job options
     cups_option_t    *job_options,	// I - Job options and attributes
@@ -3620,8 +3672,6 @@ prepare_documents(
         options->print_scaling == CF_FILTER_SCALING_NONE &&
 	!options->pagesize_requested &&
 	!p.auto_cropfit &&
-	strcasecmp(outformat, "image/pwg-raster") &&
-	strcasecmp(outformat, "image/urf") && 
 	!strcmp(options->page_border, "none") && 
 	!options->page_label[0] &&
 	options->page_left < 0 &&
@@ -3819,8 +3869,6 @@ prepare_documents(
     generate_job_error_sheet(&p);
 
   ret = true;
-
-  *outpages = (unsigned)pdfioFileGetNumPages(p.pdf);
 
   // Finalize the output and return...
   done:
@@ -4023,23 +4071,21 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   cf_logfunc_t       log = data->logfunc;
   void               *ld = data->logdata;
 
-  // New variables from prepare_documents
-  // confirmed required
+  // Temporary output file
   char          pdf_file[1024];
-  const char	*output_type = "application/pdf";
+
+  // Filter configuration and document state
   cf_filter_options_t *filter_options;
   xform_document_t file;
-  const char	*val;			// Option value
-  bool		hw_copies,		// Printer makes copies?
-		hw_collate,		// Printer collates?
-		collate = false,	// Collated copies requested?
-		device_collate = false;	// Collate left to the printer?
-  int		device_copies = 1,	// Copies left to the printer
-		ret;			// Return value
 
-  unsigned           pdf_pages;
-  int		num_options = 0;	// Number of job options
-  cups_option_t	*options = NULL;	// Job options and attributes
+  // Copy/collation behaviour - Hardware(printer) dependent
+  bool          device_collate;         // Is collating left to the device?
+  int           device_copies;          // Copies delegated to the device
+
+  // General filter State
+  int	          ret;                    // Return value 
+  int		        num_options = 0;        // Number of job options
+  cups_option_t	*options = NULL;        // Job options and attributes
 
   memset(&file, 0, sizeof(file));
 
@@ -4047,140 +4093,15 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   // as the QPDF-based pdftopdf did
   num_options = cfJoinJobOptionsAndAttrs(data, num_options, &options);
 
-  filter_options = _cfFilterOptionsCreate(num_options, options);
+  filter_options = _cfFilterOptionsCreate(data, num_options, options);
 
-  // CUPS passes the copy count through the standard "copies" filter argument
-  // (argv[4], exposed here as data->copies) and strips the "copies" option
-  // from the options string (argv[5]).  _cfFilterOptionsCreate() only reads
-  // the copy count from the options string, so it defaults to 1 and the
-  // requested number of copies is lost.  Honor data->copies as a fallback so
-  // that printing multiple copies works for raster drivers going through the
-  // "universal" filter.
-  if (data->copies > 1 && filter_options->copies <= 1)
-    filter_options->copies = data->copies;
-
-  // Without "sides" or "Duplex" in the job, use the printer's default for
-  // "sides", as the QPDF-based pdftopdf did.  With a PPD, libppd provides it
-  // from *DefaultDuplex.  Documents and copies are only padded to whole
-  // sheets, and reversed pages are only paired correctly on the sheets, if
-  // pdftopdf knows that the job is printed duplex.
-  if (!job_option_requested("sides", num_options, options) &&
-      !job_option_requested("Duplex", num_options, options) &&
-      (val = cfIPPAttrEnumValForPrinter(data->printer_attrs, data->job_attrs,
-					"sides")) != NULL)
-    snprintf(filter_options->sides, sizeof(filter_options->sides), "%s", val);
-
-  // Hardware or software copies?  libppd tells us with the "hardware-copies"
-  // and "hardware-collate" options, otherwise PDF printers are assumed to
-  // make and collate the copies themselves and raster drivers to need
-  // software copies.  Copies left to the printer are passed on to the
-  // following filters with the "%%PDFTOPDFNumCopies" comment.
-  if ((val = cupsGetOption("hardware-copies", num_options,
-			   options)) != NULL)
-    hw_copies = is_true(val);
-  else
-    hw_copies = (data->final_content_type &&
-		 (strcasestr(data->final_content_type, "/pdf") ||
-		  strcasestr(data->final_content_type, "/vnd.cups-pdf")));
-
-  if ((val = cupsGetOption("hardware-collate", num_options,
-			   options)) != NULL)
-    hw_collate = is_true(val);
-  else
-    hw_collate = (data->final_content_type &&
-		  (strcasestr(data->final_content_type, "/pdf") ||
-		   strcasestr(data->final_content_type, "/vnd.cups-pdf") ||
-		   strcasestr(data->final_content_type, "/pwg-raster") ||
-		   strcasestr(data->final_content_type, "/urf") ||
-		   strcasestr(data->final_content_type, "/PCLm")));
-
-  if ((val = cupsGetOption("Collate", num_options,
-			   options)) != NULL && is_true(val))
-    collate = true;
-  else if ((val = cupsGetOption("sheet-collate", num_options,
-				options)) != NULL)
-    collate = strcasecmp(val, "uncollated");
-  else if ((val = cupsGetOption("multiple-document-handling",
-				num_options, options)) != NULL ||
-	   (val = cfIPPAttrEnumValForPrinter(data->printer_attrs,
-					     data->job_attrs,
-					     "multiple-document-handling")) !=
-	   NULL)
-    collate = strcasecmp(val, "separate-documents-uncollated-copies");
-
-  // The printer can only be left collating if it is able to, otherwise
-  // the copies have to be collated in software
-  if (filter_options->copies > 1 && hw_copies && (hw_collate || !collate))
-  {
-    device_copies = filter_options->copies;
-    device_collate = collate;
-  }
+  device_copies = get_device_copies(data, filter_options, num_options, options,
+				    &device_collate);
 
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
 	       "cfFilterPDFToPDF: copies: %d, device copies: %d, device collate: %s",
 	       filter_options->copies, device_copies,
 	       device_collate ? "true" : "false");
-
-  // CUPS passes the job title and user as argv[3] and argv[2], not as
-  // "job-name" and "job-originating-user-name" options, so use them for the
-  // banner unless the options are present.
-  if (data->job_title && data->job_title[0] &&
-      !cupsGetOption("job-name", num_options, options))
-    snprintf(filter_options->job_name, sizeof(filter_options->job_name),
-	     "%s", data->job_title);
-  if (data->job_user && data->job_user[0] &&
-      !cupsGetOption("job-originating-user-name", num_options,
-		     options))
-    snprintf(filter_options->job_originating_user_name,
-	     sizeof(filter_options->job_originating_user_name), "%s",
-	     data->job_user);
-
-  filter_options->page_width_pt = -1.0f;
-  filter_options->page_height_pt = -1.0f;
-  filter_options->page_left_pt = -1.0f;
-  filter_options->page_bottom_pt = -1.0f;
-  filter_options->page_right_pt = -1.0f;
-  filter_options->page_top_pt = -1.0f;
-  filter_options->pagesize_requested = false;
-
-  if (data->printer_attrs)
-  {
-    filter_options->pagesize_requested =
-        (cfGetPageDimensions(data->printer_attrs, data->job_attrs,
-                             num_options, options, NULL, 0,
-                             &filter_options->page_width_pt,
-                             &filter_options->page_height_pt,
-                             &filter_options->page_left_pt,
-                             &filter_options->page_bottom_pt,
-                             &filter_options->page_right_pt,
-                             &filter_options->page_top_pt,
-                             NULL, NULL) == 1);
-    cfSetPageDimensionsToDefault(&filter_options->page_width_pt,
-                                 &filter_options->page_height_pt,
-                                 &filter_options->page_left_pt,
-                                 &filter_options->page_bottom_pt,
-                                 &filter_options->page_right_pt,
-                                 &filter_options->page_top_pt, log, ld);
-
-    // Margins can also come on their own, not only inside "media-col"
-    if ((val = cupsGetOption("media-left-margin", num_options, options)) != NULL)
-      filter_options->page_left_pt = atof(val) * 72.0 / 2540.0;
-    if ((val = cupsGetOption("media-bottom-margin", num_options, options)) != NULL)
-      filter_options->page_bottom_pt = atof(val) * 72.0 / 2540.0;
-    if ((val = cupsGetOption("media-right-margin", num_options, options)) != NULL)
-      filter_options->page_right_pt = atof(val) * 72.0 / 2540.0;
-    if ((val = cupsGetOption("media-top-margin", num_options, options)) != NULL)
-      filter_options->page_top_pt = atof(val) * 72.0 / 2540.0;
-  }
-
-  if (!data->printer_attrs && !filter_options->pagesize_requested &&
-      filter_options->booklet == CF_PDFTOPDF_BOOKLET_OFF &&
-      filter_options->number_up == 1)
-    filter_options->print_scaling = CF_FILTER_SCALING_NONE;
-  else if (filter_options->print_scaling != CF_FILTER_SCALING_NONE ||
-           filter_options->booklet != CF_PDFTOPDF_BOOKLET_OFF ||
-           filter_options->number_up > 1)
-    filter_options->pagesize_requested = true;
 
   char temp_filename[1024];
   int temp_fd = cupsCreateTempFd(NULL, NULL, temp_filename,
@@ -4219,22 +4140,21 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   file.format = "application/pdf";
   file.pdf_filename = temp_filename;
 
-  if (!prepare_documents(1, &file, filter_options, pdf_file, sizeof(pdf_file), output_type, &pdf_pages, device_copies == 1, num_options, options, data))
+  if (prepare_documents(1, &file, filter_options, pdf_file, sizeof(pdf_file),
+			device_copies == 1, num_options, options, data))
   {
-    // Unable to prepare documents, exit...
-    _cfFilterOptionsDelete(filter_options);
-    cupsFreeOptions(num_options, options);
-    return (1);
+    ret = write_output(pdf_file, outputfd, device_copies, device_collate, log, ld);
+    unlink(pdf_file);
+  }
+  else
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterPDFToPDF: Unable to prepare the document");
+    ret = 1;
   }
 
-  // After processing, close and unlink the initial temp file
-fclose(inputfp); // Ensure the FILE* is closed
-close(temp_fd);  // Close the underlying file descriptor
-unlink(temp_filename); // Remove the initial temporary file
-
-  ret = write_output(pdf_file, outputfd, device_copies, device_collate,
-		     log, ld);
-  unlink(pdf_file);
+  fclose(inputfp);
+  unlink(temp_filename);
   _cfFilterOptionsDelete(filter_options);
   cupsFreeOptions(num_options, options);
 

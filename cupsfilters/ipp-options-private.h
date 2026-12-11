@@ -12,6 +12,7 @@
 #ifndef IPP_OPTIONS_H
 #  define IPP_OPTIONS_H
 #  include <cups/cups.h>
+#  include <cupsfilters/filter.h>
 #  include <stdbool.h>
 
 #define _CUPS_MAXSAVE   32              // Maximum number of saves
@@ -194,6 +195,7 @@ typedef enum cf_filter_septype_e	// "separator-sheets-type" values
 typedef struct cf_filter_options_s	// All filter options in one structure
 {
   int		copies;			// "copies" value
+  bool		collate;		// Collated copies? ("Collate", "sheet-collate" or "multiple-document-handling")
   size_t	num_force_front_side;	// Number of "force-front-side" values
   int		force_front_side[100];	// "force-front-side" values
   cf_filter_orient_t image_orientation;	// "image-orientation" value
@@ -261,7 +263,7 @@ typedef struct cf_filter_options_s	// All filter options in one structure
 extern bool		_cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo, int page);
 extern bool		_cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo, int page);
 extern void		_cfFilterOptionsDelete(cf_filter_options_t *ippo);
-extern cf_filter_options_t  *_cfFilterOptionsCreate(size_t num_options, cups_option_t *options);
+extern cf_filter_options_t  *_cfFilterOptionsCreate(cf_filter_data_t *data, size_t num_options, cups_option_t *options);
 
 
 #endif // !IPP_OPTIONS_H
