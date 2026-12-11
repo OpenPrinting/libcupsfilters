@@ -2426,6 +2426,13 @@ write_prolog(const char *title,		// I - Title of job
   {
     doc->Date = make_wide(curdate, doc);
     doc->Title = make_wide(title, doc);
+    if (!doc->Date || !doc->Title)
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterTextToPDF: cannot allocate memory for page "
+		   "header text");
+      return (1);
+    }
   }
 
   return (0);
@@ -2573,6 +2580,8 @@ static lchar_t
 
   // This is enough, utf8 chars will only require less space
   out = ret = malloc((strlen(buf) + 1) * sizeof(lchar_t));
+  if (!out)
+    return (NULL);
 
   utf8 = (const unsigned char *)buf;
   while (*utf8)
@@ -2853,13 +2862,16 @@ write_pretty_header(texttopdf_doc_t *doc) // {{{
   snprintf(tmp, 19, "%d", doc->NumPages);
   lchar_t *pagestr = make_wide(tmp, doc);
 
-  if (doc->Duplex && (doc->NumPages & 1) == 0)
-    x = 36.0f / doc->LinesPerInch;
-  else
-    x = doc->PageRight - doc->PageLeft -
-        36.0f / doc->LinesPerInch - string_width_x(pagestr, doc);
-  write_font_str(x, y, ATTR_BOLD, pagestr, -1, doc);
-  free(pagestr);
+  if (pagestr)
+  {
+    if (doc->Duplex && (doc->NumPages & 1) == 0)
+      x = 36.0f / doc->LinesPerInch;
+    else
+      x = doc->PageRight - doc->PageLeft -
+	  36.0f / doc->LinesPerInch - string_width_x(pagestr, doc);
+    write_font_str(x, y, ATTR_BOLD, pagestr, -1, doc);
+    free(pagestr);
+  }
 
   _cfPDFOutPrintF(doc->pdf, "Q\n");
 }
