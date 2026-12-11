@@ -102,6 +102,7 @@ test-pclmtoraster-stream-errors
 test-pdf-widths
 test-pdftopdf-null-value
 test-pdftopdf-printer-defaults
+test-texttotext-ff-overflow
 Test_summary_final.txt
 test.pdf
 test.ps

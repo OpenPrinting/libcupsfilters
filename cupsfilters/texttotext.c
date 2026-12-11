@@ -801,6 +801,12 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
   // zero
   page_size = ((num_columns + 2) * num_lines + 2) * 4;
 
+#define TEXTTOTEXT_PUT_CHAR(ch)				\
+  do {							\
+    if ((size_t)(destptr - out_page) < page_size - 1)	\
+      *(destptr ++) = (ch);				\
+  } while (0)
+
   // Allocate output page buffer
   if ((out_page = calloc(page_size, sizeof(char))) == NULL)
   {
@@ -963,7 +969,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	    destptr --;
 	  // Put newline character(s)
 	  for (j = 0; newline_char_str[j]; j ++)
-	    *(destptr ++) = newline_char_str[j];
+	    TEXTTOTEXT_PUT_CHAR(newline_char_str[j]);
 	  // Position cursor in next line
 	  line ++;
 	  column = 0;
@@ -986,14 +992,14 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	      if (page_empty)
 		destptr = out_page; // Remove unneeded white space
 	      // Send Form Feed
-	      *(destptr ++) = '\f';
+	      TEXTTOTEXT_PUT_CHAR('\f');
 	    }
 	    else if (outbuf[0] != '\0')
 	    {
 	      // Fill up page with blank lines
 	      for (i = 0; i < page_bottom; i ++)
 		for (j = 0; newline_char_str[j]; j ++)
-		  *(destptr ++) = newline_char_str[j];
+		  TEXTTOTEXT_PUT_CHAR(newline_char_str[j]);
 	    }
 	  }
 	  // Allow to handle the finished page as a C string
@@ -1033,20 +1039,21 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
       }
       if (outbuf[0] == '\0') // End of input file
 	break;
-      if (column == 0 && !new_line_started) // Start of new line
+      if (column == 0 && !new_line_started &&
+	  line < text_height) // Start of new line
       {
 	new_line_started = 1;
 	if (line == 0 && pagination)   // Start of new page
 	  for (i = 0; i < page_top; i ++)
 	    for (j = 0; newline_char_str[j]; j ++)
-	      *(destptr ++) = newline_char_str[j];
+	      TEXTTOTEXT_PUT_CHAR(newline_char_str[j]);
 	for (i = 0; i < page_left; i ++)
-	  *(destptr ++) = ' ';
+	  TEXTTOTEXT_PUT_CHAR(' ');
 	// Did we wrap a word from the previous line?
 	if (wrapped_word)
 	{
 	  for (p = wrapped_word; *p != '\0'; p ++, column ++)
-	    *(destptr ++) = *p;
+	    TEXTTOTEXT_PUT_CHAR(*p);
 	  free(wrapped_word);
 	  wrapped_word = NULL;
 	  page_empty = 0;
@@ -1063,7 +1070,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	    destptr --;
 	  // Put newline character(s)
 	  for (j = 0; newline_char_str[j]; j ++)
-	    *(destptr ++) = newline_char_str[j];
+	    TEXTTOTEXT_PUT_CHAR(newline_char_str[j]);
 	  // Position cursor in next line
 	  line ++;
 	  column = 0;
@@ -1084,11 +1091,11 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	{
 	  if (!skip_rest_of_line && !skip_spaces)
 	  {
-	    *(destptr ++) = ' '; // Always at least one space
+	    TEXTTOTEXT_PUT_CHAR(' '); // Always at least one space
 	    column ++;
 	    // Add spaces to reach next multiple of the tab width
 	    for (; column % tab_width != 0 && column < text_width; column ++)
-	      *(destptr ++) = ' ';
+	      TEXTTOTEXT_PUT_CHAR(' ');
 	  }
 	}
 	else if (*procptr == '\f') // Form feed
@@ -1101,7 +1108,10 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	    // Fill page with newlines
 	    for (; line < text_height; line ++)
 	      for (j = 0; newline_char_str[j]; j ++)
-		*(destptr ++) = newline_char_str[j];
+		TEXTTOTEXT_PUT_CHAR(newline_char_str[j]);
+	  else
+	    // No pagination and no form-feed pass-through: flush current buffer
+	    line = text_height;
 	  column = 0;
 	  new_line_started = 0;
 	  // Finished truncating an overlong line
@@ -1112,7 +1122,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	{
 	  if (!skip_rest_of_line && !skip_spaces)
 	  {
-	    *(destptr ++) = *procptr;
+	    TEXTTOTEXT_PUT_CHAR(*procptr);
 	    column ++;
 	  }
 	}
@@ -1120,7 +1130,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	{
 	  if (!skip_rest_of_line)
 	  {
-	    *(destptr ++) = *procptr;
+	    TEXTTOTEXT_PUT_CHAR(*procptr);
 	    column ++;
 	    page_empty = 0;
 	    skip_spaces = 0;

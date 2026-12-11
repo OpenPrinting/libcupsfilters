@@ -158,6 +158,7 @@ check_PROGRAMS = \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
 	test-catalog-uri \
+	test-texttotext-ff-overflow \
 	testfilters
 
 TESTS = \
@@ -177,6 +178,7 @@ TESTS = \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
 	test-catalog-uri \
+	test-texttotext-ff-overflow \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
@@ -411,6 +413,15 @@ test_catalog_uri_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_catalog_uri_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_texttotext_ff_overflow_SOURCES = \
+	cupsfilters/test-texttotext-ff-overflow.c
+test_texttotext_ff_overflow_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_texttotext_ff_overflow_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
