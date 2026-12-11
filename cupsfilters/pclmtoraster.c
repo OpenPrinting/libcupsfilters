@@ -1397,6 +1397,13 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 
   npages = pdfioFileGetNumPages(pdf); 
 
+  // Set the total page count for PWG and Apple Raster, also if the header
+  // is based on a sample header (PPD). Use the pages we have actually
+  // counted, as "job-impressions" does not consider page ranges, N-up, ...
+  if (pclmtoraster_data.outformat != CF_FILTER_OUT_FORMAT_CUPS_RASTER &&
+      npages > 0)
+    pclmtoraster_data.header.cupsInteger[0] = npages;
+
   for (int i = 0; i < npages; ++i)
   {
     pdfio_obj_t *pages = pdfioFileGetPage(pdf, i);
