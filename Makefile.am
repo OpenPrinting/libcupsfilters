@@ -129,6 +129,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-pdftopdf-stream-error.sh \
 	cupsfilters/test-pdftopdf-page-box.sh \
+	cupsfilters/test-pdftopdf-job-matrix.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
@@ -157,6 +158,7 @@ check_PROGRAMS = \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
+	test-pdftopdf-job-matrix \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
 	testfilters
@@ -212,6 +214,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-pdftopdf-stream-error.sh \
 	cupsfilters/test-pdftopdf-page-box.sh \
+	cupsfilters/test-pdftopdf-job-matrix.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
@@ -472,6 +475,17 @@ test_pdftopdf_printer_defaults_LDADD = \
 	$(LIBPDFIO_LIBS) \
 	$(CUPS_LIBS)
 
+test_pdftopdf_job_matrix_SOURCES = \
+	cupsfilters/test-pdftopdf-job-matrix.c
+test_pdftopdf_job_matrix_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(LIBPDFIO_CFLAGS) \
+	$(CUPS_CFLAGS)
+test_pdftopdf_job_matrix_LDADD = \
+	libcupsfilters.la \
+	$(LIBPDFIO_LIBS) \
+	$(CUPS_LIBS)
+
 test_pdftopdf_null_value_SOURCES = \
 	cupsfilters/test-pdftopdf-null-value.c
 test_pdftopdf_null_value_CFLAGS = \
@@ -561,6 +575,7 @@ EXTRA_DIST += cupsfilters/test-pdftopdf-page-label.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-orientation.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-form-many-pages.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-split-content-streams.c
+EXTRA_DIST += cupsfilters/test-pdftopdf-job-matrix.expected
 EXTRA_DIST += cupsfilters/test-bannertopdf-unicode.c
 EXTRA_DIST += cupsfilters/test-ghostscript-ocr.c
 EXTRA_DIST += cupsfilters/test-image-tiff-scanline.c
