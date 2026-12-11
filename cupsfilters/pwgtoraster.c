@@ -1770,10 +1770,15 @@ out_page(pwgtoraster_doc_t *doc,
 		   "8-bit RGB")));
   }
 
-  // Conversion line buffer (if needed by the conversion function
+  // Conversion line buffer (if needed by the conversion function)
+  // In banded mode (nbands > 1) the buffer holds the complete output
+  // line (all bands), as we write out complete raster lines only
+  // (cupsBytesPerLine == bytesPerLine * nbands, also in the single-band
+  // case).
   if (doc->allocLineBuf)
   {
-    lineBuf = (unsigned char *)calloc(doc->bytesPerLine, sizeof(unsigned char));
+    lineBuf = (unsigned char *)calloc(doc->outheader.cupsBytesPerLine,
+				      sizeof(unsigned char));
     if (!lineBuf)
     {
       if (log) log(ld, CF_LOGLEVEL_ERROR,
@@ -2352,13 +2357,51 @@ out_page(pwgtoraster_doc_t *doc,
 	}
       }
 
-      // Convert the line into the destination format and put it out
-      for (unsigned int band = 0; band < doc->nbands; band ++)
+      // Convert the line into the destination format and put it out.
+      // Note that cupsRasterWritePixels() of libcups >= 2.4.21 only
+      // accepts writes of complete lines (len == cupsBytesPerLine)
+      // and silently drops partial lines (see
+      // https://github.com/OpenPrinting/cups/issues/1857). Therefore,
+      // in banded mode we assemble the complete output line of all
+      // bands in the line buffer and write it in one go.
+      if (doc->nbands > 1)
       {
+	for (unsigned int band = 0; band < doc->nbands; band ++)
+	  convertLine(bp, lineBuf + (size_t)band * doc->bytesPerLine,
+		      y - doc->bitmapoffset[1],
+		      plane + band, doc->outheader.cupsWidth,
+		      doc->bytesPerLine, doc, convert->convertCSpace);
+
+	if (cupsRasterWritePixels(outras, lineBuf,
+				  doc->outheader.cupsBytesPerLine) !=
+	    doc->outheader.cupsBytesPerLine)
+	{
+	  if (log) log(ld, CF_LOGLEVEL_ERROR,
+		       "cfFilterPWGToRaster: Unable to write line %d for page %d.",
+		       y - doc->bitmapoffset[1] + 1, pageNo);
+	  ret = false;
+	  goto out;
+	}
+      }
+      else
+      {
+	// Single band (chunked/planar output or a single color):
+	// convertLine() can also return the input line instead of the
+	// line buffer, so write the returned pointer; as
+	// cupsBytesPerLine equals bytesPerLine here, this is a
+	// complete line, too.
 	dp = convertLine(bp, lineBuf, y - doc->bitmapoffset[1],
-			 plane + band, doc->outheader.cupsWidth,
+			 plane, doc->outheader.cupsWidth,
 			 doc->bytesPerLine, doc, convert->convertCSpace);
-	cupsRasterWritePixels(outras, dp, doc->bytesPerLine);
+	if (cupsRasterWritePixels(outras, dp, doc->bytesPerLine) !=
+	    doc->bytesPerLine)
+	{
+	  if (log) log(ld, CF_LOGLEVEL_ERROR,
+		       "cfFilterPWGToRaster: Unable to write line %d for page %d.",
+		       y - doc->bitmapoffset[1] + 1, pageNo);
+	  ret = false;
+	  goto out;
+	}
       }
 
       // Clean up from pre-conversion
