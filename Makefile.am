@@ -129,7 +129,6 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-pdftopdf-stream-error.sh \
 	cupsfilters/test-pdftopdf-page-box.sh \
-	cupsfilters/test-pdftopdf-job-matrix.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
@@ -179,6 +178,7 @@ TESTS = \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
+	test-pdftopdf-job-matrix \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
 	cupsfilters/testfilters.sh \
@@ -214,7 +214,6 @@ TESTS = \
 	cupsfilters/test-pdftopdf-split-content-streams.sh \
 	cupsfilters/test-pdftopdf-stream-error.sh \
 	cupsfilters/test-pdftopdf-page-box.sh \
-	cupsfilters/test-pdftopdf-job-matrix.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
@@ -575,7 +574,6 @@ EXTRA_DIST += cupsfilters/test-pdftopdf-page-label.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-orientation.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-form-many-pages.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-split-content-streams.c
-EXTRA_DIST += cupsfilters/test-pdftopdf-job-matrix.expected
 EXTRA_DIST += cupsfilters/test-bannertopdf-unicode.c
 EXTRA_DIST += cupsfilters/test-ghostscript-ocr.c
 EXTRA_DIST += cupsfilters/test-image-tiff-scanline.c
