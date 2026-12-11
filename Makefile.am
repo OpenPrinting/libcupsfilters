@@ -157,6 +157,7 @@ check_PROGRAMS = \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
+	test-pdftopdf-job-matrix \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
 	testfilters
@@ -177,6 +178,7 @@ TESTS = \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
+	test-pdftopdf-job-matrix \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
 	cupsfilters/testfilters.sh \
@@ -468,6 +470,17 @@ test_pdftopdf_printer_defaults_CFLAGS = \
 	$(LIBPDFIO_CFLAGS) \
 	$(CUPS_CFLAGS)
 test_pdftopdf_printer_defaults_LDADD = \
+	libcupsfilters.la \
+	$(LIBPDFIO_LIBS) \
+	$(CUPS_LIBS)
+
+test_pdftopdf_job_matrix_SOURCES = \
+	cupsfilters/test-pdftopdf-job-matrix.c
+test_pdftopdf_job_matrix_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(LIBPDFIO_CFLAGS) \
+	$(CUPS_CFLAGS)
+test_pdftopdf_job_matrix_LDADD = \
 	libcupsfilters.la \
 	$(LIBPDFIO_LIBS) \
 	$(CUPS_LIBS)
