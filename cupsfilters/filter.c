@@ -114,13 +114,14 @@ cfCUPSLogFunc(void *data,            // I - User data (not used)
 //
 // 'cfCUPSIsCanceledFunc()' - Return 1 if the job is canceled, which
 //                            is the case when the integer pointed at
-//                            by data is not zero.
+//                            by data is not zero.  A NULL pointer
+//                            means the job is not canceled.
 //
 
 int                                       // O - 1 if canceled, 0 otherwise
 cfCUPSIsCanceledFunc(void *data)          // I - Pointer to canceled flag (int *)
 {
-  return (*((int *)data) != 0 ? 1 : 0);
+  return (data && *((int *)data) != 0 ? 1 : 0);
 }
 
 
