@@ -1132,6 +1132,52 @@ gs_spawn (const char *filename,
 }
 
 //
+// 'gs_count_ps_pages()' - Count PostScript pages via Ghostscript bbox device.
+//                         Returns >= 0 on success, -1 if Ghostscript exited
+//                         with an error, -2 if popen() failed.
+//
+
+static int
+gs_count_ps_pages(const char *filename)
+{
+  char gscommand[65536];
+  char line[1024];
+
+  // Ghostscript runs too long on files converted from djvu files.
+  // Using -dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 solves the problem,
+  // but some PostScript files fail on a 1x1 page size, so retry once with
+  // normal page dimensions if Ghostscript exits with an error.
+  // The bbox device renders at 4000 dpi by default, which takes minutes
+  // for large images on slow machines. We only count the pages here, so
+  // render at 300 dpi (OpenPrinting/cups-filters#848).
+  for (int i = 0; i < 2; i ++)
+  {
+    int pagecount = 0;
+
+    snprintf(gscommand, sizeof(gscommand),
+	     "%s -q -dNOPAUSE -dBATCH -sDEVICE=bbox -r300 %s%s 2>&1",
+	     CUPS_GHOSTSCRIPT,
+	     i == 0 ? "-dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 " : "",
+	     filename);
+
+    FILE *pd = popen(gscommand, "r");
+    if (!pd)
+      return (-2);
+
+    while (fgets(line, sizeof(line), pd))
+    {
+      if (strstr(line, "HiResBoundingBox") != NULL)
+	pagecount ++;
+    }
+
+    if (pclose(pd) == 0)
+      return (pagecount);
+  }
+
+  return (-1);
+}
+
+//
 // 'ghostscript_filter()' - Worker of cfFilterGhostscript(): Use
 //                          Ghostscript for print/scan data conversions
 //
@@ -1524,32 +1570,15 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
     }
     else
     {
-      char gscommand[65536];
-      char output[31] = "";
-      size_t bytes;
-      // Ghostscript runs too long on files converted from djvu files
-      // Using -dDEVICEWIDTHPOINTS -dDEVICEHEIGHTPOINTS params solves the
-      // problem
-      // The bbox device renders at 4000 dpi by default, which takes
-      // minutes for large images on slow machines.  We only count the
-      // pages here, so render at 300 dpi (OpenPrinting/cups-filters#848).
-      snprintf(gscommand, 65536, "%s -q -dNOPAUSE -dBATCH -sDEVICE=bbox -r300 -dDEVICEWIDTHPOINTS=1 -dDEVICEHEIGHTPOINTS=1 %s 2>&1 | grep -c HiResBoundingBox",
-	       CUPS_GHOSTSCRIPT, filename);
-    
-      FILE *pd = popen(gscommand, "r");
-      if (!pd)
+      pages = gs_count_ps_pages(filename);
+
+      if (pages == -2)
       {
 	if (log) log(ld, CF_LOGLEVEL_ERROR,
 		     "cfFilterGhostscript: Failed to execute ghostscript to determine "
 		     "number of input pages!");
 	goto out;
       }
-
-      bytes = fread(output, 1, 31, pd);
-      pclose(pd);
-
-      if (bytes <= 0 || sscanf(output, "%d", &pages) < 1)
-	pages = -1;
 
       if (pages == 0)
       {
