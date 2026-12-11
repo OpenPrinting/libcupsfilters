@@ -353,7 +353,7 @@ add_unique(char       *s,		// I - List
 
   for (ptr = s; (ptr = strstr(ptr, item)) != NULL; ptr += len)
   {
-    if ((ptr == s || !strncmp(ptr - 3, " / ", 3)) && (!ptr[len] || !strncmp(ptr + len, " / ", 3)))
+    if ((ptr == s || (ptr - s >= 3 && !strncmp(ptr - 3, " / ", 3))) && (!ptr[len] || !strncmp(ptr + len, " / ", 3)))
       return;
   }
 
