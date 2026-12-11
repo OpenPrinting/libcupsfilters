@@ -1347,6 +1347,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
   filename = tempfile;
   pdf = pdfioFileOpen(filename, NULL, NULL, NULL, NULL);
 
+  init_pclmtoraster_data_t(&pclmtoraster_data);
+
   if (parse_opts(data, outformat, &pclmtoraster_data) != 0)
   {
     pdfioFileClose(pdf);
