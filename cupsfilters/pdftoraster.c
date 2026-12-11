@@ -2621,6 +2621,12 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
 
   if(doc.pdf_doc != NULL)
     npages = pdfioFileGetNumPages(doc.pdf_doc);
+
+  // Set the total page count for PWG and Apple Raster, also if the header
+  // is based on a sample header (PPD). Use the pages we have actually
+  // counted, as "job-impressions" does not consider page ranges, N-up, ...
+  if (doc.pwgraster && npages > 0)
+    doc.header.cupsInteger[0] = npages;
   
   // fix NumCopies, Collate ccording to PDFTOPDFComments
   doc.header.NumCopies = deviceCopies;
