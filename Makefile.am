@@ -160,6 +160,7 @@ check_PROGRAMS = \
 	test-pdftopdf-job-matrix \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
+	test-rastertopwg-cancel \
 	testfilters
 
 TESTS = \
@@ -181,6 +182,7 @@ TESTS = \
 	test-pdftopdf-job-matrix \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
+	test-rastertopwg-cancel \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
@@ -424,6 +426,15 @@ test_texttotext_ff_overflow_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_texttotext_ff_overflow_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_rastertopwg_cancel_SOURCES = \
+	cupsfilters/test-rastertopwg-cancel.c
+test_rastertopwg_cancel_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_rastertopwg_cancel_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
