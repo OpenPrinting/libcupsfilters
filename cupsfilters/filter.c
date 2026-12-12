@@ -884,6 +884,7 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
         kill(pid_entry->pid, SIGTERM);
         free(pid_entry);
       }
+      retval = 1;
       break;
     }
 
@@ -913,6 +914,7 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
               kill(pid_entry->pid, SIGTERM);
               free(pid_entry);
             }
+            retval = 1;
             canceled = 1;
             break;
           }
