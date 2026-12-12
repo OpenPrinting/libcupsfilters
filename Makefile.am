@@ -160,6 +160,7 @@ check_PROGRAMS = \
 	test-pdftopdf-job-matrix \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
+	test-imagetoraster-printable-area \
 	testfilters
 
 TESTS = \
@@ -181,6 +182,7 @@ TESTS = \
 	test-pdftopdf-job-matrix \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
+	test-imagetoraster-printable-area \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
@@ -424,6 +426,15 @@ test_texttotext_ff_overflow_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_texttotext_ff_overflow_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_imagetoraster_printable_area_SOURCES = \
+	cupsfilters/test-imagetoraster-printable-area.c
+test_imagetoraster_printable_area_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_imagetoraster_printable_area_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 

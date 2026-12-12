@@ -1347,6 +1347,10 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   }
   else
   {
+    unsigned	area_width,		// Width of printable area in pixels
+		area_height;		// Height of printable area in pixels
+
+
     //
     // Set the bitmap size...
     //
@@ -1355,6 +1359,21 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
       header.HWResolution[0];
     header.cupsHeight = (doc.Orientation & 1 ? xprint : yprint) *
       header.HWResolution[1];
+
+    //
+    // The bitmap covers the whole printable area, as the one of the PDF
+    // to raster filters, also if the image does not fill it, for example
+    // when it got scaled to fit (OpenPrinting/cups-filters#666)...
+    //
+
+    area_width  = (doc.PageRight - doc.PageLeft) * header.HWResolution[0] /
+      72.0;
+    area_height = (doc.PageTop - doc.PageBottom) * header.HWResolution[1] /
+      72.0;
+    if (header.cupsWidth < area_width)
+      header.cupsWidth = area_width;
+    if (header.cupsHeight < area_height)
+      header.cupsHeight = area_height;
   }
   {
     // header.cupsBitsPerPixel and header.cupsWidth are both unsigned (32-bit).
@@ -1544,6 +1563,36 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	      break;
 	}
 	break;
+  }
+
+  //
+  // If the image does not fill the printable area, the bitmap covers the
+  // whole printable area with the image placed on it as the bounding box
+  // above says.  The bounding box is the one of the bitmap then.  Set the
+  // position of the image on the bitmap, in the direction of the bitmap's
+  // lines and columns, for writing the bitmap...
+  //
+
+  if (header.cupsImagingBBox[2] - header.cupsImagingBBox[0] <
+      doc.PageRight - doc.PageLeft)
+  {
+    int at_left  = header.cupsImagingBBox[0] - doc.PageLeft < 0.01,
+	at_right = doc.PageRight - header.cupsImagingBBox[2] < 0.01;
+
+    doc.XPosition = (at_left == at_right ? 0 : (at_left ? -1 : 1));
+    header.cupsImagingBBox[0] = doc.PageLeft;
+    header.cupsImagingBBox[2] = doc.PageRight;
+  }
+
+  if (header.cupsImagingBBox[3] - header.cupsImagingBBox[1] <
+      doc.PageTop - doc.PageBottom)
+  {
+    int at_bottom = header.cupsImagingBBox[1] - doc.PageBottom < 0.01,
+	at_top    = doc.PageTop - header.cupsImagingBBox[3] < 0.01;
+
+    doc.YPosition = (at_top == at_bottom ? 0 : (at_top ? 1 : -1));
+    header.cupsImagingBBox[1] = doc.PageBottom;
+    header.cupsImagingBBox[3] = doc.PageTop;
   }
 
   header.ImagingBoundingBox[0] = header.cupsImagingBBox[0];
