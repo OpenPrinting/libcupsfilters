@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="en-US">
 <head>
-<title>libcupsfilters API</title>
+<title>libcupsfilters Programming Manual</title>
 <meta http-equiv="Content-Type" content="text/html;charset=utf-8">
 <meta name="generator" content="codedoc v3.7">
-<meta name="author" content="Unknown">
+<meta name="author" content="OpenPrinting">
 <meta name="language" content="en-US">
-<meta name="copyright" content="Unknown">
-<meta name="version" content="0.0">
+<meta name="copyright" content="Copyright © 2020-2026 by OpenPrinting. All Rights Reserved.">
+<meta name="version" content="2.2.1">
 <style type="text/css"><!--
 body {
   background: white;
@@ -250,13 +250,38 @@ span.string {
 </head>
 <body>
 <div class="header">
-<h1 class="title">libcupsfilters API</h1>
-<p>Unknown</p>
-<p>Unknown</p>
+<h1 class="title">libcupsfilters Programming Manual</h1>
+<p>OpenPrinting</p>
+<p>Copyright © 2020-2026 by OpenPrinting. All Rights Reserved.</p>
 </div>
 <div class="contents">
 <h2 class="title">Contents</h2>
 <ul class="contents">
+<li><a href="#introduction">Introduction</a><ul class="subcontents">
+<li><a href="#guidelines">Guidelines</a></li>
+<li><a href="#terms-used-in-this-document">Terms Used in This Document</a></li>
+<li><a href="#compiling-programs-that-use-the-libcupsfilters-api">Compiling Programs That Use the libcupsfilters API</a></li>
+</ul></li>
+<li><a href="#filter-functions">Filter Functions</a><ul class="subcontents">
+<li><a href="#the-filter-data-structure">The Filter Data Structure</a></li>
+<li><a href="#logging">Logging</a></li>
+<li><a href="#canceling-a-job">Canceling a Job</a></li>
+<li><a href="#running-a-chain-of-filter-functions">Running a Chain of Filter Functions</a></li>
+<li><a href="#the-universal-filter-function">The Universal Filter Function</a></li>
+</ul></li>
+<li><a href="#raster-output">Raster Output</a><ul class="subcontents">
+<li><a href="#preparing-the-raster-header">Preparing the Raster Header</a></li>
+<li><a href="#selecting-the-color-space">Selecting the Color Space</a></li>
+</ul></li>
+<li><a href="#images-and-color">Images and Color</a><ul class="subcontents">
+<li><a href="#reading-images">Reading Images</a></li>
+<li><a href="#converting-pixels">Converting Pixels</a></li>
+<li><a href="#color-management">Color Management</a></li>
+</ul></li>
+<li><a href="#printer-and-device-information">Printer and Device Information</a><ul class="subcontents">
+<li><a href="#getting-the-printer-attributes">Getting the Printer Attributes</a></li>
+<li><a href="#working-with-ieee-1284-device-ids">Working with IEEE-1284 Device IDs</a></li>
+</ul></li>
 <li><a href="#FUNCTIONS">Functions</a><ul class="subcontents">
 <li><a href="#cfCMYKDelete">cfCMYKDelete</a></li>
 <li><a href="#cfCMYKDoBlack">cfCMYKDoBlack</a></li>
@@ -491,6 +516,370 @@ span.string {
 </ul>
 </div>
 <div class="body">
+<blockquote>
+<p>Please <a href="https://github.com/openprinting/libcupsfilters/issues">file issues on GitHub</a> to provide feedback on this document.</p>
+</blockquote>
+<h2 class="title" id="introduction">Introduction</h2>
+<p>libcupsfilters provides the data format conversion functions used by printing software such as CUPS, cups-filters, and Printer Applications. Each conversion, for example from PDF to PWG Raster, is available as a <em>filter function</em> which reads a print job from one file descriptor and writes the converted data to another. The library also provides helpers for raster headers, images, color management, IPP printer attributes, and IEEE-1284 device IDs.</p>
+<p>Filter functions do not depend on the CUPS scheduler. All information about the job and the printer is passed in a single data structure, so the same function can be called from a classic CUPS filter executable, from a Printer Application, or from any other program.</p>
+<h3 class="title" id="guidelines">Guidelines</h3>
+<p>The libcupsfilters API is a C API. Public functions use the <code>cf</code> prefix, for example <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a>, and public types use the <code>cf_</code> prefix, for example <a href="#cf_filter_data_t"><code>cf_filter_data_t</code></a>. Names starting with an underscore (<code>_cf</code>) are private and must not be used by applications.</p>
+<p>Filter functions return 0 on success and a non-zero value on error. Errors and progress messages are reported through the logging function supplied by the caller, not on the standard error output.</p>
+<h3 class="title" id="terms-used-in-this-document">Terms Used in This Document</h3>
+<p>A <em>Filter Function</em> is a function with the <a href="#cf_filter_function_t"><code>cf_filter_function_t</code></a> signature that converts print data from one format to another.</p>
+<p>A <em>Filter Chain</em> is a list of filter functions which are run one after the other, the output of each one feeding the input of the next one.</p>
+<p><em>Job Attributes</em> are the IPP attributes and options of a print job, such as &quot;media&quot;, &quot;sides&quot;, or &quot;print-color-mode&quot;.</p>
+<p><em>Printer Attributes</em> are the IPP attributes describing the capabilities of a printer, as returned by a Get-Printer-Attributes request.</p>
+<p><em>Raster</em> is page data in the form of pixels. libcupsfilters supports CUPS Raster, PWG Raster, Apple Raster, and PCLm.</p>
+<h3 class="title" id="compiling-programs-that-use-the-libcupsfilters-api">Compiling Programs That Use the libcupsfilters API</h3>
+<p>The libcupsfilters library can be used from any C or C++ program. The following simple program reads a PDF file from the standard input, runs it through the <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a> filter function, and writes the result to the standard output. Log messages go to the standard error output through <a href="#cfCUPSLogFunc"><code>cfCUPSLogFunc</code></a>:</p>
+<pre><code class="language-c"><span class="directive">#include &lt;string.h&gt;</span>
+<span class="directive">#include &lt;cupsfilters/filter.h&gt;</span>
+
+<span class="reserved">int</span> main(<span class="reserved">void</span>)
+{
+  cf_filter_data_t data;
+
+  memset(&amp;data, <span class="number">0</span>, <span class="reserved">sizeof</span>(data));
+  data.copies             = <span class="number">1</span>;
+  data.content_type       = <span class="string">&quot;application/pdf&quot;</span>;
+  data.final_content_type = <span class="string">&quot;application/vnd.cups-pdf&quot;</span>;
+  data.logfunc            = cfCUPSLogFunc;
+
+  <span class="reserved">return</span> (cfFilterPDFToPDF(<span class="number">0</span>, <span class="number">1</span>, <span class="number">0</span>, &amp;data, NULL));
+}
+</code></pre>
+<h4 id="compiling-with-gcc">Compiling with GCC</h4>
+<p>From the command-line, create a file called <code>simple.c</code> using your favorite editor, copy the example to this file, and save. Then run the following command to compile it with GCC and run it:</p>
+<pre><code>gcc -o simple `pkg-config --cflags libcupsfilters` simple.c `pkg-config --libs libcupsfilters`
+./simple &lt;input.pdf &gt;output.pdf
+</code></pre>
+<p>The <code>pkg-config</code> command provides the compiler flags (<code>pkg-config --cflags libcupsfilters</code>) and libraries (<code>pkg-config --libs libcupsfilters</code>) needed for the local system.</p>
+<h2 class="title" id="filter-functions">Filter Functions</h2>
+<p>A filter function converts print data from one format to another. All filter functions in libcupsfilters use the same <a href="#cf_filter_function_t"><code>cf_filter_function_t</code></a> signature:</p>
+<pre><code class="language-c"><span class="reserved">typedef</span> <span class="reserved">int</span> (*cf_filter_function_t)(<span class="reserved">int</span> inputfd, <span class="reserved">int</span> outputfd,
+                                    <span class="reserved">int</span> inputseekable,
+                                    cf_filter_data_t *data,
+                                    <span class="reserved">void</span> *parameters);
+</code></pre>
+<p>The <code>inputfd</code> argument is the file descriptor to read the job data from and <code>outputfd</code> is the file descriptor to write the converted data to. The <code>inputseekable</code> argument is 1 if the input can be read more than once (for example a regular file) and 0 if it cannot (for example a pipe). The <code>data</code> argument points to the job and printer information described below, and <code>parameters</code> points to optional settings which are specific to each filter function, or <code>NULL</code> if there are none.</p>
+<p>The filter function returns 0 on success and a non-zero value on error. It closes both <code>inputfd</code> and <code>outputfd</code> when it is done, so the caller must not use them afterwards.</p>
+<p>The following filter functions are available:</p>
+<table><thead><tr><th> Function</th>
+<th> Converts</th>
+</tr>
+</thead>
+<tbody><tr><td> <a href="#cfFilterBannerToPDF"><code>cfFilterBannerToPDF</code></a></td>
+<td> Banner/test page templates to PDF</td>
+</tr>
+<tr><td> <a href="#cfFilterGhostscript"><code>cfFilterGhostscript</code></a></td>
+<td> PDF or PostScript to PDF, PCLm, PostScript, PCL-XL, or raster</td>
+</tr>
+<tr><td> <a href="#cfFilterImageToPDF"><code>cfFilterImageToPDF</code></a></td>
+<td> Images to PDF</td>
+</tr>
+<tr><td> <a href="#cfFilterImageToRaster"><code>cfFilterImageToRaster</code></a></td>
+<td> Images to CUPS, PWG, or Apple Raster</td>
+</tr>
+<tr><td> <a href="#cfFilterMuPDFToPWG"><code>cfFilterMuPDFToPWG</code></a></td>
+<td> PDF to raster using MuPDF</td>
+</tr>
+<tr><td> <a href="#cfFilterPCLmToRaster"><code>cfFilterPCLmToRaster</code></a></td>
+<td> PCLm to raster</td>
+</tr>
+<tr><td> <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a></td>
+<td> PDF to PDF with page selection, N-up, scaling, and copies</td>
+</tr>
+<tr><td> <a href="#cfFilterPDFToRaster"><code>cfFilterPDFToRaster</code></a></td>
+<td> PDF to raster</td>
+</tr>
+<tr><td> <a href="#cfFilterPWGToPDF"><code>cfFilterPWGToPDF</code></a></td>
+<td> PWG or Apple Raster to PDF or PCLm</td>
+</tr>
+<tr><td> <a href="#cfFilterPWGToRaster"><code>cfFilterPWGToRaster</code></a></td>
+<td> PWG, Apple, or CUPS Raster to another raster format</td>
+</tr>
+<tr><td> <a href="#cfFilterRasterToPWG"><code>cfFilterRasterToPWG</code></a></td>
+<td> CUPS Raster to PWG or Apple Raster</td>
+</tr>
+<tr><td> <a href="#cfFilterTextToPDF"><code>cfFilterTextToPDF</code></a></td>
+<td> Plain text to PDF</td>
+</tr>
+<tr><td> <a href="#cfFilterTextToText"><code>cfFilterTextToText</code></a></td>
+<td> Plain text to plain text for text-only printers</td>
+</tr>
+</tbody>
+</table>
+<p>Some filter functions do not convert data themselves but run other filter functions or programs: <a href="#cfFilterChain"><code>cfFilterChain</code></a>, <a href="#cfFilterUniversal"><code>cfFilterUniversal</code></a>, <a href="#cfFilterExternal"><code>cfFilterExternal</code></a>, and <a href="#cfFilterTee"><code>cfFilterTee</code></a>.</p>
+<h3 class="title" id="the-filter-data-structure">The Filter Data Structure</h3>
+<p>The <a href="#cf_filter_data_t"><code>cf_filter_data_t</code></a> structure holds everything a filter function needs to know about the job and the printer. The same structure is passed to all filter functions of a job. Clear it with <code>memset</code> before use so that unused fields are 0 or <code>NULL</code>. The most important fields are:</p>
+<ul>
+<li><p><code>content_type</code>: The MIME type of the input data, for example &quot;application/pdf&quot;.</p>
+</li>
+<li><p><code>final_content_type</code>: The MIME type the printer needs, for example &quot;image/pwg-raster&quot;. Many filter functions use this field to select their output format.</p>
+</li>
+<li><p><code>job_attrs</code> and <code>options</code>/<code>num_options</code>: The job attributes, as IPP attributes or as name/value pairs.</p>
+</li>
+<li><p><code>printer_attrs</code>: The printer capabilities, in the form returned by a Get-Printer-Attributes request.</p>
+</li>
+<li><p><code>copies</code>: The number of copies, or 1 if the filters should not create copies.</p>
+</li>
+<li><p><code>logfunc</code>/<code>logdata</code>: The logging function and its data.</p>
+</li>
+<li><p><code>iscanceledfunc</code>/<code>iscanceleddata</code>: The cancellation function and its data.</p>
+</li>
+</ul>
+<p>Fields such as <code>printer</code>, <code>job_id</code>, <code>job_user</code>, and <code>job_title</code> are only used for log messages and banner pages and may be left empty.</p>
+<h3 class="title" id="logging">Logging</h3>
+<p>Filter functions do not print messages themselves. They call the <code>logfunc</code> function of the filter data with a log level from <a href="#cf_loglevel_t"><code>cf_loglevel_t</code></a>:</p>
+<pre><code class="language-c"><span class="reserved">typedef</span> <span class="reserved">void</span> (*cf_logfunc_t)(<span class="reserved">void</span> *data, cf_loglevel_t level,
+                             <span class="reserved">const</span> <span class="reserved">char</span> *message, ...);
+</code></pre>
+<p>The <code>data</code> argument is the <code>logdata</code> field of the filter data and <code>message</code> is a <code>printf</code>-style format string. Set <code>logfunc</code> to <code>NULL</code> to suppress all messages.</p>
+<p>The <a href="#cfCUPSLogFunc"><code>cfCUPSLogFunc</code></a> function writes the messages to the standard error output with &quot;DEBUG:&quot;, &quot;INFO:&quot;, &quot;WARN:&quot;, and &quot;ERROR:&quot; prefixes, like a CUPS filter. A Printer Application usually supplies its own function, for example one that forwards the messages to its logging system:</p>
+<pre><code class="language-c"><span class="reserved">static</span> <span class="reserved">void</span>
+my_log(<span class="reserved">void</span>          *data,
+       cf_loglevel_t level,
+       <span class="reserved">const</span> <span class="reserved">char</span>    *message,
+       ...)
+{
+  va_list ap;
+
+  <span class="reserved">if</span> (level == CF_LOGLEVEL_DEBUG)
+    <span class="reserved">return</span>;
+
+  va_start(ap, message);
+  vfprintf(stderr, message, ap);
+  va_end(ap);
+  putc(<span class="string">'\n'</span>, stderr);
+}
+
+...
+
+data.logfunc = my_log;
+data.logdata = NULL;
+</code></pre>
+<h3 class="title" id="canceling-a-job">Canceling a Job</h3>
+<p>Long-running filter functions check regularly whether the job has been canceled by calling the <code>iscanceledfunc</code> function of the filter data:</p>
+<pre><code class="language-c"><span class="reserved">typedef</span> <span class="reserved">int</span> (*cf_filter_iscanceledfunc_t)(<span class="reserved">void</span> *data);
+</code></pre>
+<p>The function receives the <code>iscanceleddata</code> field and returns 1 when the job is canceled. The filter function then stops and returns. Set <code>iscanceledfunc</code> to <code>NULL</code> if the job cannot be canceled.</p>
+<p>The <a href="#cfCUPSIsCanceledFunc"><code>cfCUPSIsCanceledFunc</code></a> function expects a pointer to an <code>int</code> variable which is set to a non-zero value to cancel the job, for example from a signal handler:</p>
+<pre><code class="language-c"><span class="reserved">static</span> <span class="reserved">int</span> job_canceled = <span class="number">0</span>;
+
+<span class="reserved">static</span> <span class="reserved">void</span>
+cancel_job(<span class="reserved">int</span> sig)
+{
+  (<span class="reserved">void</span>)sig;
+
+  job_canceled = <span class="number">1</span>;
+}
+
+...
+
+<span class="reserved">struct</span> sigaction action;
+
+memset(&amp;action, <span class="number">0</span>, <span class="reserved">sizeof</span>(action));
+sigemptyset(&amp;action.sa_mask);
+action.sa_handler = cancel_job;
+sigaction(SIGTERM, &amp;action, NULL);
+
+data.iscanceledfunc = cfCUPSIsCanceledFunc;
+data.iscanceleddata = &amp;job_canceled;
+</code></pre>
+<p>Install the signal handler with <code>sigaction</code> and without the <code>SA_RESTART</code> flag. The filter functions notice the cancellation when a system call they are waiting in is interrupted by the signal, and with <code>SA_RESTART</code>, which the <code>signal</code> function sets on most systems, the system call is resumed instead.</p>
+<h3 class="title" id="running-a-chain-of-filter-functions">Running a Chain of Filter Functions</h3>
+<p>The <a href="#cfFilterChain"><code>cfFilterChain</code></a> filter function runs several filter functions one after the other, each one reading the output of the previous one. Its <code>parameters</code> argument is a CUPS array of <a href="#cf_filter_filter_in_chain_t"><code>cf_filter_filter_in_chain_t</code></a> entries, each holding a filter function, its parameters, and a name used in log messages. The array must not be sorted, the filter functions are run in the order in which they were added.</p>
+<p>The following example converts PDF to PWG Raster by running <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a> and then <a href="#cfFilterGhostscript"><code>cfFilterGhostscript</code></a>:</p>
+<pre><code class="language-c">cf_filter_filter_in_chain_t pdftopdf =
+{
+  cfFilterPDFToPDF, NULL, <span class="string">&quot;pdftopdf&quot;</span>
+};
+cf_filter_filter_in_chain_t ghostscript =
+{
+  cfFilterGhostscript, NULL, <span class="string">&quot;ghostscript&quot;</span>
+};
+cups_array_t *chain = cupsArrayNew(NULL, NULL);
+
+cupsArrayAdd(chain, &amp;pdftopdf);
+cupsArrayAdd(chain, &amp;ghostscript);
+
+data.content_type       = <span class="string">&quot;application/pdf&quot;</span>;
+data.final_content_type = <span class="string">&quot;image/pwg-raster&quot;</span>;
+
+status = cfFilterChain(<span class="number">0</span>, <span class="number">1</span>, <span class="number">0</span>, &amp;data, chain);
+
+cupsArrayDelete(chain);
+</code></pre>
+<p>All filter functions of the chain get the same filter data. Each one runs in its own process, connected to the next one by a pipe.</p>
+<blockquote>
+<p><strong>Note:</strong></p>
+<p>With libcups 3.x the <code>cupsArrayNew</code> function takes six arguments: <code>cupsArrayNew(NULL, NULL, NULL, 0, NULL, NULL)</code>.</p>
+</blockquote>
+<h3 class="title" id="the-universal-filter-function">The Universal Filter Function</h3>
+<p>The <a href="#cfFilterUniversal"><code>cfFilterUniversal</code></a> filter function selects the needed filter functions by itself. It reads the input format from the <code>content_type</code> field and the output format from the <code>final_content_type</code> field of the filter data, and then runs a suitable chain of filter functions:</p>
+<pre><code class="language-c">data.content_type       = <span class="string">&quot;application/pdf&quot;</span>;
+data.final_content_type = <span class="string">&quot;image/pwg-raster&quot;</span>;
+
+status = cfFilterUniversal(<span class="number">0</span>, <span class="number">1</span>, <span class="number">0</span>, &amp;data, NULL);
+</code></pre>
+<p>When the output of <code>cfFilterUniversal</code> is not the final format, for example because a printer driver converts it further, pass a <a href="#cf_filter_universal_parameter_t"><code>cf_filter_universal_parameter_t</code></a> structure and set its <code>actual_output_type</code> field to the format <code>cfFilterUniversal</code> should produce.</p>
+<h2 class="title" id="raster-output">Raster Output</h2>
+<p>Most printers which are not PDF or PostScript printers receive their print data as raster. libcupsfilters supports the CUPS Raster, PWG Raster, and Apple Raster formats, which all start each page with a page header of the type <code>cups_page_header_t</code>. The header describes the page size, resolution, color space, and bit depth of the page data.</p>
+<h3 class="title" id="preparing-the-raster-header">Preparing the Raster Header</h3>
+<p>The <a href="#cfRasterPrepareHeader"><code>cfRasterPrepareHeader</code></a> function fills in a raster header from the job options and printer attributes in the filter data:</p>
+<pre><code class="language-c"><span class="reserved">int</span> cfRasterPrepareHeader(cups_page_header_t *h,
+                          cf_filter_data_t *data,
+                          cf_filter_out_format_t final_outformat,
+                          cf_filter_out_format_t header_outformat,
+                          <span class="reserved">int</span> no_high_depth,
+                          cups_cspace_t *cspace);
+</code></pre>
+<p>The <code>h</code> argument is the header to fill in and <code>data</code> is the filter data of the job. The <code>final_outformat</code> argument is the output format of the job, which determines the color space and resolution, and <code>header_outformat</code> is the output format of the current filter, which determines the type of header. Both are <a href="#cf_filter_out_format_t"><code>cf_filter_out_format_t</code></a> values like <code>CF_FILTER_OUT_FORMAT_PWG_RASTER</code> or <code>CF_FILTER_OUT_FORMAT_APPLE_RASTER</code>. Set <code>no_high_depth</code> to 1 to not use more than 8 bits per color.</p>
+<p>The <code>cspace</code> argument points to the color space to use. Set it to -1 to let the function choose the color space and color depth from the &quot;urf-supported&quot; or &quot;pwg-raster-document-type-supported&quot; printer attributes and the &quot;print-color-mode&quot; and &quot;print-quality&quot; job attributes. The function returns 0 on success and -1 on error.</p>
+<p>The following example prepares a PWG Raster header for an A4 page:</p>
+<pre><code class="language-c">cf_filter_data_t   data;
+cups_page_header_t header;
+cups_cspace_t      cspace = (cups_cspace_t)-<span class="number">1</span>;
+
+memset(&amp;data, <span class="number">0</span>, <span class="reserved">sizeof</span>(data));
+data.logfunc     = cfCUPSLogFunc;
+data.num_options = cupsAddOption(<span class="string">&quot;media&quot;</span>, <span class="string">&quot;iso_a4_210x297mm&quot;</span>,
+                                 data.num_options, &amp;data.options);
+
+<span class="reserved">if</span> (cfRasterPrepareHeader(&amp;header, &amp;data, CF_FILTER_OUT_FORMAT_PWG_RASTER,
+                          CF_FILTER_OUT_FORMAT_PWG_RASTER, <span class="number">0</span>, &amp;cspace) &lt; <span class="number">0</span>)
+  <span class="reserved">return</span> (<span class="number">1</span>);
+
+printf(<span class="string">&quot;%ux%u pixels, %u dpi, %u bits per color, %s\n&quot;</span>,
+       header.cupsWidth, header.cupsHeight, header.HWResolution[<span class="number">0</span>],
+       header.cupsBitsPerColor,
+       cfRasterColorSpaceString(header.cupsColorSpace));
+</code></pre>
+<p>Without printer attributes the defaults are used, so the program prints:</p>
+<pre><code>2480x3508 pixels, 300 dpi, 8 bits per color, SW
+</code></pre>
+<p>The <a href="#cfRasterColorSpaceString"><code>cfRasterColorSpaceString</code></a> function returns the short name of a CUPS color space, for example &quot;SW&quot; for sGray or &quot;SRGB&quot; for sRGB.</p>
+<h3 class="title" id="selecting-the-color-space">Selecting the Color Space</h3>
+<p>The <a href="#cfRasterSetColorSpace"><code>cfRasterSetColorSpace</code></a> function changes the color space and color depth of an existing raster header:</p>
+<pre><code class="language-c"><span class="reserved">int</span> cfRasterSetColorSpace(cups_page_header_t *h,
+                          <span class="reserved">const</span> <span class="reserved">char</span> *available,
+                          <span class="reserved">const</span> <span class="reserved">char</span> *color_mode,
+                          cups_cspace_t *cspace,
+                          <span class="reserved">int</span> *high_depth);
+</code></pre>
+<p>The <code>available</code> argument is the value of the &quot;urf-supported&quot; or &quot;pwg-raster-document-type-supported&quot; printer attribute and <code>color_mode</code> is the value of the &quot;print-color-mode&quot; job attribute. If the requested color space is not available, the function falls back to sRGB for color or sGray for monochrome output. On return, <code>cspace</code> and <code>high_depth</code> contain the color space and depth actually used.</p>
+<h2 class="title" id="images-and-color">Images and Color</h2>
+<p>The image functions read PNG, JPEG, TIFF, and JPEG XL files (depending on the libraries libcupsfilters was built with) and give access to their pixels in the color space a filter needs. The color management functions find the ICC profile to use for a printer. The functions are declared in the <code>&lt;cupsfilters/image.h&gt;</code> and <code>&lt;cupsfilters/colormanager.h&gt;</code> header files.</p>
+<h3 class="title" id="reading-images">Reading Images</h3>
+<p>The <a href="#cfImageOpen"><code>cfImageOpen</code></a> function opens an image file and the <a href="#cfImageOpenFP"><code>cfImageOpenFP</code></a> function reads an image from an open <code>FILE</code> pointer:</p>
+<pre><code class="language-c">cf_image_t *cfImageOpen(<span class="reserved">const</span> <span class="reserved">char</span> *filename,
+                        cf_icspace_t primary,
+                        cf_icspace_t secondary,
+                        <span class="reserved">int</span> saturation, <span class="reserved">int</span> hue,
+                        <span class="reserved">const</span> cf_ib_t *lut);
+</code></pre>
+<p>The <code>primary</code> argument is the <a href="#cf_icspace_t"><code>cf_icspace_t</code></a> color space the pixels should be returned in, for example <code>CF_IMAGE_RGB</code>. If the image does not fit this color space, for example a grayscale image when RGB is requested, the <code>secondary</code> color space is used instead. The <code>saturation</code> and <code>hue</code> arguments adjust the colors, use 100 and 0 to keep them unchanged. The <code>lut</code> argument is an optional lookup table for gamma and brightness correction, or <code>NULL</code> for none. The function returns <code>NULL</code> if the file cannot be read.</p>
+<p>The <a href="#cfImageGetWidth"><code>cfImageGetWidth</code></a>, <a href="#cfImageGetHeight"><code>cfImageGetHeight</code></a>, <a href="#cfImageGetColorSpace"><code>cfImageGetColorSpace</code></a>, and <a href="#cfImageGetDepth"><code>cfImageGetDepth</code></a> functions return the size of the image in pixels, the color space used, and the number of bytes per pixel. The <a href="#cfImageGetRow"><code>cfImageGetRow</code></a> and <a href="#cfImageGetCol"><code>cfImageGetCol</code></a> functions copy a row or column of pixels into a buffer. Close the image with <a href="#cfImageClose"><code>cfImageClose</code></a> when you are done:</p>
+<pre><code class="language-c">cf_image_t *img;
+cf_ib_t    *row;
+<span class="reserved">unsigned</span>   width, height, y;
+
+img = cfImageOpen(<span class="string">&quot;photo.png&quot;</span>, CF_IMAGE_RGB, CF_IMAGE_WHITE, <span class="number">100</span>, <span class="number">0</span>, NULL);
+<span class="reserved">if</span> (!img)
+  <span class="reserved">return</span> (<span class="number">1</span>);
+
+width  = cfImageGetWidth(img);
+height = cfImageGetHeight(img);
+row    = malloc(width * cfImageGetDepth(img));
+
+<span class="reserved">for</span> (y = <span class="number">0</span>; y &lt; height; y ++)
+{
+  cfImageGetRow(img, <span class="number">0</span>, y, width, row);
+
+  ... use the pixels of the row ...
+}
+
+free(row);
+cfImageClose(img);
+</code></pre>
+<p>Images are stored in tiles which are swapped to a temporary file when the image is large. The <a href="#cfImageSetMaxTiles"><code>cfImageSetMaxTiles</code></a> function sets how many tiles are kept in memory. The <a href="#cfImageCrop"><code>cfImageCrop</code></a> function returns a new image with a part of an existing one.</p>
+<h3 class="title" id="converting-pixels">Converting Pixels</h3>
+<p>The <code>cfImage...To...()</code> functions convert a number of pixels from one color space to another, for example <a href="#cfImageRGBToWhite"><code>cfImageRGBToWhite</code></a> to convert RGB pixels to grayscale or <a href="#cfImageRGBToCMYK"><code>cfImageRGBToCMYK</code></a> to convert RGB pixels to CMYK:</p>
+<pre><code class="language-c">cf_ib_t *gray = malloc(width);
+
+<span class="reserved">if</span> (cfImageGetColorSpace(img) == CF_IMAGE_RGB)
+  cfImageRGBToWhite(row, gray, width);
+</code></pre>
+<p>The <code>in</code> and <code>out</code> buffers must hold <code>count</code> pixels in their color space. The <a href="#cfImageSetProfile"><code>cfImageSetProfile</code></a> function sets the ink density, gamma, and color matrix of the printer, which the conversion functions then apply. The <a href="#cfImageSetRasterColorSpace"><code>cfImageSetRasterColorSpace</code></a> function sets the raster color space of the output, so that the conversions to RGB can produce CIE XYZ or CIE Lab values when the printer needs them.</p>
+<h3 class="title" id="color-management">Color Management</h3>
+<p>When color management is enabled, the filter functions use an ICC profile for the printer. The <a href="#cfCmIsPrinterCmDisabled"><code>cfCmIsPrinterCmDisabled</code></a> function returns non-zero if color management is disabled in colord for the printer named in the <code>printer</code> field of the filter data. The <a href="#cfCmGetPrinterIccProfile"><code>cfCmGetPrinterIccProfile</code></a> function looks up the ICC profile for a color space, media type, and resolution:</p>
+<pre><code class="language-c"><span class="reserved">char</span> *profile;
+
+<span class="reserved">if</span> (cfCmGetPrinterIccProfile(&amp;data, <span class="string">&quot;RGB&quot;</span>, <span class="string">&quot;stationery&quot;</span>, <span class="number">600</span>, <span class="number">600</span>,
+                             &amp;profile) &gt; <span class="number">0</span>)
+{
+  printf(<span class="string">&quot;ICC profile: %s\n&quot;</span>, profile);
+  free(profile);
+}
+</code></pre>
+<p>The profile is requested from colord for the printer named in the <code>printer</code> field of the filter data. If colord has no profile for the printer, the file name in the &quot;cm-fallback-profile&quot; job option is used. The function returns 1 if a profile was found, 0 if not, and -1 if the <code>printer</code> field is not set.</p>
+<p>The <a href="#cfCmGetCupsColorCalibrateMode"><code>cfCmGetCupsColorCalibrateMode</code></a> function returns <code>CF_CM_CALIBRATION_ENABLED</code> if the &quot;cm-calibration&quot; job option is set. This option is used when printing pages to calibrate the printer.</p>
+<h2 class="title" id="printer-and-device-information">Printer and Device Information</h2>
+<p>libcupsfilters provides functions to get the capabilities of a printer, which are needed for the <code>printer_attrs</code> field of the filter data, and to work with the IEEE-1284 device IDs reported by USB and parallel port printers. The functions are declared in the <code>&lt;cupsfilters/ipp.h&gt;</code> and <code>&lt;cupsfilters/ieee1284.h&gt;</code> header files.</p>
+<h3 class="title" id="getting-the-printer-attributes">Getting the Printer Attributes</h3>
+<p>The <a href="#cfGetPrinterAttributes"><code>cfGetPrinterAttributes</code></a> function sends a Get-Printer-Attributes request to an IPP printer and returns its response:</p>
+<pre><code class="language-c">ipp_t *cfGetPrinterAttributes(<span class="reserved">const</span> <span class="reserved">char</span>* raw_uri,
+                              <span class="reserved">const</span> <span class="reserved">char</span>* <span class="reserved">const</span> pattrs[],
+                              <span class="reserved">int</span> pattrs_size,
+                              <span class="reserved">const</span> <span class="reserved">char</span>* <span class="reserved">const</span> req_attrs[],
+                              <span class="reserved">int</span> req_attrs_size,
+                              <span class="reserved">int</span> debug);
+</code></pre>
+<p>The <code>raw_uri</code> argument is the URI of the printer, which may also be a DNS-SD service name URI as used by CUPS. The <code>pattrs</code> argument lists the attributes to request, or <code>NULL</code> to request the attributes needed for driverless printing. The <code>req_attrs</code> argument lists attributes which must be in the response, or <code>NULL</code> for none. The requests are logged in the <a href="#cf_get_printer_attributes_log"><code>cf_get_printer_attributes_log</code></a> buffer, and setting <code>debug</code> to 1 also logs all received attributes. The function returns <code>NULL</code> on error. Free the returned attributes with <code>ippDelete</code> when they are no longer needed:</p>
+<pre><code class="language-c">ipp_t *printer_attrs;
+
+printer_attrs = cfGetPrinterAttributes(<span class="string">&quot;ipp://printer.local/ipp/print&quot;</span>,
+                                       NULL, <span class="number">0</span>, NULL, <span class="number">0</span>, <span class="number">0</span>);
+
+<span class="reserved">if</span> (printer_attrs)
+{
+  data.printer_attrs = printer_attrs;
+
+  ... run the filter functions ...
+
+  ippDelete(printer_attrs);
+}
+</code></pre>
+<p>The <a href="#cfResolveURI"><code>cfResolveURI</code></a> function converts a DNS-SD service name URI into a host name based URI, and <a href="#cfCheckDriverlessSupport"><code>cfCheckDriverlessSupport</code></a> checks whether a printer supports driverless printing.</p>
+<h3 class="title" id="working-with-ieee-1284-device-ids">Working with IEEE-1284 Device IDs</h3>
+<p>USB and parallel port printers report an IEEE-1284 device ID, a string of &quot;key:value;&quot; pairs such as:</p>
+<pre><code>MFG:HP;MDL:HP LaserJet 1020;CMD:ZJS;CLS:PRINTER;
+</code></pre>
+<p>The <a href="#cfIEEE1284GetValues"><code>cfIEEE1284GetValues</code></a> function splits a device ID into an array of options, and <a href="#cfIEEE1284GetMakeModel"><code>cfIEEE1284GetMakeModel</code></a> gets the make and model of the printer:</p>
+<pre><code class="language-c"><span class="reserved">const</span> <span class="reserved">char</span>    *device_id = <span class="string">&quot;MFG:HP;MDL:HP LaserJet 1020;CMD:ZJS;CLS:PRINTER;&quot;</span>;
+<span class="reserved">char</span>          make_model[<span class="number">256</span>];
+cups_option_t *values;
+<span class="reserved">int</span>           num_values;
+
+cfIEEE1284GetMakeModel(device_id, make_model, <span class="reserved">sizeof</span>(make_model));
+puts(make_model);
+
+num_values = cfIEEE1284GetValues(device_id, &amp;values);
+puts(cupsGetOption(<span class="string">&quot;CMD&quot;</span>, num_values, values));
+cupsFreeOptions(num_values, values);
+</code></pre>
+<p>This prints &quot;HP LaserJet 1020&quot; and &quot;ZJS&quot;.</p>
+<p>The <a href="#cfIEEE1284NormalizeMakeModel"><code>cfIEEE1284NormalizeMakeModel</code></a> function cleans up a make and model string, for example for comparing it with the models of a driver or for using it as an IPP keyword. The <code>mode</code> argument is a combination of <a href="#cf_ieee1284_normalize_modes_t"><code>cf_ieee1284_normalize_modes_t</code></a> values:</p>
+<pre><code class="language-c"><span class="reserved">char</span> buffer[<span class="number">256</span>];
+
+puts(cfIEEE1284NormalizeMakeModel(make_model, NULL,
+                                  CF_IEEE1284_NORMALIZE_IPP,
+                                  NULL, buffer, <span class="reserved">sizeof</span>(buffer),
+                                  NULL, NULL, NULL));
+</code></pre>
+<p>This prints &quot;hp--laserjet-1020&quot;, with two dashes separating the make from the model.</p>
+<p>The <a href="#cfIEEE1284GetDeviceID"><code>cfIEEE1284GetDeviceID</code></a> function reads the device ID directly from the file descriptor of a USB or parallel port printer device.</p>
 <h2 class="title"><a id="FUNCTIONS">Functions</a></h2>
 <h3 class="function"><a id="cfCMYKDelete">cfCMYKDelete</a></h3>
 <p class="description">Delete a color separation.</p>
