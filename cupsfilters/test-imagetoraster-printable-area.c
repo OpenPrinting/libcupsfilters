@@ -1,0 +1,524 @@
+//
+// Regression test: with CUPS Raster output, cfFilterImageToRaster() must
+// deliver the whole printable area of the page, as the PDF to raster
+// filters do, also when the image gets scaled to fit and so does not fill
+// it in one direction (OpenPrinting/cups-filters#666).
+//
+// The page is A4 at 72 dpi with an unprintable margin of 4 mm at the top
+// only, the images are black bitmaps printed with "print-scaling=fit".  An
+// A4-shaped image gets scaled to the height of the printable area and so
+// gets narrower than the page, a square one gets lower than the printable
+// area.  The raster must still be the printable area, with the image at
+// the position requested by the "position" option.
+//
+// Copyright © 2026 by OpenPrinting.
+//
+// Licensed under Apache License v2.0.  See the file "LICENSE" for more
+// information.
+//
+
+#include <config.h>
+#include <cupsfilters/filter.h>
+#include <cupsfilters/libcups2-private.h>
+#include <cups/raster.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+
+#define PAGE_W	595.0f			// A4 width in points
+#define PAGE_H	842.0f			// A4 height in points
+#define TOP	11.34f			// 4 mm unprintable at the top
+#define FABS(v)	((v) < 0 ? -(v) : (v))
+
+
+//
+// 'log_func()' - Show the filter's messages when TEST_VERBOSE is set.
+//
+
+static void
+log_func(void          *data,		// I - Unused
+	 cf_loglevel_t level,		// I - Log level
+	 const char    *message,	// I - Message format
+	 ...)
+{
+  va_list ap;				// Arguments
+
+
+  (void)data;
+
+  (void)level;
+
+  if (!getenv("TEST_VERBOSE"))
+    return;
+
+  va_start(ap, message);
+  vfprintf(stderr, message, ap);
+  va_end(ap);
+  putc('\n', stderr);
+}
+
+
+//
+// 'put_be32()' - Write a 32-bit big-endian value.
+//
+
+static void
+put_be32(FILE     *fp,			// I - File
+	 unsigned v)			// I - Value
+{
+  putc((v >> 24) & 255, fp);
+  putc((v >> 16) & 255, fp);
+  putc((v >> 8) & 255, fp);
+  putc(v & 255, fp);
+}
+
+
+//
+// 'crc()' - Update the CRC-32 of a PNG chunk.
+//
+
+static unsigned				// O - New CRC
+crc(unsigned            c,		// I - CRC so far
+    const unsigned char *buf,		// I - Data
+    size_t              len)		// I - Length of data
+{
+  size_t	i;			// Current byte
+  int		k;			// Current bit
+
+
+  for (i = 0; i < len; i ++)
+  {
+    c ^= buf[i];
+    for (k = 0; k < 8; k ++)
+      c = (c & 1) ? 0xedb88320U ^ (c >> 1) : c >> 1;
+  }
+
+  return (c);
+}
+
+
+//
+// 'put_chunk()' - Write a PNG chunk.
+//
+
+static void
+put_chunk(FILE                *fp,	// I - File
+	  const char          *type,	// I - Chunk type
+	  const unsigned char *buf,	// I - Chunk data
+	  size_t              len)	// I - Length of chunk data
+{
+  unsigned c;				// CRC
+
+
+  put_be32(fp, (unsigned)len);
+  fwrite(type, 1, 4, fp);
+  fwrite(buf, 1, len, fp);
+  c = crc(0xffffffffU, (const unsigned char *)type, 4);
+  c = crc(c, buf, len);
+  put_be32(fp, c ^ 0xffffffffU);
+}
+
+
+//
+// 'write_png()' - Write a black 8-bit gray PNG image of 72 dpi,
+//                 uncompressed ("stored" deflate block).
+//
+
+static int				// O - 0 on success
+write_png(const char *filename,		// I - File name
+          int        width,		// I - Width in pixels
+          int        height)		// I - Height in pixels
+{
+  FILE		*fp;			// File
+  unsigned char	ihdr[13],		// IHDR data
+		phys[9],		// pHYs data (72 dpi)
+		*idat;			// IDAT data
+  size_t	raw = (size_t)(width + 1) * height,
+					// Bytes of filtered image data
+		len = 2 + 5 + raw + 4,	// Bytes of IDAT data
+		i;			// Current byte
+  unsigned	a = 1, b = 0;		// Adler-32 sums
+
+
+  if ((fp = fopen(filename, "wb")) == NULL ||
+      (idat = calloc(1, len)) == NULL)
+    return (1);
+
+  fwrite("\211PNG\r\n\032\n", 1, 8, fp);
+
+  ihdr[0]  = 0;
+  ihdr[1]  = 0;
+  ihdr[2]  = (width >> 8) & 255;
+  ihdr[3]  = width & 255;
+  ihdr[4]  = 0;
+  ihdr[5]  = 0;
+  ihdr[6]  = (height >> 8) & 255;
+  ihdr[7]  = height & 255;
+  ihdr[8]  = 8;				// 8 bits
+  ihdr[9]  = 0;				// Gray
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  put_chunk(fp, "IHDR", ihdr, sizeof(ihdr));
+
+  // 2835 pixels per meter = 72 dpi
+  phys[0] = 0; phys[1] = 0; phys[2] = 0x0b; phys[3] = 0x13;
+  phys[4] = 0; phys[5] = 0; phys[6] = 0x0b; phys[7] = 0x13;
+  phys[8] = 1;
+  put_chunk(fp, "pHYs", phys, sizeof(phys));
+
+  // zlib header, one final stored block with all rows (filter type 0 and
+  // black pixels, so all zero), Adler-32
+  idat[0] = 0x78;
+  idat[1] = 0x01;
+  idat[2] = 1;
+  idat[3] = raw & 255;
+  idat[4] = (raw >> 8) & 255;
+  idat[5] = ~raw & 255;
+  idat[6] = (~raw >> 8) & 255;
+  for (i = 0; i < raw; i ++)
+  {
+    a = (a + idat[7 + i]) % 65521;
+    b = (b + a) % 65521;
+  }
+  idat[7 + raw]     = (b >> 8) & 255;
+  idat[7 + raw + 1] = b & 255;
+  idat[7 + raw + 2] = (a >> 8) & 255;
+  idat[7 + raw + 3] = a & 255;
+  put_chunk(fp, "IDAT", idat, len);
+  free(idat);
+
+  put_chunk(fp, "IEND", NULL, 0);
+
+  return (fclose(fp) != 0);
+}
+
+
+//
+// 'printer_attrs()' - Printer with only A4 paper, 4 mm unprintable at the
+//                     top, no unprintable margins at the other edges.
+//
+
+static ipp_t *				// O - Printer attributes
+printer_attrs(void)
+{
+  ipp_t	*attrs = ippNew(),		// Printer attributes
+	*col,				// media-col value
+	*size;				// media-size value
+
+
+  size = ippNew();
+  ippAddInteger(size, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "x-dimension", 21000);
+  ippAddInteger(size, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "y-dimension", 29700);
+
+  col = ippNew();
+  ippAddCollection(col, IPP_TAG_PRINTER, "media-size", size);
+  ippAddString(col, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-size-name", NULL,
+	       "iso_a4_210x297mm");
+  ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-bottom-margin",
+		0);
+  ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-left-margin", 0);
+  ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-right-margin",
+		0);
+  ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-top-margin",
+		400);
+
+  ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-database", col);
+  ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-default", col);
+  ippAddString(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-default", NULL,
+	       "iso_a4_210x297mm");
+  ippAddString(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-supported",
+	       NULL, "iso_a4_210x297mm");
+
+  ippDelete(col);
+  ippDelete(size);
+
+  return (attrs);
+}
+
+
+//
+// 'run_case()' - Print a WIDTH x HEIGHT image with the given "position"
+//                option and check the page.  XPOS and YPOS are where the
+//                image must be: -1 = left/bottom, 0 = centered, 1 =
+//                right/top, 2 = filling the printable area in this
+//                direction.
+//
+
+static int				// O - 1 if the case failed
+run_case(const char *dir,		// I - Directory for the files
+         int        width,		// I - Image width in pixels
+         int        height,		// I - Image height in pixels
+         const char *position,		// I - "position" option or NULL
+         int        xpos,		// I - Expected horizontal position
+         int        ypos)		// I - Expected vertical position
+{
+  char			input[1024],	// Input file
+			output[1024],	// Output file
+			name[256];	// Name of the case
+  cf_filter_data_t	data;		// Filter data
+  cups_page_header_t	sample,		// Page header settings
+			header;		// Page header of the output
+  cups_raster_t		*ras;		// Output raster stream
+  unsigned char		*line;		// One line of output
+  int			infd,		// Input file
+			outfd,		// Output file
+			ret,		// Exit status of the filter
+			x, y,		// Current position
+			left = -1,	// First black column
+			right = -1,	// Last black column
+			top = -1,	// First black line
+			bottom = -1,	// Last black line
+			pad[4],		// White left, right, top, bottom
+			want[2],	// Expected position
+			i,		// Looping var
+			failed = 0;	// Did the case fail?
+  unsigned		want_w,		// Expected width in pixels
+			want_h;		// Expected height in pixels
+
+
+  snprintf(name, sizeof(name), "%dx%d image, position=%s", width, height,
+	   position ? position : "(default)");
+  snprintf(input, sizeof(input), "%s/in.png", dir);
+  snprintf(output, sizeof(output), "%s/out.ras", dir);
+
+  if (write_png(input, width, height))
+  {
+    printf("FAIL: %s: unable to write the test image\n", name);
+    return (1);
+  }
+
+  //
+  // 8-bit gray CUPS Raster at 72 dpi...
+  //
+
+  memset(&sample, 0, sizeof(sample));
+  sample.HWResolution[0]  = 72;
+  sample.HWResolution[1]  = 72;
+  sample.cupsBitsPerColor = 8;
+  sample.cupsBitsPerPixel = 8;
+  sample.cupsColorOrder   = CUPS_ORDER_CHUNKED;
+  sample.cupsColorSpace   = CUPS_CSPACE_SW;
+  sample.cupsNumColors    = 1;
+
+  memset(&data, 0, sizeof(data));
+  data.content_type       = (char *)"image/png";
+  data.final_content_type = (char *)"application/vnd.cups-raster";
+  data.copies             = 1;
+  data.header             = &sample;
+  data.printer_attrs      = printer_attrs();
+  data.logfunc            = log_func;
+  data.num_options        = cupsAddOption("print-scaling", "fit", 0,
+					  &data.options);
+  data.num_options        = cupsAddOption("media", "iso_a4_210x297mm",
+					  data.num_options, &data.options);
+  if (position)
+    data.num_options      = cupsAddOption("position", position,
+					  data.num_options, &data.options);
+
+  if ((infd = open(input, O_RDONLY)) < 0)
+  {
+    perror(input);
+    return (1);
+  }
+  if ((outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0)
+  {
+    perror(output);
+    close(infd);
+    return (1);
+  }
+
+  ret = cfFilterImageToRaster(infd, outfd, 1, &data, NULL);
+  close(infd);
+  close(outfd);
+  cupsFreeOptions(data.num_options, data.options);
+  ippDelete(data.printer_attrs);
+
+  if (ret)
+  {
+    printf("FAIL: %s: cfFilterImageToRaster() returned %d\n", name, ret);
+    return (1);
+  }
+
+  //
+  // The page must be the printable area...
+  //
+
+  if ((infd = open(output, O_RDONLY)) < 0)
+  {
+    perror(output);
+    return (1);
+  }
+
+  ras = cupsRasterOpen(infd, CUPS_RASTER_READ);
+  if (!cupsRasterReadHeader(ras, &header))
+  {
+    printf("FAIL: %s: no page in the output\n", name);
+    cupsRasterClose(ras);
+    close(infd);
+    return (1);
+  }
+
+  want_w = (unsigned)PAGE_W;
+  want_h = (unsigned)(PAGE_H - TOP);
+
+  if (header.cupsWidth + 1 < want_w || header.cupsWidth > want_w + 1 ||
+      header.cupsHeight + 1 < want_h || header.cupsHeight > want_h + 1)
+  {
+    printf("FAIL: %s: raster is %ux%u pixels, expected the printable area "
+	   "of %ux%u\n", name, header.cupsWidth, header.cupsHeight,
+	   want_w, want_h);
+    failed = 1;
+  }
+
+  if (FABS(header.cupsImagingBBox[0]) > 1.0 ||
+      FABS(header.cupsImagingBBox[1]) > 1.0 ||
+      FABS(header.cupsImagingBBox[2] - PAGE_W) > 1.0 ||
+      FABS(header.cupsImagingBBox[3] - (PAGE_H - TOP)) > 1.0)
+  {
+    printf("FAIL: %s: cupsImagingBBox is [%.2f %.2f %.2f %.2f], expected "
+	   "the printable area [0 0 %.2f %.2f]\n", name,
+	   header.cupsImagingBBox[0], header.cupsImagingBBox[1],
+	   header.cupsImagingBBox[2], header.cupsImagingBBox[3],
+	   PAGE_W, PAGE_H - TOP);
+    failed = 1;
+  }
+
+  //
+  // Find the image (black pixels) on the page...
+  //
+
+  if ((line = malloc(header.cupsBytesPerLine)) == NULL)
+  {
+    cupsRasterClose(ras);
+    close(infd);
+    return (1);
+  }
+
+  for (y = 0; y < (int)header.cupsHeight; y ++)
+  {
+    if (cupsRasterReadPixels(ras, line, header.cupsBytesPerLine) <
+	header.cupsBytesPerLine)
+    {
+      printf("FAIL: %s: short raster data\n", name);
+      failed = 1;
+      break;
+    }
+
+    for (x = 0; x < (int)header.cupsWidth; x ++)
+      if (line[x] < 128)
+      {
+	if (top < 0)
+	  top = y;
+	bottom = y;
+	if (left < 0 || x < left)
+	  left = x;
+	if (x > right)
+	  right = x;
+      }
+  }
+
+  free(line);
+  cupsRasterClose(ras);
+  close(infd);
+  unlink(input);
+  unlink(output);
+
+  if (left < 0)
+  {
+    printf("FAIL: %s: image not found on the page\n", name);
+    return (1);
+  }
+
+  pad[0]  = left;
+  pad[1]  = (int)header.cupsWidth - 1 - right;
+  pad[2]  = top;
+  pad[3]  = (int)header.cupsHeight - 1 - bottom;
+  want[0] = xpos;
+  want[1] = ypos;
+
+  for (i = 0; i < 2; i ++)
+  {
+    int	before = pad[2 * i],		// Space left/top
+	after = pad[2 * i + 1],		// Space right/bottom
+	ok;				// Is the position correct?
+
+    switch (want[i])
+    {
+      case 2 :				// Image fills the area
+	  ok = before <= 1 && after <= 1;
+	  break;
+      case -1 :				// Left or bottom
+	  ok = i == 0 ? (before == 0 && after > 1) :
+			(after == 0 && before > 1);
+	  break;
+      case 1 :				// Right or top
+	  ok = i == 0 ? (after == 0 && before > 1) :
+			(before == 0 && after > 1);
+	  break;
+      default :				// Centered
+	  ok = before > 1 && abs(before - after) <= 1;
+	  break;
+    }
+
+    if (!ok)
+    {
+      printf("FAIL: %s: image at columns %d to %d, lines %d to %d of the "
+	     "%ux%u page, wrong %s position\n", name, left, right, top,
+	     bottom, header.cupsWidth, header.cupsHeight,
+	     i == 0 ? "horizontal" : "vertical");
+      failed = 1;
+    }
+  }
+
+  if (!failed)
+    printf("PASS: %s\n", name);
+
+  return (failed);
+}
+
+
+//
+// 'main()' - Run the tests.
+//
+
+int					// O - Exit status
+main(void)
+{
+  char	dir[] = "/tmp/test-imagetoraster-XXXXXX";
+					// Directory for the files
+  int	failed = 0;			// Any test failed?
+
+
+  if (!mkdtemp(dir))
+  {
+    perror("mkdtemp");
+    return (1);
+  }
+
+  //
+  // A4-shaped image: scaled to the height of the printable area and so
+  // narrower than the page...
+  //
+
+  failed |= run_case(dir, 210, 297, NULL, 0, 2);
+  failed |= run_case(dir, 210, 297, "left", -1, 2);
+  failed |= run_case(dir, 210, 297, "right", 1, 2);
+
+  //
+  // Square image: scaled to the width of the page and so lower than the
+  // printable area...
+  //
+
+  failed |= run_case(dir, 200, 200, NULL, 2, 0);
+  failed |= run_case(dir, 200, 200, "top", 2, 1);
+  failed |= run_case(dir, 200, 200, "bottom", 2, -1);
+
+  rmdir(dir);
+
+  return (failed);
+}
