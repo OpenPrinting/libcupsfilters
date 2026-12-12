@@ -37,7 +37,7 @@ cfFilterRasterToPWG(int inputfd,         // I - File descriptor input stream
   cups_page_header_t	inheader,	// Input raster page header
 			outheader;	// Output raster page header
   unsigned		y;		// Current line
-  unsigned char		*line;		// Line buffer
+  unsigned char		*line = NULL;	// Line buffer
   unsigned		page = 0,	// Current page
 			page_width,	// Actual page width
 			page_height,	// Actual page height
@@ -101,8 +101,10 @@ cfFilterRasterToPWG(int inputfd,         // I - File descriptor input stream
     if (iscanceled && iscanceled(icd))
     {
       // Canceled
-      log(ld, CF_LOGLEVEL_DEBUG,
-	  "cfFilterRasterToPWG: Job canceled on input page %d", page + 1);
+      if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		   "cfFilterRasterToPWG: Job canceled on input page %d",
+		   page + 1);
+      break;
     }
     
     //
@@ -597,9 +599,12 @@ cfFilterRasterToPWG(int inputfd,         // I - File descriptor input stream
       }
 
     free(line);
+    line = NULL;
   }
 
  fail:
+
+  free(line);
 
   cupsRasterClose(inras);
   close(inputfd);
