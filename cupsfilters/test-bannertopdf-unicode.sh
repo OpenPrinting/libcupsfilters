@@ -65,4 +65,4 @@ if [[ ! -s "${OUTPUT}" ]]; then
 fi
 
 ${CC} -std=gnu11 -O0 ${PKG_CFLAGS} "${CHECKER_SRC}" ${PKG_LIBS} -o "${CHECKER}"
-"${CHECKER}" "${OUTPUT}"
+"${CHECKER}" "${OUTPUT}" data/default-testpage.pdf
