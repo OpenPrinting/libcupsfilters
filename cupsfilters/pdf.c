@@ -563,6 +563,7 @@ cfPDFResizePage(cf_pdf_t *pdf,       // I - Pointer to PDFio file object
   pdfio_dict_t *pageDict = pdfioObjGetDict(page);
   if (pageDict)
   {
+    pdfioDictSetRect(pageDict, "MediaBox", &media_box);
     pdfioDictSetRect(pageDict, "CropBox", &media_box);
     pdfioDictSetRect(pageDict, "TrimBox", &media_box);
     pdfioDictSetRect(pageDict, "BleedBox", &media_box);
@@ -605,6 +606,7 @@ cfPDFResizePage1(cf_pdf_t *pdf,       // I - Pointer to PDFio file object
   // Set the new boxes
   if (pageDict)
   {
+    pdfioDictSetRect(pageDict, "MediaBox", &media_box);
     pdfioDictSetRect(pageDict, "CropBox", &media_box);
     pdfioDictSetRect(pageDict, "TrimBox", &media_box);
     pdfioDictSetRect(pageDict, "BleedBox", &media_box);
