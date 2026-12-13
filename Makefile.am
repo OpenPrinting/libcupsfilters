@@ -33,6 +33,7 @@ EXTRA_DIST += \
 	data/makePDFfromPS.sh \
 	data/classified.ps \
 	data/confidential.ps \
+	data/default-testpage.ps \
 	data/secret.ps \
 	data/standard.ps \
 	data/topsecret.ps \

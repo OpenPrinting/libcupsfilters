@@ -101,18 +101,73 @@ read_page_streams(pdfio_obj_t *page)
 }
 
 
+static int
+template_preserved(const char *filename,
+		   pdfio_dict_t *resources,
+		   const char *contents)
+{
+  static const char * const types[] = { "ExtGState", "Font", "XObject" };
+  pdfio_file_t *pdf;
+  pdfio_dict_t *tresources, *tdict, *dict;
+  char *tcontents = NULL;
+  size_t i, j;
+  int status = 0;
+
+  if ((pdf = pdfioFileOpen(filename, NULL, NULL, NULL, NULL)) == NULL)
+  {
+    fprintf(stderr, "Unable to open template \"%s\".\n", filename);
+    return 0;
+  }
+
+  tresources = get_dict(pdfioObjGetDict(pdfioFileGetPage(pdf, 0)),
+			"Resources");
+  for (i = 0; i < sizeof(types) / sizeof(types[0]); i ++)
+  {
+    if ((tdict = get_dict(tresources, types[i])) == NULL)
+      continue;
+
+    dict = get_dict(resources, types[i]);
+    for (j = 0; j < pdfioDictGetNumPairs(tdict); j ++)
+    {
+      const char *key = pdfioDictGetKey(tdict, j);
+
+      if (!dict || pdfioDictGetType(dict, key) == PDFIO_VALTYPE_NONE)
+      {
+	fprintf(stderr, "Template resource /%s /%s was not preserved.\n",
+		types[i], key);
+	goto done;
+      }
+    }
+  }
+
+  if ((tcontents = read_page_streams(pdfioFileGetPage(pdf, 0))) == NULL ||
+      !strstr(contents, tcontents))
+  {
+    fputs("Template drawing commands were not preserved.\n", stderr);
+    goto done;
+  }
+
+  status = 1;
+
+ done:
+  free(tcontents);
+  pdfioFileClose(pdf);
+  return status;
+}
+
+
 int
 main(int argc, char *argv[])
 {
   pdfio_file_t *pdf;
   pdfio_obj_t *page;
-  pdfio_dict_t *resources, *fonts, *unicode_font, *xobjects;
+  pdfio_dict_t *resources, *fonts, *unicode_font;
   char *contents;
   int status = 1;
 
-  if (argc != 2)
+  if (argc != 3)
   {
-    fputs("Usage: test-bannertopdf-unicode OUTPUT.pdf\n", stderr);
+    fputs("Usage: test-bannertopdf-unicode OUTPUT.pdf TEMPLATE.pdf\n", stderr);
     return 1;
   }
 
@@ -134,15 +189,6 @@ main(int argc, char *argv[])
       (fonts = get_dict(resources, "Font")) == NULL)
   {
     fputs("Output page has no font resources.\n", stderr);
-    goto done;
-  }
-
-  if ((xobjects = get_dict(resources, "XObject")) == NULL ||
-      pdfioDictGetObj(xobjects, "x6") == NULL ||
-      pdfioDictGetObj(xobjects, "x7") == NULL ||
-      pdfioDictGetObj(xobjects, "x8") == NULL)
-  {
-    fputs("Template image resources were not preserved.\n", stderr);
     goto done;
   }
 
@@ -191,11 +237,8 @@ main(int argc, char *argv[])
     goto done;
   }
 
-  if (!strstr(contents, "/x6 Do") ||
-      !strstr(contents, "/x7 Do") ||
-      !strstr(contents, "/x8 Do"))
+  if (!template_preserved(argv[2], resources, contents))
   {
-    fputs("Template image drawing commands were not preserved.\n", stderr);
     free(contents);
     goto done;
   }

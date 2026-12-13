@@ -1,0 +1,131 @@
+%!PS-Adobe-3.0
+%%Title: Printer Test Page
+%%BoundingBox: 0 0 596 842
+%%Pages: 1
+%%EndComments
+%
+% Licensed under Apache License v2.0.  See the file "LICENSE" for more
+% information.
+%
+% Template for the test page which bannertopdf prints (see data/testprint).
+% Make the PDF with "ps2pdf12 default-testpage.ps default-testpage.pdf".
+%
+% Everything is vector graphics, so the page scales to any paper size
+% without losing quality.  The cm and inch rulers are not part of this
+% template, bannertopdf draws them in real size for the actual paper.
+%
+% Keep the area below y = 350 empty, bannertopdf writes the job and
+% printer information there, starting at x = 83.662, y = 335.
+%
+
+<< /PageSize [595.276 841.89] >> setpagedevice
+
+/buf 8 string def
+/F { /Helvetica findfont exch scalefont setfont } def		% size F -
+/cshow { dup stringwidth pop 2 div neg 0 rmoveto show } def	% (s) cshow -
+/rect {								% x y w h rect -
+  4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath
+} def
+
+% Left edge and width of the test patterns
+/x0 90 def
+/W 450 def
+
+0 setgray
+0.4 setlinewidth
+28 F 297.638 770 moveto (Printer Test Page) cshow
+
+%
+% Gray steps from 0% to 100% black, and a smooth gray ramp below them
+%
+
+7 F
+x0 720 moveto (Gray, % black) show
+6 F
+/cw W 11 div def
+0 1 10 {
+  /i exch def
+  1 i 10 div sub setgray
+  x0 i cw mul add 680 cw 32 rect fill
+  0 setgray
+  x0 i cw mul add cw 2 div add 672 moveto i 10 mul buf cvs cshow
+} for
+newpath x0 680 W 32 rect stroke
+
+/ramp {								% y h proc ramp -
+  /proc exch def /h exch def /y exch def
+  0 1 255 {
+    /i exch def
+    i 255 div proc
+    x0 i W 256 div mul add y W 256 div 0.3 add h rect fill
+  } for
+  0 setgray
+  newpath x0 y W h rect stroke
+} def
+
+648 16 { 1 exch sub setgray } ramp
+
+%
+% Solid process and RGB colors
+%
+
+7 F
+x0 631 moveto (Solid colors) show
+6 F
+/cw W 7 div def
+/j 0 def
+[ [ { 1 0 0 0 setcmykcolor } (Cyan) ]
+  [ { 0 1 0 0 setcmykcolor } (Magenta) ]
+  [ { 0 0 1 0 setcmykcolor } (Yellow) ]
+  [ { 0 0 0 1 setcmykcolor } (Black) ]
+  [ { 1 0 0 setrgbcolor } (Red) ]
+  [ { 0 1 0 setrgbcolor } (Green) ]
+  [ { 0 0 1 setrgbcolor } (Blue) ] ] {
+  aload pop /lbl exch def exec
+  x0 j cw mul add 592 cw 32 rect fill
+  0 setgray
+  x0 j cw mul add cw 2 div add 583 moveto lbl cshow
+  /j j 1 add def
+} forall
+
+%
+% Color ramps, all hues and then cyan, magenta and yellow from 0% to 100%
+%
+
+558 16 { 1 1 sethsbcolor } ramp
+x0 W add 5 add 563 moveto (Hue) show
+542 10 { 0 0 0 setcmykcolor } ramp
+x0 W add 5 add 544 moveto (Cyan) show
+529 10 { 0 exch 0 0 setcmykcolor } ramp
+x0 W add 5 add 531 moveto (Magenta) show
+516 10 { 0 exch 0 exch 0 setcmykcolor } ramp
+x0 W add 5 add 518 moveto (Yellow) show
+
+%
+% Line widths and text sizes
+%
+
+7 F
+x0 498 moveto (Line widths) show
+6 F
+/y 486 def
+[ 0.25 0.5 1 2 ] {
+  /lw exch def
+  lw setlinewidth
+  newpath x0 y moveto 180 0 rlineto stroke
+  x0 185 add y 2 sub moveto lw buf cvs show ( pt) show
+  /y y 9 sub def
+} forall
+
+7 F
+320 498 moveto (Text sizes) show
+/y 484 def
+[ 12 10 8 6 ] {
+  /sz exch def
+  sz F
+  320 y moveto (Aa Bb Cc 0123 - ) show sz buf cvs show ( pt) show
+  /y y sz 2 add sub def
+} forall
+
+showpage
+%%EOF
