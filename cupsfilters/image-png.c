@@ -220,11 +220,14 @@ _cfImageReadPNG(
     png_set_tRNS_to_alpha(pp);
 
   //
-  // White background, at the depth libpng composites in: 65535 on an
-  // 8-bit image would draw partly transparent pixels on black.
+  // White background.  With need_expand 0 libpng takes it at the output
+  // depth, which is always 8 bits here (16-bit images are stripped), and
+  // scales it up itself for 16-bit images.  libpng uses the gray field
+  // for grayscale images, so set that too.
   //
 
-  bg.red = bg.green = bg.blue = (bit_depth == 16) ? 65535 : 255;
+  memset(&bg, 0, sizeof(bg));
+  bg.red = bg.green = bg.blue = bg.gray = 255;
 
   png_set_background(pp, &bg, PNG_BACKGROUND_GAMMA_SCREEN, 0, 1.0);
 
