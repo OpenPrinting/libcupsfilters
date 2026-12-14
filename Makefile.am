@@ -123,6 +123,7 @@ check_SCRIPTS = \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-image-png-alpha.sh \
 	cupsfilters/test-image-jxl-icc.sh \
+	cupsfilters/test-image-png-gray-transparency.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
 	cupsfilters/test-pdftopdf-print-scaling-auto.sh \
@@ -247,6 +248,7 @@ TESTS = \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-image-png-alpha.sh \
 	cupsfilters/test-image-jxl-icc.sh \
+	cupsfilters/test-image-png-gray-transparency.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
 	cupsfilters/test-pdftopdf-print-scaling-auto.sh \
@@ -783,9 +785,13 @@ EXTRA_DIST += \
 	cupsfilters/test_files/inherited_mediabox.pdf \
 	cupsfilters/test_files/jpeg-no-app-marker.jpg \
 	cupsfilters/test_files/png-rgba-semitransparent.png \
+	cupsfilters/test_files/png-rgba16-semitransparent.png \
 	cupsfilters/test_files/link-annots-no-appearance.pdf \
 	cupsfilters/test_files/malformed.pdf \
 	cupsfilters/test_files/onepage-a4-adobe-rgb-8-150dpi.pwg \
+	cupsfilters/test_files/png-gray-alpha-transparent.png \
+	cupsfilters/test_files/png-gray-trns-transparent.png \
+	cupsfilters/test_files/png-gray16-alpha-transparent.png \
 	cupsfilters/test_files/symbol-only.ttf \
 	cupsfilters/test_files/test_file_1pg.pdf \
 	cupsfilters/test_files/test_file_4pg.pdf \
