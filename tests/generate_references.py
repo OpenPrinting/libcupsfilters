@@ -1,119 +1,126 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Copyright (C) 2026 OpenPrinting / libcupsfilters contributors
 """
-generate_references.py – One-time golden reference image generator
-====================================================================
-Run this script ONCE on a known-good build to create the reference PNG
-images that run_visual_tests.py compares against in CI.
-
-Also creates synthetic test input files (sample_ascii.txt,
-sample_unicode.txt, sample_image.png) if they don't exist yet.
+generate_references.py – Reproducible golden input & reference generator
+========================================================================
+Generates all synthetic test input files in tests/visual_inputs/ and all
+golden reference PNGs in tests/visual_references/ using only Free and Open
+Source Software (Python stdlib, CUPS filters, and Ghostscript).
 
 Usage
 -----
   cd /path/to/libcupsfilters
   python3 tests/generate_references.py
-
-The generated files are committed to git so CI can compare against them
-without re-generating on every run.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import struct
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 LOG = logging.getLogger("gen_refs")
 logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
 
-SCRIPT_DIR  = Path(__file__).parent.resolve()
-INPUTS_DIR  = SCRIPT_DIR / "visual_inputs"
-REFS_DIR    = SCRIPT_DIR / "visual_references"
-
-# ---------------------------------------------------------------------------
-# Generate synthetic test inputs
-# ---------------------------------------------------------------------------
+SCRIPT_DIR = Path(__file__).parent.resolve()
+INPUTS_DIR = SCRIPT_DIR / "visual_inputs"
+REFS_DIR   = SCRIPT_DIR / "visual_references"
 
 ASCII_DOC = """\
 LibcupsFilters Visual Test — ASCII Sample
 ==========================================
 
-This document is used to verify that the texttopdf filter correctly
-converts plain text to PDF without layout regressions.
+This document verifies that texttopdf converts plain text to PDF
+without layout or glyph regressions.
 
-Alphabet : ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz
-Digits   : 0 1 2 3 4 5 6 7 8 9
-Symbols  : ! @ # $ % ^ & * ( ) _ + - = [ ] { } | ; : ' " , . < > / ? \\
-Long line: The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.
+Alphabet  : ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz
+Digits    : 0 1 2 3 4 5 6 7 8 9
+Symbols   : ! @ # $ % ^ & * ( ) _ + - = [ ] { } | ; : , . < > / ?
+Sentence  : The quick brown fox jumps over the lazy dog.
+Long line : Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump!
 
-Filter options under test: cpi=10 lpi=6
+Columns test:
+  Name            Value       Unit
+  ────────────    ────────    ────
+  line_pitch      6           lpi
+  char_pitch      10          cpi
+  page_width      612         points
+  page_height     792         points
+
+End of ASCII test document.
 """
 
 UNICODE_DOC = """\
-LibcupsFilters Visual Test — Unicode Sample
-============================================
+LibcupsFilters Visual Test — Unicode / Multi-Script Sample
+===========================================================
 
 This document tests multi-script Unicode support in texttopdf.
-A regression causes characters outside the base font's charset
-to be printed as empty .notdef boxes (see issue #224).
+A regression (issue #224) causes characters outside the base
+font's charset to be printed as empty .notdef boxes.
 
-Latin extended : Ä Ö Ü ä ö ü ß é è ê ë à â ç ñ
-Greek          : Α Β Γ Δ Ε Ζ Η Θ Ι Κ Λ Μ Ν Ξ Ο Π Ρ Σ Τ Υ Φ Χ Ψ Ω
-Cyrillic       : А Б В Г Д Е Ё Ж З И К Л М Н О П Р С Т У Ф Х Ц Ч
-Symbols        : © ® ™ € £ ¥ ± × ÷ ≤ ≥ ≠ ∞ → ← ↑ ↓ ✓ ✗
-CJK sample     : 日本語 中文 한국어
+If this file is converted correctly, every line below should be
+fully visible with real characters — no empty squares.
 
-If this document prints correctly, all characters above should be
-visible — not empty boxes.
+Latin-1 Supplement
+  Ä Ö Ü ä ö ü ß  é è ê ë  à â ç  ñ Ñ  ø Ø  å Å  æ Æ
+
+Latin Extended-A / B
+  Ā ā  Ć ć  Č č  Ď ď  Ě ě  Ğ ğ  Ħ ħ  Ĩ ĩ  Ĺ ĺ  Ń ń  Ő ő  Ř ř  Ś ś  Ť ť  Ű ű  Ź ź
+
+Greek
+  Α Β Γ Δ Ε Ζ Η Θ Ι Κ Λ Μ Ν Ξ Ο Π Ρ Σ Τ Υ Φ Χ Ψ Ω
+  α β γ δ ε ζ η θ ι κ λ μ ν ξ ο π ρ σ τ υ φ χ ψ ω
+
+Cyrillic
+  А Б В Г Д Е Ё Ж З И Й К Л М Н О П Р С Т У Ф Х Ц Ч Ш Щ Ъ Ы Ь Э Ю Я
+  а б в г д е ё ж з и й к л м н о п р с т у ф х ц ч ш щ ъ ы ь э ю я
+
+Currency & Math symbols
+  € £ ¥ ¢ ¤  ± × ÷ √ ∞ ≈ ≠ ≤ ≥  ∑ ∏ ∂ ∫  °  ½ ¼ ¾
+
+Arrows & Misc
+  → ← ↑ ↓ ↔  ⇒ ⇐ ⇑ ⇓  ✓ ✗ ✦ ★ ♦ ♠ ♣ ♥  © ® ™
+
+End of Unicode test document.
 """
 
 
 def _make_sample_png() -> None:
-    """Create a simple synthetic PNG for imagetopdf testing."""
+    """Create a synthetic 400x300 RGB PNG using only Python stdlib (struct + zlib)."""
     png_path = INPUTS_DIR / "sample_image.png"
     if png_path.exists():
         LOG.info("sample_image.png already exists — skipping")
         return
 
-    try:
-        import numpy as np
-        from PIL import Image, ImageDraw, ImageFont
-    except ImportError:
-        LOG.warning("numpy/Pillow not available — sample_image.png not generated.")
-        LOG.warning("Install them or provide your own tests/visual_inputs/sample_image.png")
-        return
+    w, h = 400, 300
+    bars = [(255, 0, 0), (0, 200, 0), (0, 0, 255), (255, 220, 0)]
 
-    W, H = 600, 400
-    img = Image.new("RGB", (W, H), color=(255, 255, 255))
-    draw = ImageDraw.Draw(img)
+    def _chunk(ctype: bytes, data: bytes) -> bytes:
+        c = ctype + data
+        return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
 
-    # Gradient background
-    for y in range(H):
-        r = int(220 * (1 - y / H)) + 30
-        g = int(100 * (y / H)) + 80
-        b = 180
-        draw.line([(0, y), (W, y)], fill=(r, g, b))
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)  # PNG filter type 0 (None)
+        for x in range(w):
+            if y < 60:
+                r, g, b = bars[min(x * 4 // w, 3)]
+            else:
+                r, g, b = int(255 * x / w), int(200 * y / h), 128
+            raw.extend((r, g, b))
 
-    # Colour bars
-    for i, colour in enumerate([(255, 0, 0), (0, 200, 0), (0, 0, 255), (255, 220, 0)]):
-        x0 = i * (W // 4)
-        x1 = x0 + W // 4
-        draw.rectangle([x0, 20, x1, 80], fill=colour)
-
-    # Text labels
-    draw.text((20, 100), "libcupsfilters imagetopdf test", fill=(0, 0, 0))
-    draw.text((20, 130), "Colour fidelity and resolution check", fill=(40, 40, 40))
-
-    # Grid lines
-    for x in range(0, W, 60):
-        draw.line([(x, 160), (x, H - 20)], fill=(180, 180, 180), width=1)
-    for y in range(160, H - 20, 40):
-        draw.line([(0, y), (W, y)], fill=(180, 180, 180), width=1)
-
-    img.save(str(png_path), "PNG")
-    LOG.info("Generated %s (%d×%d)", png_path.name, W, H)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    with open(png_path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(_chunk(b"IHDR", ihdr))
+        f.write(_chunk(b"IDAT", zlib.compress(bytes(raw), 6)))
+        f.write(_chunk(b"IEND", b""))
+    LOG.info("Generated %s (%dx%d)", png_path.name, w, h)
 
 
 def _create_inputs() -> None:
@@ -132,42 +139,20 @@ def _create_inputs() -> None:
     _make_sample_png()
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
 def main() -> None:
-    LOG.info("Step 1/2 — Creating test input files…")
+    LOG.info("Step 1/2 — Creating synthetic test input files…")
     _create_inputs()
 
-    LOG.info("Step 2/2 — Running filters and saving reference images…")
-    # Delegate to run_visual_tests.py with --generate-refs
+    LOG.info("Step 2/2 — Running filters and saving reference PNGs…")
     script = SCRIPT_DIR / "run_visual_tests.py"
     cmd = [sys.executable, str(script), "--generate-refs", "--verbose"]
-    LOG.info("Running: %s", " ".join(cmd))
     result = subprocess.run(cmd, cwd=SCRIPT_DIR.parent)
     if result.returncode != 0:
         LOG.error("Reference generation failed (exit %d).", result.returncode)
-        LOG.error(
-            "Make sure libcupsfilters is built and installed, and that "
-            "'ghostscript' is available on PATH."
-        )
         sys.exit(result.returncode)
 
-    # List what was created
     refs = sorted(REFS_DIR.glob("*.png"))
-    if refs:
-        LOG.info("Reference images saved:")
-        for p in refs:
-            LOG.info("  %s", p)
-        LOG.info(
-            "\nNext steps:\n"
-            "  git add tests/visual_references/*.png tests/visual_inputs/\n"
-            "  git commit -m 'tests: add visual reference images for CI'\n"
-            "  git push"
-        )
-    else:
-        LOG.warning("No reference images were generated. Check filter availability.")
+    LOG.info("Generated %d reference image(s) in %s", len(refs), REFS_DIR)
 
 
 if __name__ == "__main__":

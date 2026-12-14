@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Copyright (C) 2026 OpenPrinting / libcupsfilters contributors
 """
 run_visual_tests.py – Visual output quality tests for libcupsfilters
 ======================================================================
