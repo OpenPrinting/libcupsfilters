@@ -32,19 +32,24 @@ get_box(QPDFObjectHandle page,
 	 lly = std::min(b.lly, b.ury),
 	 urx = std::max(b.llx, b.urx),
 	 ury = std::max(b.lly, b.ury);
-  double cllx = std::max(llx, std::min(m.llx, m.urx)),
-	 clly = std::max(lly, std::min(m.lly, m.ury)),
-	 curx = std::min(urx, std::max(m.llx, m.urx)),
-	 cury = std::min(ury, std::max(m.lly, m.ury));
+  double mllx = std::min(m.llx, m.urx),
+	 mlly = std::min(m.lly, m.ury),
+	 murx = std::max(m.llx, m.urx),
+	 mury = std::max(m.lly, m.ury);
 
-  if (cllx >= curx || clly >= cury)
-    return (fallback);
-
-  if (cllx == llx && clly == lly && curx == urx && cury == ury)
+  if (llx >= mllx && lly >= mlly && urx <= murx && ury <= mury)
     return (box);
 
+  llx = std::max(llx, mllx);
+  lly = std::max(lly, mlly);
+  urx = std::min(urx, murx);
+  ury = std::min(ury, mury);
+
+  if (llx >= urx || lly >= ury)
+    return (fallback);
+
   return (QPDFObjectHandle::newFromRectangle(
-	      QPDFObjectHandle::Rectangle(cllx, clly, curx, cury)));
+	      QPDFObjectHandle::Rectangle(llx, lly, urx, ury)));
 }
 // }}}
 
