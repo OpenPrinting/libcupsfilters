@@ -116,6 +116,7 @@ cmd_qpdf() {
       cmake -DCMAKE_INSTALL_PREFIX=/usr \
         -DCMAKE_BUILD_TYPE=Release \
         -DBUILD_STATIC_LIBS=OFF \
+        -DCMAKE_CXX_FLAGS="-include cstdint" \
         -DCMAKE_INSTALL_DOCDIR="/usr/share/doc/qpdf-$QPDF_VER" \
         .. &&
       make
