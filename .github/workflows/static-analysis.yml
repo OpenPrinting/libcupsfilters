@@ -38,6 +38,7 @@ jobs:
             zlib1g-dev \
             autotools-dev \
             autopoint \
+            gettext \
             cmake \
             libtool \
             pkg-config \
