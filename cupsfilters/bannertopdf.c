@@ -13,6 +13,8 @@
 #include <stdarg.h>
 #include <math.h>
 #include <errno.h>
+#include <locale.h>
+#include <libintl.h>
 #include <cupsfilters/ipp.h>
 #include <cupsfilters/filter.h>
 #include <cupsfilters/pdf.h>
@@ -803,10 +805,10 @@ info_line_time(FILE *s,
 	strftime(buf, sizeof buf, "%c", &tm) > 0)
       info_line(s, font_context, key, buf);
     else
-      info_line(s, font_context, key, "unknown");
+      info_line(s, font_context, key, dgettext("libcupsfilters", "unknown"));
   }
   else
-    info_line(s, font_context, key, "unknown");
+    info_line(s, font_context, key, dgettext("libcupsfilters", "unknown"));
 }
 
 //
@@ -1100,6 +1102,9 @@ generate_banner_pdf(banner_t *banner,
   char buf2[1024];
   const char *value;
   banner_fonts_t font_context = { 0 };
+  const char *lang = getenv("LANG");
+  locale_t loc = (locale_t)0;
+  locale_t old_loc = (locale_t)0;
 #ifndef HAVE_OPEN_MEMSTREAM
   struct stat st;
 #endif
@@ -1194,59 +1199,78 @@ generate_banner_pdf(banner_t *banner,
   fprintf(s, "83.662 335.0 Td\n");
   fprintf(s, "17 TL\n");
 
+  // Print the labels in the language of the job, CUPS supplies it in LANG
+  bindtextdomain("libcupsfilters", LOCALEDIR);
+  bind_textdomain_codeset("libcupsfilters", "UTF-8");
+  if (lang)
+    loc = newlocale(LC_MESSAGES_MASK, lang, (locale_t)0);
+  if (loc)
+    old_loc = uselocale(loc);
+
   if ((banner->infos & INFO_PRINTER_NAME) &&
       data->printer && data->printer[0] && data->printer[0] != '/')
-    info_line(s, &font_context, "Printer", data->printer);
+    info_line(s, &font_context, dgettext("libcupsfilters", "Printer"),
+	      data->printer);
 
   if ((banner->infos & INFO_PRINTER_INFO) &&
       (((value = cupsGetOption("printer-info",
 			       num_options, options)) != NULL && value[0]) ||
        ((value = getenv("PRINTER_INFO")) != NULL && value[0])))
-    info_line(s, &font_context, "Description", value);
+    info_line(s, &font_context, dgettext("libcupsfilters", "Description"),
+	      value);
 
   if ((banner->infos & INFO_PRINTER_LOCATION) &&
       (((value = cupsGetOption("printer-location",
 			       num_options, options)) != NULL && value[0]) ||
        ((value = getenv("PRINTER_LOCATION")) != NULL && value[0])))
-    info_line(s, &font_context, "Location", value);
+    info_line(s, &font_context, dgettext("libcupsfilters", "Location"),
+	      value);
 
   if ((banner->infos & INFO_JOB_ID) &&
       data->printer && data->printer[0] && data->printer[0] != '/' &&
       jobid && jobid[0])
-    info_linef(s, &font_context, "Job ID", "%s-%s", data->printer, jobid);
+    info_linef(s, &font_context, dgettext("libcupsfilters", "Job ID"),
+	      "%s-%s", data->printer, jobid);
 
   if ((banner->infos & INFO_JOB_NAME) && jobtitle && jobtitle[0])
-    info_line(s, &font_context, "Job Title", jobtitle);
+    info_line(s, &font_context, dgettext("libcupsfilters", "Job Title"),
+	      jobtitle);
 
   if ((banner->infos & INFO_JOB_ORIGINATING_HOST_NAME) &&
       (value = cupsGetOption("job-originating-host-name",
 			     num_options, options)) != NULL && value[0])
-    info_line(s, &font_context, "Printed from", value);
+    info_line(s, &font_context, dgettext("libcupsfilters", "Printed from"),
+	      value);
 
   if ((banner->infos & INFO_JOB_ORIGINATING_USER_NAME) && user && user[0])
-    info_line(s, &font_context, "Printed by", user);
+    info_line(s, &font_context, dgettext("libcupsfilters", "Printed by"),
+	      user);
 
   if ((banner->infos & INFO_TIME_AT_CREATION) &&
       (value =
        cupsGetOption("time-at-creation", num_options, options)) != NULL &&
       value[0])
-    info_line_time(s, &font_context, "Created at", value);
+    info_line_time(s, &font_context, dgettext("libcupsfilters", "Created at"),
+	      value);
 
   if ((banner->infos & INFO_TIME_AT_PROCESSING) &&
       (value =
        cupsGetOption("time-at-processing", num_options, options)) != NULL &&
       value[0])
-    info_line_time(s, &font_context, "Printed at", value);
+    info_line_time(s, &font_context, dgettext("libcupsfilters", "Printed at"),
+	      value);
 
   if ((banner->infos & INFO_JOB_BILLING) &&
       (value = cupsGetOption("job-billing", num_options, options)) != NULL &&
       value[0])
-    info_line(s, &font_context, "Billing Information\n", value);
+    info_line(s, &font_context, dgettext("libcupsfilters", "Billing Information\n"),
+	      value);
 
   if ((banner->infos & INFO_JOB_UUID) &&
       (value = cupsGetOption("job-uuid", num_options, options)) != NULL &&
       value[0])
-    info_line(s, &font_context, "Job UUID", value);
+    info_line(s, &font_context, dgettext("libcupsfilters", "Job UUID"),
+	      value);
 
   if ((banner->infos & INFO_PRINTER_DRIVER_NAME) ||
       (banner->infos & INFO_PRINTER_MAKE_AND_MODEL))
@@ -1291,18 +1315,21 @@ generate_banner_pdf(banner_t *banner,
       snprintf(buf2, sizeof(buf2), "%s %s%s",
 	       make, model, (is_fax ? " (Fax)" : ""));
       char *nickname = buf2;
-      info_line(s, &font_context, "Make and Model", nickname);
+      info_line(s, &font_context, dgettext("libcupsfilters", "Make and Model"),
+	      nickname);
     }
   }
 
   if (banner->infos & INFO_IMAGEABLE_AREA)
   {
-    info_linef(s, &font_context, "Media Limits", "%.2f x %.2f to %.2f x %.2f inches",
+    info_linef(s, &font_context, dgettext("libcupsfilters", "Media Limits"),
+	      "%.2f x %.2f to %.2f x %.2f inches",
 	       media_limits[0] / 72.0,
 	       media_limits[1] / 72.0,
 	       media_limits[2] / 72.0,
 	       media_limits[3] / 72.0);
-    info_linef(s, &font_context, "Media Limits", "%.2f x %.2f to %.2f x %.2f cm",
+    info_linef(s, &font_context, dgettext("libcupsfilters", "Media Limits"),
+	      "%.2f x %.2f to %.2f x %.2f cm",
 	       media_limits[0] / 72.0 * 2.54,
 	       media_limits[1] / 72.0 * 2.54,
 	       media_limits[2] / 72.0 * 2.54,
@@ -1310,6 +1337,12 @@ generate_banner_pdf(banner_t *banner,
   }
 
   fprintf(s, "ET\n");
+  if (loc)
+  {
+    uselocale(old_loc);
+    freelocale(loc);
+  }
+
   banner_fonts_free(&font_context);
 #ifndef HAVE_OPEN_MEMSTREAM
   fflush(s);
