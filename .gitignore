@@ -113,3 +113,11 @@ cupsfilters/test_files/test_text_lorem.txt
 # ignore generated charset file
 charset/pdf.utf-8.simple
 charset/pdf.utf-8.heavy
+
+# ignore generated translation files, keep our own
+po/*
+!po/LINGUAS
+!po/Makevars
+!po/POTFILES.in
+!po/*.po
+!po/*.pot

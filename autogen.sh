@@ -54,8 +54,6 @@ autopoint --force || {
     echo "error: autopoint failed"
     exit 1
 }
-# autopoint is for libiconv discovery; we don't want the po directory
-rm -rf po
 $LIBTOOLIZE --force --copy || {
     echo "error: libtoolize failed"
     exit 1

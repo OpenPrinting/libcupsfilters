@@ -665,7 +665,7 @@ install-data-hook:
 uninstall-hook:
 	$(RM) $(DESTDIR)$(pkgcharsetdir)/pdf.utf-8
 
-SUBDIRS =
+SUBDIRS = po
 
 # =============================================================================
 # Downstream Debian autopkgtest harness (DESTDIR staging)

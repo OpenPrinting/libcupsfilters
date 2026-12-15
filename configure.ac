@@ -592,6 +592,7 @@ AC_CONFIG_FILES([
 	Makefile
 	charset/pdf.utf-8.heavy
 	charset/pdf.utf-8.simple
+	po/Makefile.in
 ])
 AC_OUTPUT
 
