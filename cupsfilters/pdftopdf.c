@@ -455,6 +455,40 @@ page_get_rotate(pdfio_obj_t *page)      // I - Page object
 
 
 //
+// 'page_get_resources()' - Look up the inheritable /Resources dictionary for
+//                          a page, walking up the /Parent chain.
+//
+
+static pdfio_dict_t *                   // O - Resources dictionary or NULL
+page_get_resources(pdfio_obj_t *page)   // I - Page object
+{
+  pdfio_obj_t   *obj = page;            // Current page/pages node
+  pdfio_obj_t   *resobj;                // Indirect Resources object
+  pdfio_dict_t  *dict,                  // Current dictionary
+                *resdict;               // Resources dictionary
+  int           depth;                  // Loop guard against cyclic /Parent
+
+
+  for (depth = 0; obj && depth < 64; depth ++)
+  {
+    if ((dict = pdfioObjGetDict(obj)) == NULL)
+      break;
+
+    if ((resdict = pdfioDictGetDict(dict, "Resources")) != NULL)
+      return (resdict);
+
+    if ((resobj = pdfioDictGetObj(dict, "Resources")) != NULL &&
+        (resdict = pdfioObjGetDict(resobj)) != NULL)
+      return (resdict);
+
+    obj = pdfioDictGetObj(dict, "Parent");
+  }
+
+  return (NULL);
+}
+
+
+//
 // 'page_is_landscape()' - Is a page visually landscape, taking its own
 //                         /Rotate into account?  A landscape page stored
 //                         with a portrait MediaBox and /Rotate 90 is
@@ -3398,9 +3432,7 @@ prepare_documents(
 
       for (size_t pg = 0; pg < npages; pg++)
       {
-	pdfio_dict_t	*pagedict,	// Page dictionary
-			*resdict;	// Resources dictionary
-	pdfio_obj_t	*resobj;	// Resources object
+	pdfio_dict_t	*resdict;	// Resources dictionary
 	pdfio_rect_t	mediabox,	// Input page MediaBox
 			cropbox;	// Input page CropBox
 	int		rotate;		// Input page Rotate
@@ -3429,11 +3461,8 @@ prepare_documents(
        
        	flattened_page->restype = NULL;
        
-	pagedict = pdfioObjGetDict(flattened_page->input[pg]);
-       	if ((resdict = pdfioDictGetDict(pagedict, "Resources")) != NULL)
+       	if ((resdict = page_get_resources(flattened_page->input[pg])) != NULL)
 	    pdfioDictIterateKeys(resdict, (pdfio_dict_cb_t)page_ext_dict_cb, flattened_page);
-        else if ((resobj = pdfioDictGetObj(pagedict, "Resources")) != NULL)
-	    pdfioDictIterateKeys(pdfioObjGetDict(resobj), (pdfio_dict_cb_t)page_ext_dict_cb, flattened_page);
         else if (Verbosity)
           fprintf(stderr, "DEBUG: No Resources for page %u.\n", (unsigned)pg);
 
@@ -3805,9 +3834,7 @@ prepare_documents(
 
 	for (layout = 0; layout < p.num_layout; layout ++)
 	{
-	  pdfio_dict_t	*pagedict,	// Page dictionary
-			*resdict;	// Resources dictionary
-	  pdfio_obj_t	*resobj;	// Resources object
+	  pdfio_dict_t	*resdict;	// Resources dictionary
 
 	  if (!outpage->input[layout])
 	    continue;
@@ -3815,15 +3842,10 @@ prepare_documents(
 	  outpage->layout  = layout;
 	  outpage->restype = NULL;
 
-          pagedict = pdfioObjGetDict(outpage->input[layout]);
-          if ((resdict = pdfioDictGetDict(pagedict, "Resources")) != NULL)
+          if ((resdict = page_get_resources(outpage->input[layout])) != NULL)
 	    pdfioDictIterateKeys(resdict, (pdfio_dict_cb_t)page_dict_cb, outpage);
-	  else if ((resobj = pdfioDictGetObj(pagedict, "Resources")) != NULL)
-	    pdfioDictIterateKeys(pdfioObjGetDict(resobj), (pdfio_dict_cb_t)page_dict_cb, outpage);
           else if (Verbosity)
             fprintf(stderr, "DEBUG: No Resources for cell %u.\n", (unsigned)layout);
-
-	  // TODO: Handle inherited resources from parent page objects...
 	}
 
 	if (outpage->copy_failed)
