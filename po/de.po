@@ -1,0 +1,73 @@
+# German translation for libcupsfilters.
+# Copyright (C) 2026 OpenPrinting
+# This file is distributed under the same license as the libcupsfilters package.
+# Udyan Sengar, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: libcupsfilters 2.2.1\n"
+"Report-Msgid-Bugs-To: https://github.com/OpenPrinting/libcupsfilters/issues\n"
+"POT-Creation-Date: 2026-12-15 17:01+0530\n"
+"PO-Revision-Date: 2026-12-15 17:01+0530\n"
+"Last-Translator: Udyan Sengar\n"
+"Language-Team: German\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: cupsfilters/bannertopdf.c:808 cupsfilters/bannertopdf.c:811
+msgid "unknown"
+msgstr "unbekannt"
+
+#: cupsfilters/bannertopdf.c:1212
+msgid "Printer"
+msgstr "Drucker"
+
+#: cupsfilters/bannertopdf.c:1219
+msgid "Description"
+msgstr "Beschreibung"
+
+#: cupsfilters/bannertopdf.c:1226
+msgid "Location"
+msgstr "Standort"
+
+#: cupsfilters/bannertopdf.c:1232
+msgid "Job ID"
+msgstr "Auftrags-ID"
+
+#: cupsfilters/bannertopdf.c:1236
+msgid "Job Title"
+msgstr "Auftragstitel"
+
+#: cupsfilters/bannertopdf.c:1242
+msgid "Printed from"
+msgstr "Gedruckt von Rechner"
+
+#: cupsfilters/bannertopdf.c:1246
+msgid "Printed by"
+msgstr "Gedruckt von"
+
+#: cupsfilters/bannertopdf.c:1253
+msgid "Created at"
+msgstr "Erstellt am"
+
+#: cupsfilters/bannertopdf.c:1260
+msgid "Printed at"
+msgstr "Gedruckt am"
+
+#: cupsfilters/bannertopdf.c:1266
+msgid "Billing Information\n"
+msgstr "Abrechnungsinformationen\n"
+
+#: cupsfilters/bannertopdf.c:1272
+msgid "Job UUID"
+msgstr "Auftrags-UUID"
+
+#: cupsfilters/bannertopdf.c:1318
+msgid "Make and Model"
+msgstr "Hersteller und Modell"
+
+#: cupsfilters/bannertopdf.c:1325 cupsfilters/bannertopdf.c:1331
+msgid "Media Limits"
+msgstr "Druckbarer Bereich"
