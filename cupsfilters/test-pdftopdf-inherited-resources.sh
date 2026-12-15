@@ -7,9 +7,11 @@
 # read /Resources only from the page dictionary, so the fonts of such a
 # page were dropped from the output.
 #
-# This builds a one-page PDF whose /Font resource is only defined on the
-# /Pages node, runs it through pdftopdf via the testfilters harness and
-# checks that the output still references the font.
+# This builds one-page PDFs whose /Font resource is only defined on an
+# ancestor /Pages node, runs them through pdftopdf via the testfilters
+# harness and checks that the output still references the font.  One case
+# puts the font two levels up; the other has an annotation, so that the
+# page goes through the flattening path.
 #
 # Like testfilters.sh, this runs from the top-level build directory and
 # passes file names relative to it: testfilters copies the case file names
@@ -27,70 +29,76 @@ WORKDIR="$(mktemp -d ./inherited-resources.XXXXXX)"
 cleanup() { rm -rf "${WORKDIR}"; }
 trap cleanup EXIT
 
-INPUT="${WORKDIR}/input.pdf"
-CASES="${WORKDIR}/cases.txt"
-OUTPUT="${WORKDIR}/output.pdf"
-
-# Build the test PDF, recording the byte offset of every object so that the
-# xref table is exact.
 CONTENT='BT /F1 36 Tf 72 680 Td (Inherited resources) Tj ET'
-OBJS=(
-  "1 0 obj
-<< /Type /Catalog /Pages 2 0 R >>
-endobj
-"
-  "2 0 obj
-<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> >>
-endobj
-"
-  "3 0 obj
-<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>
-endobj
-"
-  "4 0 obj
-<< /Length ${#CONTENT} >>
-stream
-${CONTENT}
-endstream
-endobj
-"
-  "5 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
-endobj
-"
-)
+FONT='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
 
-HEADER=$'%PDF-1.4\n'
-printf '%s' "${HEADER}" > "${INPUT}"
-OFFSET=${#HEADER}
-XREF=$'xref\n0 6\n0000000000 65535 f \n'
-for obj in "${OBJS[@]}"; do
-  XREF+="$(printf '%010d 00000 n ' "${OFFSET}")"$'\n'
-  printf '%s' "${obj}" >> "${INPUT}"
-  OFFSET=$((OFFSET + ${#obj}))
-done
-{
-  printf '%s' "${XREF}"
-  printf 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' "${OFFSET}"
-} >> "${INPUT}"
+# build_pdf FILE OBJ...: write a PDF whose objects are numbered 1..N in the
+# order given, recording the byte offset of every object so that the xref
+# table is exact.  Object 1 must be the catalog.
+build_pdf() {
+  local file="$1" offset xref num=0 obj header=$'%PDF-1.4\n'
+  shift
+  printf '%s' "${header}" > "${file}"
+  offset=${#header}
+  xref=$'xref\n0 '"$(($# + 1))"$'\n0000000000 65535 f \n'
+  for obj in "$@"; do
+    num=$((num + 1))
+    obj="${num} 0 obj"$'\n'"${obj}"$'\nendobj\n'
+    xref+="$(printf '%010d 00000 n ' "${offset}")"$'\n'
+    printf '%s' "${obj}" >> "${file}"
+    offset=$((offset + ${#obj}))
+  done
+  {
+    printf '%s' "${xref}"
+    printf 'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' \
+      "$(($# + 1))" "${offset}"
+  } >> "${file}"
+}
 
-# One testfilters case: input -> pdftopdf -> Letter PDF.
-printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tinherited-user\tinherited-resources\t1\tmedia-size=letter\tpdftopdf\n' \
-  "${INPUT}" "${OUTPUT}" > "${CASES}"
+# check_case NAME INPUT: run INPUT through pdftopdf (testfilters harness,
+# Letter PDF output) and check that the inherited font survives.
+check_case() {
+  local name="$1" input="$2"
+  local cases="${WORKDIR}/${name}.txt" output="${WORKDIR}/${name}-out.pdf"
 
-"${TESTFILTERS}" "${CASES}"
+  printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tinherited-user\tinherited-resources\t1\tmedia-size=letter\tpdftopdf\n' \
+    "${input}" "${output}" > "${cases}"
 
-if [[ ! -s "${OUTPUT}" ]]; then
-  echo "pdftopdf produced no output" >&2
-  exit 1
-fi
+  "${TESTFILTERS}" "${cases}"
 
-# The inherited font must survive into the output.
-for needle in '/F1' '/Helvetica'; do
-  if ! grep -aq -- "${needle}" "${OUTPUT}"; then
-    echo "FAIL: ${needle} missing from pdftopdf output" >&2
+  if [[ ! -s "${output}" ]]; then
+    echo "FAIL (${name}): pdftopdf produced no output" >&2
     exit 1
   fi
-done
+
+  for needle in '/F1' '/Helvetica'; do
+    if ! grep -aq -- "${needle}" "${output}"; then
+      echo "FAIL (${name}): ${needle} missing from pdftopdf output" >&2
+      exit 1
+    fi
+  done
+}
+
+# Case 1: /Resources two levels up (page -> intermediate /Pages -> root
+# /Pages), so a lookup that only checks the direct parent fails.
+build_pdf "${WORKDIR}/two-levels.pdf" \
+  '<< /Type /Catalog /Pages 2 0 R >>' \
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> >>' \
+  '<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Count 1 >>' \
+  '<< /Type /Page /Parent 3 0 R /Contents 5 0 R >>' \
+  "<< /Length ${#CONTENT} >>"$'\nstream\n'"${CONTENT}"$'\nendstream' \
+  "${FONT}"
+check_case two-levels "${WORKDIR}/two-levels.pdf"
+
+# Case 2: a page with an annotation.  Pages with /Annots go through the
+# flattening step, which collects resources separately (page_ext_dict_cb).
+build_pdf "${WORKDIR}/annots.pdf" \
+  '<< /Type /Catalog /Pages 2 0 R >>' \
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> >>' \
+  '<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [6 0 R] >>' \
+  "<< /Length ${#CONTENT} >>"$'\nstream\n'"${CONTENT}"$'\nendstream' \
+  "${FONT}" \
+  '<< /Type /Annot /Subtype /Link /Rect [72 600 200 620] /Border [0 0 0] /A << /S /URI /URI (http://example.com) >> >>'
+check_case annots "${WORKDIR}/annots.pdf"
 
 echo "PASS: inherited /Resources preserved"
