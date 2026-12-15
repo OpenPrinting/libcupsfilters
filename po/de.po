@@ -70,4 +70,4 @@ msgstr "Hersteller und Modell"
 
 #: cupsfilters/bannertopdf.c:1325 cupsfilters/bannertopdf.c:1331
 msgid "Media Limits"
-msgstr "Druckbarer Bereich"
+msgstr "Bedruckbarer Bereich"
