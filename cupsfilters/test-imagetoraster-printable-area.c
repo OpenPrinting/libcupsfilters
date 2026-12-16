@@ -11,6 +11,10 @@
 // area.  The raster must still be the printable area, with the image at
 // the position requested by the "position" option.
 //
+// Also check that a small image printed with "print-scaling=none" at an edge
+// of the page does not get lost when it lies completely in the unprintable
+// margin. It must be moved to the edge of the printable area.
+//
 // Copyright © 2026 by OpenPrinting.
 //
 // Licensed under Apache License v2.0.  See the file "LICENSE" for more
@@ -206,11 +210,11 @@ write_png(const char *filename,		// I - File name
 
 //
 // 'printer_attrs()' - Printer with only A4 paper, 4 mm unprintable at the
-//                     top, no unprintable margins at the other edges.
+//                     top, the given margin at the other edges.
 //
 
 static ipp_t *				// O - Printer attributes
-printer_attrs(void)
+printer_attrs(int margin)		// I - Margin in 1/100 mm
 {
   ipp_t	*attrs = ippNew(),		// Printer attributes
 	*col,				// media-col value
@@ -226,10 +230,11 @@ printer_attrs(void)
   ippAddString(col, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-size-name", NULL,
 	       "iso_a4_210x297mm");
   ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-bottom-margin",
-		0);
-  ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-left-margin", 0);
+		margin);
+  ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-left-margin",
+		margin);
   ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-right-margin",
-		0);
+		margin);
   ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-top-margin",
 		400);
 
@@ -316,7 +321,7 @@ run_case(const char *dir,		// I - Directory for the files
   data.final_content_type = (char *)"application/vnd.cups-raster";
   data.copies             = 1;
   data.header             = &sample;
-  data.printer_attrs      = printer_attrs();
+  data.printer_attrs      = printer_attrs(0);
   data.logfunc            = log_func;
   data.num_options        = cupsAddOption("print-scaling", "fit", 0,
 					  &data.options);
@@ -489,6 +494,162 @@ run_case(const char *dir,		// I - Directory for the files
 
 
 //
+// 'run_margin_case()' - Print a 10x10 pixel image unscaled on a printer with
+//                       4 mm unprintable margins at all edges. The whole image
+//                       must be on the page, inside the printable area.
+//
+
+static int				// O - 1 if the case failed
+run_margin_case(const char *dir,	// I - Directory for the files
+                const char *position,	// I - "position" option
+                const char *orientation)// I - "orientation-requested" option
+{
+  char			input[1024],	// Input file
+			output[1024];	// Output file
+  cf_filter_data_t	data;		// Filter data
+  cups_page_header_t	sample,		// Page header settings
+			header;		// Page header of the output
+  cups_raster_t		*ras;		// Output raster stream
+  unsigned char		line[10];	// One line of output
+  int			infd,		// Input file
+			outfd,		// Output file
+			ret,		// Exit status of the filter
+			x, y,		// Current position
+			black = 0,	// Number of black pixels
+			failed = 0;	// Did the case fail?
+
+
+  snprintf(input, sizeof(input), "%s/in.png", dir);
+  snprintf(output, sizeof(output), "%s/out.ras", dir);
+
+  if (write_png(input, 10, 10))
+  {
+    printf("FAIL: margin, position=%s: unable to write the test image\n",
+	   position);
+    return (1);
+  }
+
+  memset(&sample, 0, sizeof(sample));
+  sample.HWResolution[0]  = 72;
+  sample.HWResolution[1]  = 72;
+  sample.cupsBitsPerColor = 8;
+  sample.cupsBitsPerPixel = 8;
+  sample.cupsColorOrder   = CUPS_ORDER_CHUNKED;
+  sample.cupsColorSpace   = CUPS_CSPACE_SW;
+  sample.cupsNumColors    = 1;
+
+  memset(&data, 0, sizeof(data));
+  data.content_type       = (char *)"image/png";
+  data.final_content_type = (char *)"application/vnd.cups-raster";
+  data.copies             = 1;
+  data.header             = &sample;
+  data.printer_attrs      = printer_attrs(400);
+  data.logfunc            = log_func;
+  data.num_options        = cupsAddOption("print-scaling", "none", 0,
+					  &data.options);
+  data.num_options        = cupsAddOption("media", "iso_a4_210x297mm",
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("position", position,
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("orientation-requested",
+					  orientation, data.num_options,
+					  &data.options);
+
+  if ((infd = open(input, O_RDONLY)) < 0)
+  {
+    perror(input);
+    return (1);
+  }
+  if ((outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0)
+  {
+    perror(output);
+    close(infd);
+    return (1);
+  }
+
+  ret = cfFilterImageToRaster(infd, outfd, 1, &data, NULL);
+  close(infd);
+  close(outfd);
+  cupsFreeOptions(data.num_options, data.options);
+  ippDelete(data.printer_attrs);
+
+  if (ret)
+  {
+    printf("FAIL: margin, position=%s, orientation=%s: "
+	   "cfFilterImageToRaster() returned %d\n", position, orientation, ret);
+    return (1);
+  }
+
+  if ((infd = open(output, O_RDONLY)) < 0)
+  {
+    perror(output);
+    return (1);
+  }
+
+  ras = cupsRasterOpen(infd, CUPS_RASTER_READ);
+  if (!cupsRasterReadHeader(ras, &header))
+  {
+    printf("FAIL: margin, position=%s, orientation=%s: no page in the "
+	   "output\n", position, orientation);
+    cupsRasterClose(ras);
+    close(infd);
+    return (1);
+  }
+
+  //
+  // Without scaling the raster is only as large as the image...
+  //
+
+  if (header.cupsWidth != 10 || header.cupsHeight != 10 ||
+      header.cupsBytesPerLine != sizeof(line))
+  {
+    printf("FAIL: margin, position=%s, orientation=%s: raster is %ux%u "
+	   "pixels, expected 10x10\n", position, orientation,
+	   header.cupsWidth, header.cupsHeight);
+    failed = 1;
+  }
+  else
+  {
+    for (y = 0; y < 10; y ++)
+      if (cupsRasterReadPixels(ras, line, sizeof(line)) == sizeof(line))
+	for (x = 0; x < 10; x ++)
+	  if (line[x] < 128)
+	    black ++;
+
+    if (black != 100)
+    {
+      printf("FAIL: margin, position=%s, orientation=%s: %d of 100 image "
+	     "pixels on the page\n", position, orientation, black);
+      failed = 1;
+    }
+  }
+
+  if (header.cupsImagingBBox[0] < TOP - 0.1 ||
+      header.cupsImagingBBox[1] < TOP - 0.1 ||
+      header.cupsImagingBBox[2] > PAGE_W + 1.0 - TOP ||
+      header.cupsImagingBBox[3] > PAGE_H + 1.0 - TOP)
+  {
+    printf("FAIL: margin, position=%s, orientation=%s: image at "
+	   "[%.2f %.2f %.2f %.2f], not in the printable area\n", position,
+	   orientation, header.cupsImagingBBox[0], header.cupsImagingBBox[1],
+	   header.cupsImagingBBox[2], header.cupsImagingBBox[3]);
+    failed = 1;
+  }
+
+  cupsRasterClose(ras);
+  close(infd);
+  unlink(input);
+  unlink(output);
+
+  if (!failed)
+    printf("PASS: margin, position=%s, orientation=%s\n", position,
+	   orientation);
+
+  return (failed);
+}
+
+
+//
 // 'main()' - Run the tests.
 //
 
@@ -498,6 +659,16 @@ main(void)
   char	dir[] = "/tmp/test-imagetoraster-XXXXXX";
 					// Directory for the files
   int	failed = 0;			// Any test failed?
+  size_t i, j;				// Looping vars
+  static const char * const positions[] =
+  {					// Positions at the edges
+    "top-left", "top", "top-right", "left", "right", "bottom-left", "bottom",
+    "bottom-right"
+  };
+  static const char * const orientations[] =
+  {					// Portrait, landscape, and reverse
+    "3", "4", "5", "6"
+  };
 
 
   if (!mkdtemp(dir))
@@ -523,6 +694,14 @@ main(void)
   failed |= run_case(dir, 200, 200, NULL, 2, 0);
   failed |= run_case(dir, 200, 200, "top", 2, 1);
   failed |= run_case(dir, 200, 200, "bottom", 2, -1);
+
+  //
+  // Image smaller than the unprintable margins...
+  //
+
+  for (i = 0; i < sizeof(orientations) / sizeof(orientations[0]); i ++)
+    for (j = 0; j < sizeof(positions) / sizeof(positions[0]); j ++)
+      failed |= run_margin_case(dir, positions[j], orientations[i]);
 
   rmdir(dir);
 
