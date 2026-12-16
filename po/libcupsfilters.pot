@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: libcupsfilters 2.2.1\n"
 "Report-Msgid-Bugs-To: https://github.com/OpenPrinting/libcupsfilters/issues\n"
-"POT-Creation-Date: 2026-12-15 17:01+0530\n"
+"POT-Creation-Date: 2026-12-16 18:49+0530\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,58 +17,68 @@ msgstr ""
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: cupsfilters/bannertopdf.c:808 cupsfilters/bannertopdf.c:811
+#: cupsfilters/bannertopdf.c:815 cupsfilters/bannertopdf.c:818
 msgid "unknown"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1212
+#: cupsfilters/bannertopdf.c:1219
 msgid "Printer"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1219
+#: cupsfilters/bannertopdf.c:1226
 msgid "Description"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1226
+#: cupsfilters/bannertopdf.c:1233
 msgid "Location"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1232
+#: cupsfilters/bannertopdf.c:1239
 msgid "Job ID"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1236
+#: cupsfilters/bannertopdf.c:1243
 msgid "Job Title"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1242
+#: cupsfilters/bannertopdf.c:1249
 msgid "Printed from"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1246
+#: cupsfilters/bannertopdf.c:1253
 msgid "Printed by"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1253
+#: cupsfilters/bannertopdf.c:1260
 msgid "Created at"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1260
+#: cupsfilters/bannertopdf.c:1267
 msgid "Printed at"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1266
+#: cupsfilters/bannertopdf.c:1273
 msgid "Billing Information\n"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1272
+#: cupsfilters/bannertopdf.c:1279
 msgid "Job UUID"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1318
+#: cupsfilters/bannertopdf.c:1325
 msgid "Make and Model"
 msgstr ""
 
-#: cupsfilters/bannertopdf.c:1325 cupsfilters/bannertopdf.c:1331
+#: cupsfilters/bannertopdf.c:1332 cupsfilters/bannertopdf.c:1339
 msgid "Media Limits"
+msgstr ""
+
+#: cupsfilters/bannertopdf.c:1334
+#, c-format
+msgid "%.2f x %.2f to %.2f x %.2f inches"
+msgstr ""
+
+#: cupsfilters/bannertopdf.c:1341
+#, c-format
+msgid "%.2f x %.2f to %.2f x %.2f cm"
 msgstr ""

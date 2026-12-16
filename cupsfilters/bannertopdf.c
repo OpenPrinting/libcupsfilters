@@ -1330,13 +1330,15 @@ generate_banner_pdf(banner_t *banner,
   if (banner->infos & INFO_IMAGEABLE_AREA)
   {
     info_linef(s, &font_context, dgettext("libcupsfilters", "Media Limits"),
-	      "%.2f x %.2f to %.2f x %.2f inches",
+	       dgettext("libcupsfilters",
+			"%.2f x %.2f to %.2f x %.2f inches"),
 	       media_limits[0] / 72.0,
 	       media_limits[1] / 72.0,
 	       media_limits[2] / 72.0,
 	       media_limits[3] / 72.0);
     info_linef(s, &font_context, dgettext("libcupsfilters", "Media Limits"),
-	      "%.2f x %.2f to %.2f x %.2f cm",
+	       dgettext("libcupsfilters",
+			"%.2f x %.2f to %.2f x %.2f cm"),
 	       media_limits[0] / 72.0 * 2.54,
 	       media_limits[1] / 72.0 * 2.54,
 	       media_limits[2] / 72.0 * 2.54,
