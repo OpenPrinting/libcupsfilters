@@ -176,6 +176,31 @@ static void	make_lut(cf_ib_t *, int, float, float);
 
 
 //
+// 'keep_visible()' - Make sure that an image which is not scaled to the page
+//                    does not completely disappear in an unprintable margin.
+//
+// An image which is only partially in the margin stays where it is and gets
+// cut. If less than one pixel of it would be left, it is moved to the edge of
+// the printable area.
+//
+
+static float				// O - New start position of the image
+keep_visible(float start,		// I - Start position of the image
+	     float size,		// I - Size of the image
+	     float area_start,		// I - Start of the printable area
+	     float area_end,		// I - End of the printable area
+	     float pixel)		// I - Size of one image pixel
+{
+  if (start + size < area_start + pixel)
+    return (area_start);
+  else if (start > area_end - pixel)
+    return (area_end - size);
+  else
+    return (start);
+}
+
+
+//
 // 'cfFilterImageToRaster()' - Filter function to convert many common image file
 //                             formats into CUPS Raster
 //
@@ -966,6 +991,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	float margin, cutoff;
 	margin = (1 + pdir * doc.XPosition) *
 		 (doc.PageLength - final_w * 72.0 / img->xppi) / 2;
+	margin = keep_visible(margin, final_w * 72.0 / img->xppi,
+			      doc.PageBottom, doc.PageTop, 72.0 / img->xppi);
 	if (margin >= doc.PageBottom)
 	  doc.PageBottom = margin;
 	else
@@ -981,6 +1008,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  final_w -= (margin - doc.PageTop) * img->xppi / 72.0;
 	margin = (1 + pdir * doc.YPosition) *
 		 (doc.PageWidth - final_h * 72.0 / img->yppi) / 2;
+	margin = keep_visible(margin, final_h * 72.0 / img->yppi,
+			      doc.PageLeft, doc.PageRight, 72.0 / img->yppi);
 	if (margin >= doc.PageLeft)
 	  doc.PageLeft = margin;
 	else
@@ -1000,6 +1029,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	float margin, cutoff;
 	margin = (1 + pdir * doc.YPosition) *
 		 (doc.PageLength - final_h * 72.0 / img->yppi) / 2;
+	margin = keep_visible(margin, final_h * 72.0 / img->yppi,
+			      doc.PageBottom, doc.PageTop, 72.0 / img->yppi);
 	if (margin >= doc.PageBottom)
 	  doc.PageBottom = margin;
 	else
@@ -1015,6 +1046,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  final_h -= (margin - doc.PageTop) * img->yppi / 72.0;
 	margin = (1 + pdir * doc.XPosition) *
 		 (doc.PageWidth - final_w * 72.0 / img->xppi) / 2;
+	margin = keep_visible(margin, final_w * 72.0 / img->xppi,
+			      doc.PageLeft, doc.PageRight, 72.0 / img->xppi);
 	if (margin >= doc.PageLeft)
 	  doc.PageLeft = margin;
 	else
@@ -1031,6 +1064,9 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
       }
       if (doc.PageBottom < 0) doc.PageBottom = 0;
       if (doc.PageLeft < 0) doc.PageLeft = 0;
+      // Rounding must not leave us without any pixel
+      if (final_w < 1) final_w = 1;
+      if (final_h < 1) final_h = 1;
       cf_image_t *img2 = cfImageCrop(img, posw, posh, final_w, final_h);
       cfImageClose(img);
       img = img2;
@@ -1246,6 +1282,15 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   // Compute the number of pages to print and the size of the image on each
   // page...
   //
+
+  if (!(xprint > 0.0 && yprint > 0.0 && xinches > 0.0 && yinches > 0.0))
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterImageToRaster: Invalid page or image dimensions.");
+    cfImageClose(img);
+    cupsFreeOptions(num_options, options);
+    return (1);
+  }
 
   xpages = ceil(xinches / xprint);
   ypages = ceil(yinches / yprint);
