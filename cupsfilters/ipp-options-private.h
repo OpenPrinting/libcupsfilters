@@ -236,6 +236,9 @@ typedef struct cf_filter_options_s	// All filter options in one structure
 					// "print-rendering-intent" value
   cf_filter_scaling_t print_scaling;	// "print-scaling" value
   int		printer_resolution[2];	// "printer-resolution" values (DPI)
+  bool		print_as_image;		// "print-as-image" / "PrintAsImage" value
+  int		print_as_image_resolution[2];
+					// "print-as-image-resolution" / "-dpi" (DPI)
   cf_filter_septype_t separator_type;	// "separator-sheets-type" value
   bool 		reverse_order;		// "output-order" value
   cups_media_t	separator_media;	// "separator-sheets" "media" or "media-col" value
@@ -262,6 +265,8 @@ typedef struct cf_filter_options_s	// All filter options in one structure
 
 extern bool		_cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo, int page);
 extern bool		_cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo, int page);
+extern bool		_cfFilterOptionsIsPrintAsImage(size_t num_options, cups_option_t *options, ipp_t *job_attrs);
+extern bool		_cfFilterOptionsParseResolution(const char *value, bool allow_bare_dpi, int *xdpi, int *ydpi);
 extern void		_cfFilterOptionsDelete(cf_filter_options_t *ippo);
 extern cf_filter_options_t  *_cfFilterOptionsCreate(cf_filter_data_t *data, size_t num_options, cups_option_t *options);
 
