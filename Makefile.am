@@ -155,7 +155,8 @@ check_SCRIPTS = \
 	cupsfilters/test-image-tiff-scanline.sh \
 	cupsfilters/test-image-jpeg-exif-orientation.sh \
 	cupsfilters/test-texttotext-copies.sh \
-	cupsfilters/test-ghostscript-adobe-reader-ps.sh
+	cupsfilters/test-ghostscript-adobe-reader-ps.sh \
+	cupsfilters/test-pdftopdf-print-as-image.sh
 
 check_PROGRAMS = \
 	testcmyk \
@@ -275,7 +276,8 @@ TESTS = \
 	cupsfilters/test-image-tiff-scanline.sh \
 	cupsfilters/test-image-jpeg-exif-orientation.sh \
 	cupsfilters/test-texttotext-copies.sh \
-	cupsfilters/test-ghostscript-adobe-reader-ps.sh
+	cupsfilters/test-ghostscript-adobe-reader-ps.sh \
+	cupsfilters/test-pdftopdf-print-as-image.sh
 
 #	testcmyk # fails as it opens some image.ppm which is nowerhe to be found.
 #	testimage # requires also some ppm file as argument
@@ -738,6 +740,7 @@ EXTRA_DIST += cupsfilters/test-pdftopdf-page-label.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-orientation.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-form-many-pages.c
 EXTRA_DIST += cupsfilters/test-pdftopdf-split-content-streams.c
+EXTRA_DIST += cupsfilters/test-pdftopdf-print-as-image.c
 EXTRA_DIST += cupsfilters/test-bannertopdf-unicode.c
 EXTRA_DIST += cupsfilters/test-ghostscript-ocr.c
 EXTRA_DIST += cupsfilters/test-image-tiff-scanline.c
