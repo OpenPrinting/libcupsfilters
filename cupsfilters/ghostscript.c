@@ -28,6 +28,7 @@
 #include <cupsfilters/filter.h>
 #include <cupsfilters/pdf.h>
 #include <cupsfilters/libcups2-private.h>
+#include "ipp-options-private.h"
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <signal.h>
@@ -1178,6 +1179,116 @@ gs_count_ps_pages(const char *filename)
 }
 
 //
+// 'raster_pdf_is_color()' - Determine whether raster-only / OCR PDF output
+//                           should use 24-bit RGB (`pdfimage24`/`pdfocr24`)
+//                           instead of 8-bit gray (`pdfimage8`/`pdfocr8`).
+//
+
+static int
+raster_pdf_is_color(ipp_t            *printer_attrs,
+		    ipp_t            *job_attrs,
+		    int              num_options,
+		    cups_option_t    *options,
+		    const gs_page_header *h)
+{
+  ipp_attribute_t *ipp_attr;
+  const char *val = NULL;
+
+  if (printer_attrs &&
+      (ipp_attr = ippFindAttribute(printer_attrs,
+				   "color-supported", IPP_TAG_ZERO)) != NULL)
+  {
+    if (!ippGetBoolean(ipp_attr, 0))
+      return (0);
+    return (h->cupsNumColors > 1);
+  }
+
+  // Without printer color capabilities, keep color unless the job explicitly
+  // requested a monochrome / grayscale / bi-level color mode.
+  if ((val = cupsGetOption("pwg-raster-document-type", num_options,
+			   options)) == NULL &&
+      (val = cupsGetOption("PwgRasterDocumentType", num_options,
+			   options)) == NULL &&
+      (val = cupsGetOption("color-space", num_options, options)) == NULL &&
+      (val = cupsGetOption("ColorSpace", num_options, options)) == NULL &&
+      (val = cupsGetOption("color-model", num_options, options)) == NULL &&
+      (val = cupsGetOption("ColorModel", num_options, options)) == NULL &&
+      (val = cupsGetOption("print-color-mode", num_options, options)) == NULL &&
+      (val = cupsGetOption("output-mode", num_options, options)) == NULL &&
+      (val = cupsGetOption("OutputMode", num_options, options)) == NULL &&
+      job_attrs)
+  {
+    if ((val = cfIPPAttrEnumValForPrinter(NULL, job_attrs,
+					  "print-color-mode")) == NULL)
+      val = cfIPPAttrEnumValForPrinter(NULL, job_attrs, "output-mode");
+  }
+
+  if (val &&
+      (!strcasecmp(val, "monochrome") ||
+       !strcasecmp(val, "auto-monochrome") ||
+       !strcasecmp(val, "process-monochrome") ||
+       !strcasecmp(val, "bi-level") ||
+       !strcasecmp(val, "process-bi-level") ||
+       !strncasecmp(val, "gray", 4) ||
+       !strncasecmp(val, "sgray", 5) ||
+       !strncasecmp(val, "black", 5) ||
+       !strncasecmp(val, "mono", 4) ||
+       !strcasecmp(val, "FastGray") ||
+       !strcasecmp(val, "ProcessFastGray")))
+    return (0);
+
+  return (1);
+}
+
+//
+// 'pdf_image_resolve_resolution()' - Resolve optional print-as-image DPI
+//                                    override into rx/ry.
+//
+
+static int
+pdf_image_resolve_resolution(cf_filter_data_t *data,
+			     int              num_options,
+			     cups_option_t    *options,
+			     int              *rx,
+			     int              *ry)
+{
+  const char *val = NULL;
+  char buf[256];
+  ipp_attribute_t *ipp_attr;
+
+  if ((val = cupsGetOption("print-as-image-resolution", num_options,
+			   options)) == NULL &&
+      (val = cupsGetOption("print-as-image-dpi", num_options,
+			   options)) == NULL &&
+      (val = cupsGetOption("PrintAsImageResolution", num_options,
+			   options)) == NULL)
+    val = cupsGetOption("PrintAsImageDPI", num_options, options);
+
+  if (!val && data && data->job_attrs)
+  {
+    if ((ipp_attr = ippFindAttribute(data->job_attrs,
+				     "print-as-image-resolution",
+				     IPP_TAG_ZERO)) != NULL ||
+	(ipp_attr = ippFindAttribute(data->job_attrs,
+				     "print-as-image-dpi",
+				     IPP_TAG_ZERO)) != NULL)
+    {
+      ippAttributeString(ipp_attr, buf, sizeof(buf));
+      val = buf;
+    }
+  }
+
+  if (!val &&
+      (val = getenv("IPP_PRINT_AS_IMAGE_RESOLUTION")) == NULL)
+    val = getenv("IPP_PRINT_AS_IMAGE_DPI");
+
+  if (val && _cfFilterOptionsParseResolution(val, true, rx, ry))
+    return (1);
+
+  return (0);
+}
+
+//
 // 'ghostscript_filter()' - Worker of cfFilterGhostscript(): Use
 //                          Ghostscript for print/scan data conversions
 //
@@ -1779,12 +1890,15 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
         n;
     const char *res_str = NULL;
     char c;
+    int allow_pclm = (!data->final_content_type ||
+		      (!strcasestr(data->final_content_type, "/pdf") &&
+		       !strcasestr(data->final_content_type, "/vnd.cups-pdf")));
 
     ipp_attr = NULL;
     if (outformat != CF_FILTER_OUT_FORMAT_PDF_OCR && // Never PCLm for OCR
-	(outformat == CF_FILTER_OUT_FORMAT_PCLM || // PCLm forced
+	(outformat == CF_FILTER_OUT_FORMAT_PCLM ||   // PCLm forced
 	 // PCLm supported according to printer IPP attributes
-	 (printer_attrs &&
+	 (allow_pclm && printer_attrs &&
 	  (ipp_attr =
 	   ippFindAttribute(printer_attrs, "pclm-source-resolution-supported",
 			    IPP_TAG_ZERO)) != NULL)))
@@ -1913,20 +2027,8 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 
       // Ghostscript output device and color/gray
 
-      n = 0;
-      if (printer_attrs)
-      {
-	if ((ipp_attr =
-	     ippFindAttribute(printer_attrs,
-			      "color-supported", IPP_TAG_ZERO)) != NULL &&
-	    ippGetBoolean(ipp_attr, 0))
-	  // Color printer, according to printer attributes
-	  n = 1;
-      }
-      else if (outformat == CF_FILTER_OUT_FORMAT_PDF_OCR)
-	// Scans: Without device capabilities keep the color of the input
-	n = 1;
-      raster_pdf_gray = !(n == 1 && h.cupsNumColors > 1);
+      raster_pdf_gray = !raster_pdf_is_color(printer_attrs, job_attrs,
+					     num_options, options, &h);
       if (outformat == CF_FILTER_OUT_FORMAT_PDF_OCR)
 	cupsArrayAdd(gs_args, strdup(raster_pdf_gray ? "-sDEVICE=pdfocr8" :
 				     "-sDEVICE=pdfocr24"));
@@ -2051,11 +2153,21 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
   h.MirrorPrint = CUPS_FALSE;
   h.Orientation = CUPS_ORIENT_0;
 
-  // Requested OCR resolution
+  // Requested OCR or print-as-image resolution
   if (ocr_active && ocr.resolution > 0)
   {
     h.HWResolution[0] = ocr.resolution;
     h.HWResolution[1] = ocr.resolution;
+  }
+  else if (outformat == CF_FILTER_OUT_FORMAT_PDF_IMAGE)
+  {
+    int rx = 0, ry = 0;
+
+    if (pdf_image_resolve_resolution(data, num_options, options, &rx, &ry))
+    {
+      h.HWResolution[0] = rx;
+      h.HWResolution[1] = ry;
+    }
   }
 
   // Copies made by Ghostscript itself (hardware-copies=false)?
@@ -2656,7 +2768,8 @@ cfFilterGhostscript(int inputfd,            // I - File descriptor input stream
 
   return (ghostscript_filter(inputfd, outputfd, inputseekable, data,
 			     outformat,
-			     outformat == CF_FILTER_OUT_FORMAT_PDF_OCR,
+			     outformat == CF_FILTER_OUT_FORMAT_PDF_OCR ||
+			     outformat == CF_FILTER_OUT_FORMAT_PDF_IMAGE,
 			     !parameters &&
 			     outformat == CF_FILTER_OUT_FORMAT_PDF_OCR));
 }
