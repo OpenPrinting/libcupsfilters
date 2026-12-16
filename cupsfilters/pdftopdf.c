@@ -19,6 +19,7 @@
 #include <cups/pwg.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <stdlib.h>
@@ -4073,6 +4074,262 @@ write_output(const char   *filename,	// I - Generated PDF file
 
 
 //
+// 'should_rasterize_output()' - Should cfFilterPDFToPDF() rasterize its output
+//                               PDF via "print-as-image"?
+//
+
+static bool
+should_rasterize_output(
+    const cf_filter_options_t *filter_options,
+    const cf_filter_data_t    *data)
+{
+  const char *t;
+
+  if (!filter_options || !filter_options->print_as_image)
+    return (false);
+
+  t = data ? data->final_content_type : NULL;
+  if (t &&
+      (strcasestr(t, "pwg-raster") ||
+       strcasestr(t, "/urf") ||
+       strcasestr(t, "vnd.cups-raster") ||
+       strcasestr(t, "/pclm") ||
+       strcasestr(t, "vnd.cups-pdf-ocr")))
+  {
+    if (data->logfunc)
+      data->logfunc(data->logdata, CF_LOGLEVEL_DEBUG,
+		    "cfFilterPDFToPDF: print-as-image skipped because final output format (%s) is already rasterized",
+		    t);
+    return (false);
+  }
+
+  return (true);
+}
+
+
+#ifndef HAVE_GHOSTSCRIPT
+//
+// 'copy_file_to_fd()' - Copy an entire file on disk to outputfd.
+//
+
+static int
+copy_file_to_fd(const char   *filename,
+		int          outputfd,
+		cf_logfunc_t log,
+		void         *ld)
+{
+  int		fd;
+  char		buf[8192];
+  ssize_t	n;
+
+  if ((fd = open(filename, O_RDONLY)) < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterPDFToPDF: Unable to open \"%s\": %s",
+		 filename, strerror(errno));
+    return (1);
+  }
+
+  while ((n = read(fd, buf, sizeof(buf))) > 0)
+  {
+    if (write_all(outputfd, buf, (size_t)n))
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterPDFToPDF: Unable to write rasterized PDF output");
+      close(fd);
+      return (1);
+    }
+  }
+
+  if (n < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterPDFToPDF: Unable to read \"%s\": %s",
+		 filename, strerror(errno));
+    close(fd);
+    return (1);
+  }
+
+  close(fd);
+  return (0);
+}
+#endif // !HAVE_GHOSTSCRIPT
+
+
+//
+// 'rasterize_pdf_file()' - Convert a prepared PDF file into a raster-only PDF.
+//
+
+static int
+rasterize_pdf_file(
+    const char                *in_pdf_file,
+    char                      *out_pdf_file,
+    size_t                    out_pdf_size,
+    const cf_filter_options_t *filter_options,
+    cf_filter_data_t          *data,
+    int                       num_options,
+    cups_option_t             *options)
+{
+  cf_logfunc_t	log = data->logfunc;
+  void		*ld = data->logdata;
+  int		infd = -1,
+		outfd = -1,
+		ret = 1;
+  struct stat	st;
+
+  out_pdf_file[0] = '\0';
+
+  if ((infd = open(in_pdf_file, O_RDONLY)) < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterPDFToPDF: Unable to open prepared PDF \"%s\" for print-as-image: %s",
+		 in_pdf_file, strerror(errno));
+    return (1);
+  }
+
+  if ((outfd = cupsCreateTempFd(NULL, NULL, out_pdf_file, out_pdf_size)) < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterPDFToPDF: Unable to create temporary file for print-as-image: %s",
+		 strerror(errno));
+    close(infd);
+    out_pdf_file[0] = '\0';
+    return (1);
+  }
+
+#ifdef HAVE_GHOSTSCRIPT
+  {
+    cf_filter_data_t		gs_data = *data;
+    cf_filter_out_format_t	outformat = CF_FILTER_OUT_FORMAT_PDF_IMAGE;
+
+    (void)filter_options;
+    gs_data.content_type = (char *)"application/pdf";
+    gs_data.final_content_type = (char *)"application/pdf";
+    gs_data.num_options = num_options;
+    gs_data.options = options;
+
+    if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		 "cfFilterPDFToPDF: Rasterizing PDF via cfFilterGhostscript (PDF_IMAGE)");
+
+    // cfFilterGhostscript() closes both infd and outfd.
+    ret = cfFilterGhostscript(infd, outfd, 1, &gs_data, &outformat);
+    infd = -1;
+    outfd = -1;
+  }
+#else
+  {
+    cf_filter_data_t		raster_data = *data;
+    cf_filter_data_t		pwg_data;
+    cf_filter_out_format_t	pdf_fmt = CF_FILTER_OUT_FORMAT_PDF;
+    cups_option_t		*raster_options = NULL;
+    int				raster_num_options = 0;
+    cups_option_t		*pwg_options = NULL;
+    int				pwg_num_options = 0;
+    ipp_t			*tmp_printer_attrs = NULL;
+    char			pwg_tempfile[1024];
+    int				pwg_outfd = -1;
+    int				pwg_infd = -1;
+
+    pwg_tempfile[0] = '\0';
+
+    for (int i = 0; i < num_options; i ++)
+      raster_num_options = cupsAddOption(options[i].name, options[i].value,
+					 raster_num_options, &raster_options);
+
+    if (filter_options->print_as_image_resolution[0] > 0 &&
+	filter_options->print_as_image_resolution[1] > 0)
+    {
+      char resbuf[64];
+
+      snprintf(resbuf, sizeof(resbuf), "%dx%ddpi",
+	       filter_options->print_as_image_resolution[0],
+	       filter_options->print_as_image_resolution[1]);
+      raster_num_options = cupsAddOption("printer-resolution", resbuf,
+					 raster_num_options, &raster_options);
+    }
+
+    if (!data->printer_attrs)
+    {
+      tmp_printer_attrs = ippNew();
+      if (tmp_printer_attrs)
+      {
+	ippAddBoolean(tmp_printer_attrs, IPP_TAG_PRINTER, "color-supported", 1);
+	raster_data.printer_attrs = tmp_printer_attrs;
+      }
+    }
+
+    raster_data.content_type = (char *)"application/pdf";
+    raster_data.final_content_type = (char *)"image/pwg-raster";
+    raster_data.job_attrs = NULL;
+    raster_data.num_options = raster_num_options;
+    raster_data.options = raster_options;
+
+    if ((pwg_outfd = cupsCreateTempFd(NULL, NULL, pwg_tempfile,
+				      sizeof(pwg_tempfile))) >= 0)
+    {
+      if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		   "cfFilterPDFToPDF: Rasterizing PDF via cfFilterPDFToRaster -> cfFilterPWGToPDF");
+      // cfFilterPDFToRaster() closes both infd and pwg_outfd.
+      ret = cfFilterPDFToRaster(infd, pwg_outfd, 1, &raster_data, NULL);
+      infd = -1;
+      pwg_outfd = -1;
+
+      if (ret == 0 && (pwg_infd = open(pwg_tempfile, O_RDONLY)) >= 0)
+      {
+	// cfFilterPDFToRaster() already applied color management; disable
+	// duplicate ICC embedding in cfFilterPWGToPDF() so multi-page PDFs
+	// receive /ColorSpace /DeviceRGB or /DeviceGray on every page.
+	pwg_num_options = cupsAddOption("cm-calibration", "true", 0,
+					&pwg_options);
+	pwg_data = raster_data;
+	pwg_data.content_type = (char *)"image/pwg-raster";
+	pwg_data.final_content_type = (char *)"application/pdf";
+	pwg_data.num_options = pwg_num_options;
+	pwg_data.options = pwg_options;
+
+	// cfFilterPWGToPDF() closes both pwg_infd and outfd.
+	ret = cfFilterPWGToPDF(pwg_infd, outfd, 1, &pwg_data, &pdf_fmt);
+	pwg_infd = -1;
+	outfd = -1;
+      }
+      else
+	ret = 1;
+    }
+
+    if (pwg_infd >= 0)
+      close(pwg_infd);
+    if (pwg_outfd >= 0)
+      close(pwg_outfd);
+    if (pwg_tempfile[0])
+      unlink(pwg_tempfile);
+    cupsFreeOptions(pwg_num_options, pwg_options);
+    cupsFreeOptions(raster_num_options, raster_options);
+    ippDelete(tmp_printer_attrs);
+  }
+#endif // HAVE_GHOSTSCRIPT
+
+  if (infd >= 0)
+    close(infd);
+  if (outfd >= 0)
+    close(outfd);
+
+  if (ret != 0 || stat(out_pdf_file, &st) != 0 || st.st_size == 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterPDFToPDF: print-as-image rasterization failed");
+    if (out_pdf_file[0])
+    {
+      unlink(out_pdf_file);
+      out_pdf_file[0] = '\0';
+    }
+    return (1);
+  }
+
+  return (0);
+}
+
+
+//
 // 'cfFilterPDFToPDF()' - Filter a PDF file and write the processed 
 //                      PDF to the output.
 //
@@ -4089,6 +4346,7 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
 
   // Temporary output file
   char          pdf_file[1024];
+  char          raster_pdf_file[1024];
 
   // Filter configuration and document state
   cf_filter_options_t *filter_options;
@@ -4097,6 +4355,7 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   // Copy/collation behaviour - Hardware(printer) dependent
   bool          device_collate;         // Is collating left to the device?
   int           device_copies;          // Copies delegated to the device
+  bool          rasterize;              // Rasterize output PDF ("print-as-image")?
 
   // General filter State
   int	          ret;                    // Return value 
@@ -4110,9 +4369,26 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   num_options = cfJoinJobOptionsAndAttrs(data, num_options, &options);
 
   filter_options = _cfFilterOptionsCreate(data, num_options, options);
+  if (!filter_options)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterPDFToPDF: Unable to allocate filter options");
+    cupsFreeOptions(num_options, options);
+    return (1);
+  }
 
+  rasterize = should_rasterize_output(filter_options, data);
   device_copies = get_device_copies(data, filter_options, num_options, options,
 				    &device_collate);
+#ifndef HAVE_GHOSTSCRIPT
+  // The PDFToRaster -> PWGToPDF fallback produces a PDFio file without plain
+  // xref shifting for %%PDFTOPDFNumCopies, so generate copies in software.
+  if (rasterize)
+  {
+    device_copies = 1;
+    device_collate = false;
+  }
+#endif // !HAVE_GHOSTSCRIPT
 
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
 	       "cfFilterPDFToPDF: copies: %d, device copies: %d, device collate: %s",
@@ -4162,8 +4438,29 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   if (prepare_documents(1, &file, filter_options, pdf_file, sizeof(pdf_file),
 			device_copies == 1, num_options, options, data))
   {
-    ret = write_output(pdf_file, outputfd, device_copies, device_collate, log, ld);
-    unlink(pdf_file);
+    if (rasterize)
+    {
+      ret = rasterize_pdf_file(pdf_file, raster_pdf_file,
+			       sizeof(raster_pdf_file), filter_options,
+			       data, num_options, options);
+      unlink(pdf_file);
+      if (ret == 0)
+      {
+#ifdef HAVE_GHOSTSCRIPT
+	ret = write_output(raster_pdf_file, outputfd, device_copies,
+			   device_collate, log, ld);
+#else
+	ret = copy_file_to_fd(raster_pdf_file, outputfd, log, ld);
+#endif // HAVE_GHOSTSCRIPT
+	unlink(raster_pdf_file);
+      }
+    }
+    else
+    {
+      ret = write_output(pdf_file, outputfd, device_copies, device_collate,
+			 log, ld);
+      unlink(pdf_file);
+    }
   }
   else
   {
