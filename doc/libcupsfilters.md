@@ -34,7 +34,9 @@ an underscore (`_cf`) are private and must not be used by applications.
 
 Filter functions return 0 on success and a non-zero value on error.
 Errors and progress messages are reported through the logging function
-supplied by the caller, not on the standard error output.
+supplied by the caller.  Some filter functions, such as
+[`cfFilterPDFToPDF`](@@), also write a few messages directly to the
+standard error output.
 
 
 ## Terms Used in This Document
@@ -94,6 +96,10 @@ command to compile it with GCC and run it:
 The `pkg-config` command provides the compiler flags
 (`pkg-config --cflags libcupsfilters`) and libraries
 (`pkg-config --libs libcupsfilters`) needed for the local system.
+Programs which also call CUPS API functions directly, like the later
+examples in this guide, must link against libcups too:
+
+    gcc -o program `pkg-config --cflags libcupsfilters cups` program.c `pkg-config --libs libcupsfilters cups`
 
 
 # Filter Functions
@@ -118,8 +124,11 @@ described below, and `parameters` points to optional settings which are
 specific to each filter function, or `NULL` if there are none.
 
 The filter function returns 0 on success and a non-zero value on error.
-It closes both `inputfd` and `outputfd` when it is done, so the caller
-must not use them afterwards.
+Most filter functions close `inputfd` and `outputfd` when they are
+done, but not all of them do: [`cfFilterPDFToPDF`](@@), for example,
+leaves both open on success.  A caller which owns the file descriptors
+should close them itself after the filter function returns, or run the
+filter function with [`cfFilterChain`](@@) or [`cfFilterPOpen`](@@).
 
 The following filter functions are available:
 
@@ -168,13 +177,16 @@ important fields are:
 - `iscanceledfunc`/`iscanceleddata`: The cancellation function and its
   data.
 
-Fields such as `printer`, `job_id`, `job_user`, and `job_title` are only
-used for log messages and banner pages and may be left empty.
+The `printer` field is used to find the printer's ICC profile through
+colord (see "Color Management" below), so set it when color management is
+wanted.  The `job_id`, `job_user`, and `job_title` fields are used for
+log messages and banner pages, and some filter functions write them
+into the output document.
 
 
 ## Logging
 
-Filter functions do not print messages themselves.  They call the
+Filter functions report their messages by calling the
 `logfunc` function of the filter data with a log level from
 [`cf_loglevel_t`](@@):
 
@@ -220,8 +232,9 @@ data.logdata = NULL;
 
 ## Canceling a Job
 
-Long-running filter functions check regularly whether the job has been
-canceled by calling the `iscanceledfunc` function of the filter data:
+Many filter functions check whether the job has been canceled, usually
+between pages, by calling the `iscanceledfunc` function of the filter
+data:
 
 ```c
 typedef int (*cf_filter_iscanceledfunc_t)(void *data);
@@ -229,7 +242,9 @@ typedef int (*cf_filter_iscanceledfunc_t)(void *data);
 
 The function receives the `iscanceleddata` field and returns 1 when the
 job is canceled.  The filter function then stops and returns.  Set
-`iscanceledfunc` to `NULL` if the job cannot be canceled.
+`iscanceledfunc` to `NULL` if the job cannot be canceled.  Not every
+filter function checks it, [`cfFilterPDFToPDF`](@@) for example runs
+until it is done.
 
 The [`cfCUPSIsCanceledFunc`](@@) function expects a pointer to an `int`
 variable which is set to a non-zero value to cancel the job, for example
@@ -260,10 +275,11 @@ data.iscanceleddata = &job_canceled;
 ```
 
 Install the signal handler with `sigaction` and without the
-`SA_RESTART` flag.  The filter functions notice the cancellation when a
-system call they are waiting in is interrupted by the signal, and with
-`SA_RESTART`, which the `signal` function sets on most systems, the
-system call is resumed instead.
+`SA_RESTART` flag.  Some filter functions, such as
+[`cfFilterGhostscript`](@@) while it waits for Ghostscript, only notice
+the cancellation when a system call they are waiting in is interrupted
+by the signal, and with `SA_RESTART`, which the `signal` function sets
+on most systems, the system call is resumed instead.
 
 
 ## Running a Chain of Filter Functions
@@ -434,7 +450,8 @@ declared in the `<cupsfilters/image.h>` and
 
 The [`cfImageOpen`](@@) function opens an image file and the
 [`cfImageOpenFP`](@@) function reads an image from an open `FILE`
-pointer:
+pointer.  `cfImageOpenFP` always closes the `FILE` pointer, also on
+error, so the caller must not call `fclose` on it:
 
 ```c
 cf_image_t *cfImageOpen(const char *filename,
@@ -571,8 +588,10 @@ The `raw_uri` argument is the URI of the printer, which may also be a
 DNS-SD service name URI as used by CUPS.  The `pattrs` argument lists the
 attributes to request, or `NULL` to request the attributes needed for
 driverless printing.  The `req_attrs` argument lists attributes which
-must be in the response, or `NULL` for none.  The requests are logged
-in the [`cf_get_printer_attributes_log`](@@) buffer, and setting `debug`
+must be in the response, or `NULL` for none.  When `pattrs` is `NULL`
+and `req_attrs` is `NULL` too, a built-in list of attributes needed for
+driverless printing is required instead.  The requests are logged
+in the `cf_get_printer_attributes_log` buffer, and setting `debug`
 to 1 also logs all received attributes.  The function returns `NULL` on
 error.  Free the returned attributes with `ippDelete` when they are no
 longer needed:

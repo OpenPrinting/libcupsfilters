@@ -524,7 +524,7 @@ span.string {
 <p>Filter functions do not depend on the CUPS scheduler. All information about the job and the printer is passed in a single data structure, so the same function can be called from a classic CUPS filter executable, from a Printer Application, or from any other program.</p>
 <h3 class="title" id="guidelines">Guidelines</h3>
 <p>The libcupsfilters API is a C API. Public functions use the <code>cf</code> prefix, for example <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a>, and public types use the <code>cf_</code> prefix, for example <a href="#cf_filter_data_t"><code>cf_filter_data_t</code></a>. Names starting with an underscore (<code>_cf</code>) are private and must not be used by applications.</p>
-<p>Filter functions return 0 on success and a non-zero value on error. Errors and progress messages are reported through the logging function supplied by the caller, not on the standard error output.</p>
+<p>Filter functions return 0 on success and a non-zero value on error. Errors and progress messages are reported through the logging function supplied by the caller. Some filter functions, such as <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a>, also write a few messages directly to the standard error output.</p>
 <h3 class="title" id="terms-used-in-this-document">Terms Used in This Document</h3>
 <p>A <em>Filter Function</em> is a function with the <a href="#cf_filter_function_t"><code>cf_filter_function_t</code></a> signature that converts print data from one format to another.</p>
 <p>A <em>Filter Chain</em> is a list of filter functions which are run one after the other, the output of each one feeding the input of the next one.</p>
@@ -554,7 +554,9 @@ span.string {
 <pre><code>gcc -o simple `pkg-config --cflags libcupsfilters` simple.c `pkg-config --libs libcupsfilters`
 ./simple &lt;input.pdf &gt;output.pdf
 </code></pre>
-<p>The <code>pkg-config</code> command provides the compiler flags (<code>pkg-config --cflags libcupsfilters</code>) and libraries (<code>pkg-config --libs libcupsfilters</code>) needed for the local system.</p>
+<p>The <code>pkg-config</code> command provides the compiler flags (<code>pkg-config --cflags libcupsfilters</code>) and libraries (<code>pkg-config --libs libcupsfilters</code>) needed for the local system. Programs which also call CUPS API functions directly, like the later examples in this guide, must link against libcups too:</p>
+<pre><code>gcc -o program `pkg-config --cflags libcupsfilters cups` program.c `pkg-config --libs libcupsfilters cups`
+</code></pre>
 <h2 class="title" id="filter-functions">Filter Functions</h2>
 <p>A filter function converts print data from one format to another. All filter functions in libcupsfilters use the same <a href="#cf_filter_function_t"><code>cf_filter_function_t</code></a> signature:</p>
 <pre><code class="language-c"><span class="reserved">typedef</span> <span class="reserved">int</span> (*cf_filter_function_t)(<span class="reserved">int</span> inputfd, <span class="reserved">int</span> outputfd,
@@ -563,7 +565,7 @@ span.string {
                                     <span class="reserved">void</span> *parameters);
 </code></pre>
 <p>The <code>inputfd</code> argument is the file descriptor to read the job data from and <code>outputfd</code> is the file descriptor to write the converted data to. The <code>inputseekable</code> argument is 1 if the input can be read more than once (for example a regular file) and 0 if it cannot (for example a pipe). The <code>data</code> argument points to the job and printer information described below, and <code>parameters</code> points to optional settings which are specific to each filter function, or <code>NULL</code> if there are none.</p>
-<p>The filter function returns 0 on success and a non-zero value on error. It closes both <code>inputfd</code> and <code>outputfd</code> when it is done, so the caller must not use them afterwards.</p>
+<p>The filter function returns 0 on success and a non-zero value on error. Most filter functions close <code>inputfd</code> and <code>outputfd</code> when they are done, but not all of them do: <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a>, for example, leaves both open on success. A caller which owns the file descriptors should close them itself after the filter function returns, or run the filter function with <a href="#cfFilterChain"><code>cfFilterChain</code></a> or <a href="#cfFilterPOpen"><code>cfFilterPOpen</code></a>.</p>
 <p>The following filter functions are available:</p>
 <table><thead><tr><th> Function</th>
 <th> Converts</th>
@@ -629,9 +631,9 @@ span.string {
 <li><p><code>iscanceledfunc</code>/<code>iscanceleddata</code>: The cancellation function and its data.</p>
 </li>
 </ul>
-<p>Fields such as <code>printer</code>, <code>job_id</code>, <code>job_user</code>, and <code>job_title</code> are only used for log messages and banner pages and may be left empty.</p>
+<p>The <code>printer</code> field is used to find the printer's ICC profile through colord (see &quot;Color Management&quot; below), so set it when color management is wanted. The <code>job_id</code>, <code>job_user</code>, and <code>job_title</code> fields are used for log messages and banner pages, and some filter functions write them into the output document.</p>
 <h3 class="title" id="logging">Logging</h3>
-<p>Filter functions do not print messages themselves. They call the <code>logfunc</code> function of the filter data with a log level from <a href="#cf_loglevel_t"><code>cf_loglevel_t</code></a>:</p>
+<p>Filter functions report their messages by calling the <code>logfunc</code> function of the filter data with a log level from <a href="#cf_loglevel_t"><code>cf_loglevel_t</code></a>:</p>
 <pre><code class="language-c"><span class="reserved">typedef</span> <span class="reserved">void</span> (*cf_logfunc_t)(<span class="reserved">void</span> *data, cf_loglevel_t level,
                              <span class="reserved">const</span> <span class="reserved">char</span> *message, ...);
 </code></pre>
@@ -660,10 +662,10 @@ data.logfunc = my_log;
 data.logdata = NULL;
 </code></pre>
 <h3 class="title" id="canceling-a-job">Canceling a Job</h3>
-<p>Long-running filter functions check regularly whether the job has been canceled by calling the <code>iscanceledfunc</code> function of the filter data:</p>
+<p>Many filter functions check whether the job has been canceled, usually between pages, by calling the <code>iscanceledfunc</code> function of the filter data:</p>
 <pre><code class="language-c"><span class="reserved">typedef</span> <span class="reserved">int</span> (*cf_filter_iscanceledfunc_t)(<span class="reserved">void</span> *data);
 </code></pre>
-<p>The function receives the <code>iscanceleddata</code> field and returns 1 when the job is canceled. The filter function then stops and returns. Set <code>iscanceledfunc</code> to <code>NULL</code> if the job cannot be canceled.</p>
+<p>The function receives the <code>iscanceleddata</code> field and returns 1 when the job is canceled. The filter function then stops and returns. Set <code>iscanceledfunc</code> to <code>NULL</code> if the job cannot be canceled. Not every filter function checks it, <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a> for example runs until it is done.</p>
 <p>The <a href="#cfCUPSIsCanceledFunc"><code>cfCUPSIsCanceledFunc</code></a> function expects a pointer to an <code>int</code> variable which is set to a non-zero value to cancel the job, for example from a signal handler:</p>
 <pre><code class="language-c"><span class="reserved">static</span> <span class="reserved">int</span> job_canceled = <span class="number">0</span>;
 
@@ -687,7 +689,7 @@ sigaction(SIGTERM, &amp;action, NULL);
 data.iscanceledfunc = cfCUPSIsCanceledFunc;
 data.iscanceleddata = &amp;job_canceled;
 </code></pre>
-<p>Install the signal handler with <code>sigaction</code> and without the <code>SA_RESTART</code> flag. The filter functions notice the cancellation when a system call they are waiting in is interrupted by the signal, and with <code>SA_RESTART</code>, which the <code>signal</code> function sets on most systems, the system call is resumed instead.</p>
+<p>Install the signal handler with <code>sigaction</code> and without the <code>SA_RESTART</code> flag. Some filter functions, such as <a href="#cfFilterGhostscript"><code>cfFilterGhostscript</code></a> while it waits for Ghostscript, only notice the cancellation when a system call they are waiting in is interrupted by the signal, and with <code>SA_RESTART</code>, which the <code>signal</code> function sets on most systems, the system call is resumed instead.</p>
 <h3 class="title" id="running-a-chain-of-filter-functions">Running a Chain of Filter Functions</h3>
 <p>The <a href="#cfFilterChain"><code>cfFilterChain</code></a> filter function runs several filter functions one after the other, each one reading the output of the previous one. Its <code>parameters</code> argument is a CUPS array of <a href="#cf_filter_filter_in_chain_t"><code>cf_filter_filter_in_chain_t</code></a> entries, each holding a filter function, its parameters, and a name used in log messages. The array must not be sorted, the filter functions are run in the order in which they were added.</p>
 <p>The following example converts PDF to PWG Raster by running <a href="#cfFilterPDFToPDF"><code>cfFilterPDFToPDF</code></a> and then <a href="#cfFilterGhostscript"><code>cfFilterGhostscript</code></a>:</p>
@@ -772,7 +774,7 @@ printf(<span class="string">&quot;%ux%u pixels, %u dpi, %u bits per color, %s\n&
 <h2 class="title" id="images-and-color">Images and Color</h2>
 <p>The image functions read PNG, JPEG, TIFF, and JPEG XL files (depending on the libraries libcupsfilters was built with) and give access to their pixels in the color space a filter needs. The color management functions find the ICC profile to use for a printer. The functions are declared in the <code>&lt;cupsfilters/image.h&gt;</code> and <code>&lt;cupsfilters/colormanager.h&gt;</code> header files.</p>
 <h3 class="title" id="reading-images">Reading Images</h3>
-<p>The <a href="#cfImageOpen"><code>cfImageOpen</code></a> function opens an image file and the <a href="#cfImageOpenFP"><code>cfImageOpenFP</code></a> function reads an image from an open <code>FILE</code> pointer:</p>
+<p>The <a href="#cfImageOpen"><code>cfImageOpen</code></a> function opens an image file and the <a href="#cfImageOpenFP"><code>cfImageOpenFP</code></a> function reads an image from an open <code>FILE</code> pointer. <code>cfImageOpenFP</code> always closes the <code>FILE</code> pointer, also on error, so the caller must not call <code>fclose</code> on it:</p>
 <pre><code class="language-c">cf_image_t *cfImageOpen(<span class="reserved">const</span> <span class="reserved">char</span> *filename,
                         cf_icspace_t primary,
                         cf_icspace_t secondary,
@@ -836,7 +838,7 @@ cfImageClose(img);
                               <span class="reserved">int</span> req_attrs_size,
                               <span class="reserved">int</span> debug);
 </code></pre>
-<p>The <code>raw_uri</code> argument is the URI of the printer, which may also be a DNS-SD service name URI as used by CUPS. The <code>pattrs</code> argument lists the attributes to request, or <code>NULL</code> to request the attributes needed for driverless printing. The <code>req_attrs</code> argument lists attributes which must be in the response, or <code>NULL</code> for none. The requests are logged in the <a href="#cf_get_printer_attributes_log"><code>cf_get_printer_attributes_log</code></a> buffer, and setting <code>debug</code> to 1 also logs all received attributes. The function returns <code>NULL</code> on error. Free the returned attributes with <code>ippDelete</code> when they are no longer needed:</p>
+<p>The <code>raw_uri</code> argument is the URI of the printer, which may also be a DNS-SD service name URI as used by CUPS. The <code>pattrs</code> argument lists the attributes to request, or <code>NULL</code> to request the attributes needed for driverless printing. The <code>req_attrs</code> argument lists attributes which must be in the response, or <code>NULL</code> for none. When <code>pattrs</code> is <code>NULL</code> and <code>req_attrs</code> is <code>NULL</code> too, a built-in list of attributes needed for driverless printing is required instead. The requests are logged in the <code>cf_get_printer_attributes_log</code> buffer, and setting <code>debug</code> to 1 also logs all received attributes. The function returns <code>NULL</code> on error. Free the returned attributes with <code>ippDelete</code> when they are no longer needed:</p>
 <pre><code class="language-c">ipp_t *printer_attrs;
 
 printer_attrs = cfGetPrinterAttributes(<span class="string">&quot;ipp://printer.local/ipp/print&quot;</span>,
