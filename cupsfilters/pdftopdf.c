@@ -3734,6 +3734,13 @@ prepare_documents(
 
       for (i = p.num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
+	if (data->iscanceledfunc && (data->iscanceledfunc)(data->iscanceleddata))
+	{
+	  if (p.logfunc)
+	    p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Job canceled");
+	  goto done;
+	}
+
 	if (outpage->input[0])
 	{
 	  if (!pdfioPageCopy(p.pdf, outpage->input[0]))
@@ -3786,6 +3793,13 @@ prepare_documents(
       for (i = p.num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
 	pdfio_rect_t	input_media;	// Input page dimensions
+
+	if (data->iscanceledfunc && (data->iscanceledfunc)(data->iscanceleddata))
+	{
+	  if (p.logfunc)
+	    p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Job canceled");
+	  goto done;
+	}
 
 	// Create a page dictionary that merges the resources from each of the
 	// input pages...
@@ -4189,8 +4203,10 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   }
   else
   {
-    if (log) log(ld, CF_LOGLEVEL_ERROR,
-		 "cfFilterPDFToPDF: Unable to prepare the document");
+    if (log && (!data->iscanceledfunc ||
+		!(data->iscanceledfunc)(data->iscanceleddata)))
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterPDFToPDF: Unable to prepare the document");
     ret = 1;
   }
 

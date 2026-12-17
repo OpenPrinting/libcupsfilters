@@ -1,6 +1,9 @@
 # CHANGES - OpenPrinting libcupsfilters v2.2.1 - 2026-08-11
 ## CHANGES IN V2.3b1 (TBA)
 
+- `cfFilterPDFToPDF()`: Check whether the job got canceled before each
+  output page and stop then, it did not check this at all before.
+- CI test `test-pdftopdf-cancel` for the above.
 - `cfFilterGhostscript()`: New output format `CF_FILTER_OUT_FORMAT_PDF_OCR`
   (searchable PDF), also selected by a `final_content_type` containing
   "ocr", to turn scans (raster-only PDF or PostScript from IPP

@@ -164,6 +164,7 @@ check_PROGRAMS = \
 	test-texttotext-ff-overflow \
 	test-rastertopwg-cancel \
 	test-imagetoraster-printable-area \
+	test-pdftopdf-cancel \
 	testfilters
 
 TESTS = \
@@ -187,6 +188,7 @@ TESTS = \
 	test-texttotext-ff-overflow \
 	test-rastertopwg-cancel \
 	test-imagetoraster-printable-area \
+	test-pdftopdf-cancel \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
@@ -433,6 +435,15 @@ test_texttotext_ff_overflow_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_texttotext_ff_overflow_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_pdftopdf_cancel_SOURCES = \
+	cupsfilters/test-pdftopdf-cancel.c
+test_pdftopdf_cancel_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_pdftopdf_cancel_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
