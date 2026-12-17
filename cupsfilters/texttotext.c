@@ -1168,8 +1168,10 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	   page += (reverse_order ? -1 : 1))
       {
 	p = (char *)cupsArrayGetElement(page_array, page - 1);
-	if (log) log(ld, CF_LOGLEVEL_INFO,
-		     "cfFilterTextToText: %d %d", page, (collate ? 1 : num_copies));
+	if (log) log(ld, CF_LOGLEVEL_CONTROL,
+		     "PAGE: %d %d", page, (collate ? 1 : num_copies));
+	if (p)
+	  cupsFilePuts(outputfp, p);
       }
     // Clean up
     for (page = 0; page < num_pages; page ++)
