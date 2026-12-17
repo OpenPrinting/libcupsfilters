@@ -31,8 +31,6 @@
 
 #define MAX_VISITED 20
 
-static int              Verbosity = 0;
-
 #define XFORM_TEXT_SIZE         10.0    // Point size of plain text output
 #define XFORM_TEXT_HEIGHT       12.0    // Point height of plain text output
 #define XFORM_TEXT_WIDTH        0.6     // Width of monospaced characters
@@ -1458,7 +1456,7 @@ prepare_pages(
           outpage->pdf           = p->pdf;
           outpage->input[layout] = pdfioFileGetPage(d->pdf, (size_t)(page - d->first_page));
 
-          if (Verbosity && p->logfunc)
+          if (p->logfunc)
 	    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Using page %d (%p) of document %d, cell=%u/%u, current=%u", page, (void *)outpage->input[layout], (int)(d - documents + 1), (unsigned)layout + 1, (unsigned)p->num_layout, (unsigned)current);
 
           layout ++;
@@ -2970,7 +2968,7 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
 		    cell->y1 + 0.5 * (cheight - final_iheight * scaling));
   matrix_concat(cm, translate_m, cm);
 
-  if (Verbosity && p->logfunc)
+  if (p->logfunc)
     p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Page %u, cell %u/%u, cm=[%g %g %g %g %g %g], input=%p", (unsigned)(outpage - p->outpages + 1), (unsigned)layout + 1, (unsigned)p->num_layout, cm[0][0], cm[0][1], cm[1][0], cm[1][1], cm[2][0], cm[2][1], (void *)outpage->input[layout]);
 
 
@@ -3381,7 +3379,7 @@ prepare_documents(
   for (i = num_documents, d = documents, document = 1, page = 1; i > 0; i --, d ++, document ++)
   {
     p.document = document;
-    if (Verbosity && p.logfunc)
+    if (p.logfunc)
       p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Preparing document %d: '%s' (%s)", document, d->filename, d->format);
 
     if (!strcmp(d->format, "application/pdf"))
@@ -3390,7 +3388,7 @@ prepare_documents(
       d->pdf_filename = d->filename;
     }
 
-    if (Verbosity && p.logfunc)
+    if (p.logfunc)
       p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Opening prepared document %d: '%s'.", document, d->pdf_filename);
 
     if ((d->pdf = pdfioFileOpen(d->pdf_filename, pdfio_password_cb, &document, pdfio_error_cb, &p)) == NULL)
@@ -3514,7 +3512,7 @@ prepare_documents(
        
        	if ((resdict = page_get_resources(flattened_page->input[pg])) != NULL)
 	    pdfioDictIterateKeys(resdict, (pdfio_dict_cb_t)page_ext_dict_cb, flattened_page);
-        else if (Verbosity && p.logfunc)
+        else if (p.logfunc)
           p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: No Resources for page %u.", (unsigned)pg);
 
 	flattened_page->output = NULL;
@@ -3559,7 +3557,7 @@ prepare_documents(
       d->last_page  = page + (int)pdfioFileGetNumPages(d->pdf) - 1;
     }
 
-    if (Verbosity && p.logfunc)
+    if (p.logfunc)
       p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Document %d: pages %d to %d.", document, d->first_page, d->last_page);
 
     while (page <= d->last_page)
@@ -3780,7 +3778,7 @@ prepare_documents(
   	!p.has_annotations)
     {
       // Simple path - no layout/scaling/rotation of pages so we can just copy the pages quickly.
-      if (Verbosity && p.logfunc)
+      if (p.logfunc)
 	p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Doing fast copy of pages.");
 
       for (i = p.num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
@@ -3831,7 +3829,7 @@ prepare_documents(
       pdfio_obj_t *label_font = options->page_label[0] ?
           pdfioFileCreateFontObjFromBase(p.pdf, "Helvetica") : NULL;
 
-      if (Verbosity && p.logfunc)
+      if (p.logfunc)
 	p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Doing full layout of %u pages.", (unsigned)p.num_outpages);
 
       for (i = p.num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
@@ -3840,7 +3838,7 @@ prepare_documents(
 
 	// Create a page dictionary that merges the resources from each of the
 	// input pages...
-	if (Verbosity && p.logfunc)
+	if (p.logfunc)
 	  p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Laying out page %u/%u.", (unsigned)(outpage - p.outpages + 1), (unsigned)p.num_outpages);
 
 	outpage->media = p.media;
@@ -3897,7 +3895,7 @@ prepare_documents(
 
           if ((resdict = page_get_resources(outpage->input[layout])) != NULL)
 	    pdfioDictIterateKeys(resdict, (pdfio_dict_cb_t)page_dict_cb, outpage);
-          else if (Verbosity && p.logfunc)
+          else if (p.logfunc)
             p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: No Resources for cell %u.", (unsigned)layout);
 	}
 
