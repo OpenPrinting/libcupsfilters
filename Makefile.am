@@ -313,6 +313,7 @@ libcupsfilters_la_SOURCES = \
 	cupsfilters/universal.c \
 	$(pkgfiltersinclude_DATA)
 libcupsfilters_la_LIBADD = \
+	$(LTLIBINTL) \
 	$(FONTCONFIG_LIBS) \
 	$(CUPS_LIBS) \
 	$(LCMS_LIBS) \
@@ -324,6 +325,7 @@ libcupsfilters_la_LIBADD = \
 	$(TIFF_LIBS) \
 	-lm
 libcupsfilters_la_CFLAGS = \
+	-DLOCALEDIR=\"$(localedir)\" \
 	-I$(srcdir)/cupsfilters/fontembed/ \
 	$(FONTCONFIG_CFLAGS) \
 	$(CUPS_CFLAGS) \
@@ -667,7 +669,7 @@ install-data-hook:
 uninstall-hook:
 	$(RM) $(DESTDIR)$(pkgcharsetdir)/pdf.utf-8
 
-SUBDIRS =
+SUBDIRS = po
 
 # =============================================================================
 # Downstream Debian autopkgtest harness (DESTDIR staging)
