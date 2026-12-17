@@ -34,9 +34,7 @@ an underscore (`_cf`) are private and must not be used by applications.
 
 Filter functions return 0 on success and a non-zero value on error.
 Errors and progress messages are reported through the logging function
-supplied by the caller.  Some filter functions, such as
-[`cfFilterPDFToPDF`](@@), also write a few messages directly to the
-standard error output.
+supplied by the caller, not on the standard error output.
 
 
 ## Terms Used in This Document
@@ -124,11 +122,8 @@ described below, and `parameters` points to optional settings which are
 specific to each filter function, or `NULL` if there are none.
 
 The filter function returns 0 on success and a non-zero value on error.
-Most filter functions close `inputfd` and `outputfd` when they are
-done, but not all of them do: [`cfFilterPDFToPDF`](@@), for example,
-leaves both open on success.  A caller which owns the file descriptors
-should close them itself after the filter function returns, or run the
-filter function with [`cfFilterChain`](@@) or [`cfFilterPOpen`](@@).
+It closes both `inputfd` and `outputfd` when it is done, so the caller
+must not use them afterwards.
 
 The following filter functions are available:
 
@@ -186,7 +181,7 @@ into the output document.
 
 ## Logging
 
-Filter functions report their messages by calling the
+Filter functions do not print messages themselves.  They call the
 `logfunc` function of the filter data with a log level from
 [`cf_loglevel_t`](@@):
 
@@ -232,8 +227,8 @@ data.logdata = NULL;
 
 ## Canceling a Job
 
-Many filter functions check whether the job has been canceled, usually
-between pages, by calling the `iscanceledfunc` function of the filter
+Filter functions check whether the job has been canceled, usually
+before each page, by calling the `iscanceledfunc` function of the filter
 data:
 
 ```c
@@ -242,9 +237,7 @@ typedef int (*cf_filter_iscanceledfunc_t)(void *data);
 
 The function receives the `iscanceleddata` field and returns 1 when the
 job is canceled.  The filter function then stops and returns.  Set
-`iscanceledfunc` to `NULL` if the job cannot be canceled.  Not every
-filter function checks it, [`cfFilterPDFToPDF`](@@) for example runs
-until it is done.
+`iscanceledfunc` to `NULL` if the job cannot be canceled.
 
 The [`cfCUPSIsCanceledFunc`](@@) function expects a pointer to an `int`
 variable which is set to a non-zero value to cancel the job, for example
