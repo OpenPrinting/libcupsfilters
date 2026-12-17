@@ -1,6 +1,9 @@
 # CHANGES - OpenPrinting libcupsfilters v2.2.1 - 2026-08-11
 ## CHANGES IN V2.3b1 (TBA)
 
+- `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`: Send all messages to the
+  log function of the caller, they wrote many of them directly to the
+  standard error output.
 - `cfFilterGhostscript()`: New output format `CF_FILTER_OUT_FORMAT_PDF_OCR`
   (searchable PDF), also selected by a `final_content_type` containing
   "ocr", to turn scans (raster-only PDF or PostScript from IPP
