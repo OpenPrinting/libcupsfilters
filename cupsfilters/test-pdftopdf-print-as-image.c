@@ -13,7 +13,9 @@
 //   mono           cfFilterPDFToPDF() with print-as-image=true print-color-mode=monochrome
 //   dpi150         cfFilterPDFToPDF() with print-as-image=true print-as-image-dpi=150
 //   dpi300         cfFilterPDFToPDF() with print-as-image=true print-as-image-resolution=300dpi
-//   copies         cfFilterPDFToPDF() with print-as-image=true copies=3
+//   copies            cfFilterPDFToPDF() with print-as-image=true copies=3
+//   vnd-cups-pdf-copies cfFilterPDFToPDF() with vnd.cups-pdf, print-as-image=true, copies=3
+//   vnd-cups-pdf-1copy  cfFilterPDFToPDF() with vnd.cups-pdf, print-as-image=true, copies=1
 //   pclm-printer   cfFilterPDFToPDF() with PCLm-capable printer_attrs -> PDF target
 //   raster-target  cfFilterPDFToPDF() with print-as-image=true -> image/pwg-raster
 //   universal-off  cfFilterUniversal() application/pdf -> application/pdf (default)
@@ -172,6 +174,20 @@ main(int argc, char *argv[])
   else if (!strcmp(mode, "copies"))
   {
     data.copies = 3;
+    data.num_options = cupsAddOption("print-as-image", "true",
+				     data.num_options, &data.options);
+  }
+  else if (!strcmp(mode, "vnd-cups-pdf-copies"))
+  {
+    data.copies = 3;
+    data.final_content_type = (char *)"application/vnd.cups-pdf";
+    data.num_options = cupsAddOption("print-as-image", "true",
+				     data.num_options, &data.options);
+  }
+  else if (!strcmp(mode, "vnd-cups-pdf-1copy"))
+  {
+    data.copies = 1;
+    data.final_content_type = (char *)"application/vnd.cups-pdf";
     data.num_options = cupsAddOption("print-as-image", "true",
 				     data.num_options, &data.options);
   }
