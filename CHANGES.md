@@ -6,7 +6,6 @@
   when done, like all the other filter functions, so that a caller
   passing a pipe gets the end of the data.
 - CI test `test-filter-close-fds` for the above.
-
 - `cfFilterGhostscript()`: New output format `CF_FILTER_OUT_FORMAT_PDF_OCR`
   (searchable PDF), also selected by a `final_content_type` containing
   "ocr", to turn scans (raster-only PDF or PostScript from IPP
