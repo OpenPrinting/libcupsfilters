@@ -2095,12 +2095,14 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
     cmsCloseProfile(doc.colorProfile);
 
   cupsRasterClose(ras);
+  close(inputfd);
   fclose(outputfp);
 
   return (Page == 0);
 
 error:
   cupsRasterClose(ras);
+  close(inputfd);
   fclose(outputfp);
 
   return (ret);
