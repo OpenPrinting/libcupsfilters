@@ -546,8 +546,10 @@ _cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
       ippo->booklet = CF_PDFTOPDF_BOOKLET_ON;
     else if (strcasecmp(value, "no") &&
              strcasecmp(value, "false") &&
-             strcasecmp(value, "none"))
-      fprintf(stderr, "cfFilterPDFToPDF: Unsupported booklet value %s, using booklet off", value);
+             strcasecmp(value, "none") &&
+             data && data->logfunc)
+      data->logfunc(data->logdata, CF_LOGLEVEL_WARN,
+		    "cfFilterPDFToPDF: Unsupported booklet value %s, using booklet off", value);
   }
 
   if ((value = get_option("booklet-signature", num_options, options)) != NULL)
@@ -555,8 +557,9 @@ _cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
     intvalue = atoi(value);
     if (intvalue > 0)
       ippo->booklet_signature = intvalue;
-    else
-      fprintf(stderr, "cfFilterPDFToPDF: Unsupported booklet-signature value %s, using all pages", value);
+    else if (data && data->logfunc)
+      data->logfunc(data->logdata, CF_LOGLEVEL_WARN,
+		    "cfFilterPDFToPDF: Unsupported booklet-signature value %s, using all pages", value);
   }
 
   if ((value = get_option("job-error-sheet", num_options, options)) != NULL)

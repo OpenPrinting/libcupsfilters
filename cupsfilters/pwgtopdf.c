@@ -767,7 +767,8 @@ get_calibration_array(pdfio_file_t *pdf,
                       double wp[],
                       double gamma[],
                       double matrix[],
-                      double bp[])
+                      double bp[],
+		      pwgtopdf_doc_t *doc)
 { 
   if ((!strcmp("/CalGray", color_space) && matrix != NULL) || 
       wp == NULL)
@@ -784,16 +785,16 @@ get_calibration_array(pdfio_file_t *pdf,
   pdfioArrayAppendNumber(whitepoint_array, wp[2]);
   pdfioDictSetArray(calDict, "WhitePoint", whitepoint_array);
 
-  fprintf(stderr, "the value of color_space is %s", color_space);
+  if (doc->logfunc)
+    doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
+		 "cfFilterPWGToPDF: Calibration color space is %s", color_space);
   // Gamma 
   if (!strcmp("CalGray", color_space) && gamma != NULL)
   {
-    fprintf(stderr, "Goes in this Gamma1");
     pdfioDictSetNumber(calDict, "Gamma", gamma[0]);
   }
   else if (!strcmp("CalRGB", color_space) && gamma != NULL) 
   {
-    fprintf(stderr, "Goes in this Gamma2");
     pdfio_array_t *gamma_array = pdfioArrayCreate(pdf);
     if (gamma_array)
     {
@@ -808,7 +809,6 @@ get_calibration_array(pdfio_file_t *pdf,
 
   if (bp != NULL)
   {
-    fprintf(stderr, "Goes in this BlackPoint1");
     pdfio_array_t *bp_array = pdfioArrayCreate(pdf);
     if (bp_array)
     {
@@ -822,7 +822,6 @@ get_calibration_array(pdfio_file_t *pdf,
   // Matrix
   if (strcmp(color_space, "CalRGB") == 0 && matrix != NULL)
   {
-    fprintf(stderr, "Goes in this Matrix1");
     pdfio_array_t *matrix_array = pdfioArrayCreate(pdf);
     if (matrix_array)
     {
@@ -843,9 +842,10 @@ get_cal_rgb_array(pdfio_file_t *pdf,
 		  double wp[3],
 		  double gamma[3],
 		  double matrix[9],
-		  double bp[3])
+		  double bp[3],
+		  pwgtopdf_doc_t *doc)
 {
-  pdfio_array_t *ret = get_calibration_array(pdf, "CalRGB", wp, gamma, matrix, bp);
+  pdfio_array_t *ret = get_calibration_array(pdf, "CalRGB", wp, gamma, matrix, bp, doc);
   return ret;
 }
 
@@ -853,9 +853,10 @@ static pdfio_array_t*
 get_cal_gray_array(pdfio_file_t *pdf,
 		   double wp[3],
 		   double gamma[1],
-		   double bp[3])
+		   double bp[3],
+		   pwgtopdf_doc_t *doc)
 {
-  pdfio_array_t *ret = get_calibration_array(pdf, "CalGray", wp, gamma, 0, bp);
+  pdfio_array_t *ret = get_calibration_array(pdf, "CalGray", wp, gamma, 0, bp, doc);
   return ret;
 }
 
@@ -959,8 +960,9 @@ make_pclm_strips(pdfio_file_t *pdf,     // I - QPDF object
 
     if(ret != NULL)
       strips[i] = ret;
-    else
-      fprintf(stderr, "ERROR: strip values are blank");
+    else if (doc->logfunc)
+      doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
+		   "cfFilterPWGToPDF: strip values are blank");
   }
   return strips;
 }
@@ -1046,14 +1048,14 @@ make_image(pdfio_file_t *pdf,
 	    pdfio_array_t *gray_array = get_cal_gray_array(pdf, 
 			    			           cfCmWhitePointSGray(), 
 							   cfCmGammaSGray(), 
-							   cfCmBlackPointDefault());
+							   cfCmBlackPointDefault(), doc);
 	    pdfioDictSetArray(image_dict, "ColorSpace",  gray_array);
 	  }
 	  else
 	  {
             pdfio_array_t *gray_array = get_cal_gray_array(pdf,
 			   			 	   cfCmWhitePointSGray(),
-							   cfCmGammaSGray(), 0);
+							   cfCmGammaSGray(), 0, doc);
 	    pdfioDictSetArray(image_dict, "ColorSpace", gray_array); 
 	  }
 	  break;
@@ -1076,12 +1078,12 @@ make_image(pdfio_file_t *pdf,
 				             				cfCmWhitePointAdobeRGB(),
 								       	cfCmGammaAdobeRGB(), 
 									cfCmMatrixAdobeRGB(),
-								       	cfCmBlackPointDefault()));
+								       	cfCmBlackPointDefault(), doc));
 	  else
 	    pdfioDictSetArray(image_dict, "ColorSpace", get_cal_rgb_array(pdf,
 				    					cfCmWhitePointAdobeRGB(),
 				   				        cfCmGammaAdobeRGB(),
-									cfCmMatrixAdobeRGB(), 0));
+									cfCmMatrixAdobeRGB(), 0, doc));
 	 break;
       default:
           if (doc->logfunc)
@@ -2083,7 +2085,8 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
   {
     if (write(outputfd, buffer, bytes_read) != bytes_read) 
     {
-      fprintf(stderr, "write to outputfd failed");
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterPWGToPDF: write to outputfd failed");
       break;
     }
   }
