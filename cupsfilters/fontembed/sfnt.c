@@ -1135,6 +1135,11 @@ __cfFontEmbedOTFWriteSFNT(struct __cf_fontembed_otf_write_s *otw,
       else // <
         iB --;
     }
+    // otf_tagorder_win exhausted with unmatched otw entries remaining:
+    // put them unchanged at the end of the result, same as above, or
+    // they stay at whatever garbage order[] already held.
+    while (iA >= 0)
+      order[ret--] = iA--;
     for (iA = NUM_PRIO - 1; iA >= 0; iA --)
     {
       // pick the matched tables up in sorted order (bucketsort principle)
