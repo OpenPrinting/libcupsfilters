@@ -668,7 +668,7 @@ convert_pdf_invert_colors(struct pdf_info *info,
 // set ICC Profile in the PDF
 //
 
-static pdfio_obj_t*
+static pdfio_array_t*
 embed_icc_profile(pdfio_file_t *pdf, pwgtopdf_doc_t *doc)
 {
   if (!doc->colorProfile)
@@ -676,7 +676,7 @@ embed_icc_profile(pdfio_file_t *pdf, pwgtopdf_doc_t *doc)
 
   pdfio_array_t *array = pdfioArrayCreate(pdf);
   pdfio_dict_t *stream_dict = pdfioDictCreate(pdf);
-  const char *n_value = NULL;
+  int n_value = 0;
   const char *alternate_cs = NULL;
   unsigned char *buff = NULL;
   pdfio_stream_t *stream = NULL;
@@ -692,15 +692,15 @@ embed_icc_profile(pdfio_file_t *pdf, pwgtopdf_doc_t *doc)
   switch (css) 
   {
     case cmsSigGrayData:
-      n_value = "1";
+      n_value = 1;
       alternate_cs = "DeviceGray";
       break;
     case cmsSigRgbData:
-      n_value = "3";
+      n_value = 3;
       alternate_cs = "DeviceRGB";
       break;
     case cmsSigCmykData:
-      n_value = "4";
+      n_value = 4;
       alternate_cs = "DeviceCMYK";
       break;
     default:
@@ -711,7 +711,8 @@ embed_icc_profile(pdfio_file_t *pdf, pwgtopdf_doc_t *doc)
 
   // Create stream dictionary
   pdfioDictSetName(stream_dict, "Alternate", alternate_cs);
-  pdfioDictSetName(stream_dict, "N", n_value);
+  pdfioDictSetNumber(stream_dict, "N", n_value);
+  pdfioDictSetName(stream_dict, "Filter", "FlateDecode");
 
   // Get profile data
   cmsSaveProfileToMem(doc->colorProfile, NULL, &profile_size); 
@@ -731,14 +732,14 @@ embed_icc_profile(pdfio_file_t *pdf, pwgtopdf_doc_t *doc)
 		    "ICC Profile embedded in PDF");
 
   free(buff);
-  return pdfioArrayGetObj(array, 0);
+  return (array);
 }
 
-static pdfio_obj_t*
+static pdfio_array_t*
 embed_srgb_profile(pdfio_file_t *pdf,
 		   pwgtopdf_doc_t *doc)
 {
-  pdfio_obj_t *iccbased_reference;
+  pdfio_array_t *iccbased_reference;
 
   // Create an sRGB profile from lcms
   doc->colorProfile = cmsCreate_sRGBProfile();
@@ -982,7 +983,7 @@ make_image(pdfio_file_t *pdf,
 	   unsigned bpc,
 	   pwgtopdf_doc_t *doc)
 {
-  pdfio_obj_t *icc_ref;
+  pdfio_array_t *icc_ref;
   pdfio_dict_t *image_dict = pdfioDictCreate(pdf);
   pdfioDictSetName(image_dict, "Type", "XObject");
   pdfioDictSetName(image_dict, "Subtype", "Image");
@@ -1017,7 +1018,7 @@ make_image(pdfio_file_t *pdf,
 
     if (icc_ref != NULL)
     {
-      pdfioDictSetObj(image_dict, "ColorSpace", icc_ref);
+      pdfioDictSetArray(image_dict, "ColorSpace", icc_ref);
     }
   }
   else if (!doc->cm_disabled)
@@ -1071,7 +1072,7 @@ make_image(pdfio_file_t *pdf,
       case CUPS_CSPACE_SRGB:
 	  icc_ref = embed_srgb_profile(pdf, doc);
 	  if(icc_ref!=NULL)
-	    pdfioDictSetObj(image_dict, "ColorSpace", icc_ref);
+	    pdfioDictSetArray(image_dict, "ColorSpace", icc_ref);
 	  else
 	    pdfioDictSetName(image_dict, "ColorSpace", "DeviceRGB");
 	  break;
