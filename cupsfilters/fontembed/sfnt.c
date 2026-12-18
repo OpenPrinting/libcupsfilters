@@ -633,7 +633,7 @@ __cfFontEmbedOTFLoadGlyf(_cf_fontembed_otf_file_t *otf) // {{{  - 0 on success
     free(otf->gly);
     DEBUG_assert(0);
   }
-  otf->gly=malloc(maxGlyfLen * sizeof(char));
+  otf->gly=malloc(((size_t)maxGlyfLen + 3) & ~((size_t)3));
   if (!otf->gly)
   {
     fprintf(stderr, "Bad alloc: %s\n", strerror(errno));
