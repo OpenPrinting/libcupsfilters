@@ -6,6 +6,9 @@
   when done, like all the other filter functions, so that a caller
   passing a pipe gets the end of the data.
 - CI test `test-filter-close-fds` for the above.
+- `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`: Send all messages to the
+  log function of the caller, they wrote many of them directly to the
+  standard error output.
 - `cfFilterPDFToPDF()`: Check whether the job got canceled before each
   output page and stop then, it did not check this at all before.
 - CI test `test-pdftopdf-cancel` for the above.
