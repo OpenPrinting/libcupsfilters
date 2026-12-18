@@ -865,18 +865,21 @@ get_cal_gray_array(pdfio_file_t *pdf,
 //                        which make up a PCLm page.
 //
 
-static pdfio_obj_t**                    // O - std::vector of QPDFObjectHandle
-make_pclm_strips(pdfio_file_t *pdf,     // I - QPDF object
+static pdfio_obj_t**                    // O - Array of PDFio strip objects
+make_pclm_strips(pdfio_file_t *pdf,     // I - PDFio file object
 		 unsigned num_strips,               // I - number of strips per page
-		 char **strip_data,                 // I - std::vector of std::shared_ptr<Buffer> containing data for each strip
-		 size_t *strip_data_size,           // I - std::vector of sizes for each strip data in strip_data
-		 compression_method_t *compression_methods, // I - std::vector of preferred compression methods for each strip
+		 char **strip_data,                 // I - array of strip buffers
+		 size_t *strip_data_size,           // I - array of sizes for each strip data in strip_data
+		 compression_method_t *compression_methods, // I - array of preferred compression methods
+		 size_t num_compression_methods,    // I - number of preferred compression methods
 		 unsigned width, unsigned *strip_height,    // I - strip width and height
 		 cups_cspace_t cs,                          // I - color space
 		 unsigned bpc,                              // I - bits per component
 		 pwgtopdf_doc_t *doc)                       // I - document information
 {
-  pdfio_obj_t **strips = (pdfio_obj_t **)malloc(num_strips * sizeof(pdfio_obj_t *));
+  pdfio_obj_t **strips = (pdfio_obj_t **)calloc(num_strips, sizeof(pdfio_obj_t *));
+  if (!strips)
+    return (NULL);
 
   // Determine color space
   const char *color_space;
@@ -913,8 +916,8 @@ make_pclm_strips(pdfio_file_t *pdf,     // I - QPDF object
   // ------------------
   //
 
-  compression_method_t compression = compression_methods[0];
-  for (unsigned i = 1; i < num_strips; i++) {
+  compression_method_t compression = num_compression_methods > 0 ? compression_methods[0] : FLATE_DECODE;
+  for (size_t i = 1; i < num_compression_methods; i++) {
         if (compression_methods[i] > compression) {
             compression = compression_methods[i];
         }
@@ -1181,19 +1184,23 @@ finish_page(struct pdf_info *info,
     // Finish previous PCLm page
     if (info->pclm_num_strips == 0)
       return (0);
- 
-    for (unsigned i = 0; i < info->pclm_strip_data_size[i]; i ++)
+
+    for (unsigned i = 0; i < info->pclm_num_strips; i ++)
     {
-      if(info->pclm_strip_data[i])
-        return 0; 
+      if (!info->pclm_strip_data[i])
+        return (1);
     }
 
-    pdfio_obj_t **strips = 
-      make_pclm_strips(info->pdf, info->pclm_num_strips, info->pclm_strip_data, 
-		       info->pclm_strip_data_size, 
-		       info->pclm_compression_method_preferred, info->width,
+    pdfio_obj_t **strips =
+      make_pclm_strips(info->pdf, info->pclm_num_strips, info->pclm_strip_data,
+		       info->pclm_strip_data_size,
+		       info->pclm_compression_method_preferred,
+		       info->pclm_compression_method_preferred_size,
+		       info->width,
 		       info->pclm_strip_height, info->color_space, info->bpc,
 		       doc);
+    if (!strips)
+      return (1);
 
     for (unsigned i = 0; i < info->pclm_num_strips; i ++)
     {
@@ -1202,13 +1209,47 @@ finish_page(struct pdf_info *info,
 	if (doc->logfunc)
 	  doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
 		       "cfFilterPWGToPDF: Unable to load strip data");
+	free(strips);
 	return (1);
       }
     }
 
-    //Add it
-    for (size_t i = 0; i < info->pclm_num_strips; i ++)
-      pdfioPageDictAddImage(info->page_dict, "I", strips[i]);
+    // Add strip XObjects under the same Image%0*u names used by Do
+    int id_width = num_digits(info->pclm_num_strips - 1);
+    if (id_width < 1)
+      id_width = 1;
+    else if (id_width > 16)
+      id_width = 16;
+
+    pdfio_dict_t *resources = pdfioDictGetDict(info->page_dict, "Resources");
+    if (!resources)
+    {
+      resources = pdfioDictCreate(info->pdf);
+      pdfioDictSetDict(info->page_dict, "Resources", resources);
+    }
+    pdfio_dict_t *xobject = pdfioDictGetDict(resources, "XObject");
+    if (!xobject)
+    {
+      xobject = pdfioDictCreate(info->pdf);
+      pdfioDictSetDict(resources, "XObject", xobject);
+    }
+
+    for (unsigned i = 0; i < info->pclm_num_strips; i ++)
+    {
+      char img_name[32];
+      snprintf(img_name, sizeof(img_name), "Image%0*u", id_width, i);
+      pdfioDictSetObj(xobject, pdfioStringCreate(info->pdf, img_name), strips[i]);
+    }
+    free(strips);
+
+    info->page_stream = pdfioFileCreatePage(info->pdf, info->page_dict);
+    if (!info->page_stream)
+    {
+      if (doc->logfunc)
+	doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
+		     "cfFilterPWGToPDF: Unable to create PCLm page");
+      return (1);
+    }
   }
 
   // Draw it
@@ -1583,7 +1624,6 @@ pdf_set_line(struct pdf_info *info,
     unsigned line_strip = line_n - strip_num * info->pclm_strip_height_preferred;
     memcpy(info->pclm_strip_data[strip_num] + (line_strip * info->line_bytes), line,
            info->line_bytes);
-    info->pclm_strip_data_size[strip_num] = info->line_bytes;
  
   } 
   else 
