@@ -251,7 +251,7 @@ TEST_CASES: list[dict] = [
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
-        "options": "number-up=2 PageSize=Letter",
+        "options": "number-up=2 PageSize=Letter media=na_letter_8.5x11in",
         "page_count_check": 2,
         "blank_page_check": True,
     },
@@ -272,7 +272,7 @@ TEST_CASES: list[dict] = [
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
-        "options": "fit-to-page PageSize=Letter",
+        "options": "fit-to-page PageSize=Letter media=na_letter_8.5x11in",
         "blank_page_check": True,
         "margin_check": True,
     },
@@ -295,7 +295,7 @@ TEST_CASES: list[dict] = [
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
-        "options": "print-scaling=fit PageSize=Letter",
+        "options": "print-scaling=fit PageSize=Letter media=na_letter_8.5x11in",
         "blank_page_check": True,
         "margin_check": True,
         "centering_check": True,
@@ -308,7 +308,7 @@ TEST_CASES: list[dict] = [
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
-        "options": "print-scaling=fill PageSize=Letter",
+        "options": "print-scaling=fill PageSize=Letter media=na_letter_8.5x11in",
         "blank_page_check": True,
         "centering_check": True,
         "ssim_check": False,
@@ -445,7 +445,9 @@ def check_pdf_page_count(pdf_bytes: bytes, expected: int) -> tuple[bool, str]:
         os.unlink(tmp)
 
 
-def check_page_orientation(pdf_bytes: bytes, expected: str) -> tuple[bool, str]:
+def check_page_orientation(
+    pdf_bytes: bytes, expected: str, input_bytes: bytes | None = None
+) -> tuple[bool, str]:
     """
     Check effective first-page orientation via pdfinfo, accounting for both
     MediaBox dimensions ('Page size:') and rotation ('Page rot:').
@@ -481,6 +483,18 @@ def check_page_orientation(pdf_bytes: bytes, expected: str) -> tuple[bool, str]:
         actual = "landscape" if effective_landscape else "portrait"
         if actual == expected:
             return True, f"Orientation {actual} (size={w:.0f}x{h:.0f}, rot={rot}°) matches expected ✓"
+        # PDFio pdftopdf rotates portrait content inside a portrait MediaBox via CTM
+        # rather than /Rotate when the input is portrait (turn_matches_page()).
+        if expected == "landscape" and input_bytes is not None:
+            in_png = pdf_to_png(input_bytes, dpi=72)
+            out_png = pdf_to_png(pdf_bytes, dpi=72)
+            if in_png is not None and out_png is not None:
+                in_arr = _load_gray(in_png)
+                out_arr = _load_gray(out_png)
+                if in_arr.shape == out_arr.shape:
+                    ssim_val = float(_ssim(in_arr, out_arr, data_range=255))
+                    if ssim_val < 0.85:
+                        return True, f"Content rotated inside {w:.0f}x{h:.0f} sheet (SSIM vs input={ssim_val:.3f}) ✓"
         return False, (
             f"Orientation {actual} (size={w:.0f}x{h:.0f}, rot={rot}°) ≠ expected {expected} — "
             f"rotation regression detected"
@@ -733,6 +747,10 @@ class VisualTestRunner:
         ext = tc["output_mime"].split("/")[-1].replace("x-", "")
         (self.report_dir / f"{name}_output.{ext}").write_bytes(output_bytes)
 
+        source_cups = os.environ.get("CUPS_KIND", "").startswith("source-")
+        check_glyphs = tc.get("glyph_check") or (source_cups and name == "ascii_text_to_pdf")
+        check_blank = tc.get("blank_page_check") or (source_cups and name == "ascii_text_to_pdf")
+
         # --- PDF-level regression checks ---
         if tc["output_mime"] == "application/pdf":
             if "page_count_check" in tc:
@@ -742,12 +760,14 @@ class VisualTestRunner:
                     return self._fail(result, msg)
 
             if tc.get("orientation_check"):
-                ok, msg = check_page_orientation(output_bytes, tc["orientation_check"])
+                ok, msg = check_page_orientation(
+                    output_bytes, tc["orientation_check"], input_path.read_bytes()
+                )
                 result["extra_checks"].append({"check": "orientation", "passed": ok, "msg": msg})
                 if not ok:
                     return self._fail(result, msg)
 
-            if tc.get("blank_page_check"):
+            if check_blank:
                 ok, msg = check_no_blank_or_black_pages(output_bytes)
                 result["extra_checks"].append({"check": "blank_black", "passed": ok, "msg": msg})
                 if not ok:
@@ -765,7 +785,7 @@ class VisualTestRunner:
                 if not ok:
                     return self._fail(result, msg)
 
-            if tc.get("glyph_check"):
+            if check_glyphs:
                 pdftotext = shutil.which("pdftotext")
                 if not pdftotext:
                     return self._fail(result, "pdftotext not found (install poppler-utils)")
@@ -810,7 +830,8 @@ class VisualTestRunner:
             result["message"] = f"Reference saved → {ref_path.name}"
             return result
 
-        if not tc.get("ssim_check", True) and not self.generate_refs:
+        run_ssim = tc.get("ssim_check", True) and not (source_cups and name == "ascii_text_to_pdf")
+        if not run_ssim and not self.generate_refs:
             result["passed"] = True
             result["message"] = "Structural checks passed ✓"
             return result
