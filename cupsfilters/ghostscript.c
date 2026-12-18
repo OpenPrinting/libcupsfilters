@@ -1640,7 +1640,11 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
   cupsArrayAdd(gs_args, strdup("-dSAFER"));
   cupsArrayAdd(gs_args, strdup("-dNOPAUSE"));
   cupsArrayAdd(gs_args, strdup("-dBATCH"));
-  cupsArrayAdd(gs_args, strdup("-dNOINTERPOLATE"));
+  //
+  // No -dNOINTERPOLATE: it overrides /Interpolate true in the document, so
+  // upscaled images get nearest-neighbor artifacts. Without it Ghostscript
+  // only interpolates images which ask for it (OpenPrinting/libcupsfilters#111)
+  //
   //
   // PostScript from the Adobe Reader sets up its pages by itself, with
   // -dNOMEDIAATTRS the content of the first page gets shrunk to a small
