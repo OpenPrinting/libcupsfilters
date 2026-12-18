@@ -107,7 +107,16 @@ jobs:
             for repo in libppd cups-filters; do
               src=$(mktemp -d)
               git clone --depth 1 "https://github.com/OpenPrinting/${repo}.git" "$src"
-              ( cd "$src" && ./autogen.sh && ./configure --prefix=/usr/local && make -j"$(nproc)" && sudo make install )
+              if [ "$repo" = "cups-filters" ]; then
+                cfg_flags="--disable-foomatic --enable-individual-cups-filters"
+                make_vars=""
+                if [ "${{ matrix.cups }}" = "source-3.x" ]; then
+                  make_vars="pkgbackend_PROGRAMS="
+                fi
+                ( cd "$src" && ./autogen.sh && ./configure --prefix=/usr/local $cfg_flags && make -j"$(nproc)" $make_vars && sudo make install $make_vars )
+              else
+                ( cd "$src" && ./autogen.sh && ./configure --prefix=/usr/local && make -j"$(nproc)" && sudo make install )
+              fi
             done
             sudo ldconfig
           fi
