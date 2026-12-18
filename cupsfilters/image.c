@@ -702,10 +702,16 @@ flush_tile(cf_image_t *img)		// I - Image
   cf_itile_t	*tile;			// Pointer to tile
 
 
+  size_t	tile_bytes,		// Bytes in one tile
+		total;			// Total bytes written
+  ssize_t	written;		// Bytes written in one call
+
+
   if(img == NULL || img->first == NULL || img->first->tile == NULL)
     return (-1);
 
-  bpp = cfImageGetDepth(img);
+  bpp        = cfImageGetDepth(img);
+  tile_bytes = (size_t)bpp * CF_TILE_SIZE * CF_TILE_SIZE;
 
   tile = img->first->tile;
 
@@ -719,11 +725,7 @@ flush_tile(cf_image_t *img)		// I - Image
   {
     if ((img->cachefile = cupsCreateTempFd(NULL, NULL, img->cachename,
                                      sizeof(img->cachename))) < 0)
-    {
-      tile->ic    = NULL;
-      tile->dirty = 0;
-      return (0);
-    }
+      return (-1);
 
     DEBUG_printf(("Created swap file \"%s\"...\n", img->cachename));
   }
@@ -731,25 +733,34 @@ flush_tile(cf_image_t *img)		// I - Image
   if (tile->pos >= 0)
   {
     if (lseek(img->cachefile, tile->pos, SEEK_SET) != tile->pos)
-    {
-      tile->ic    = NULL;
-      tile->dirty = 0;
-      return (0);
-    }
+      return (-1);
   }
   else
   {
     if ((tile->pos = lseek(img->cachefile, 0, SEEK_END)) < 0)
-    {
-      tile->ic    = NULL;
-      tile->dirty = 0;
-      return (0);
-    }
+      return (-1);
   }
 
-  if (write(img->cachefile, tile->ic->pixels,
-	    bpp * CF_TILE_SIZE * CF_TILE_SIZE) == -1)
-    DEBUG_printf(("Error writing cache tile!"));
+  total = 0;
+  while (total < tile_bytes)
+  {
+    written = write(img->cachefile, tile->ic->pixels + total,
+                    tile_bytes - total);
+    if (written < 0)
+    {
+      if (errno == EINTR)
+        continue;
+
+      DEBUG_printf(("Error writing cache tile!"));
+      return (-1);
+    }
+    else if (written == 0)
+    {
+      DEBUG_printf(("Short write on cache tile!"));
+      return (-1);
+    }
+    total += (size_t)written;
+  }
 
   tile->ic    = NULL;
   tile->dirty = 0;
@@ -815,6 +826,8 @@ get_tile(cf_image_t *img,		// I - Image
 
   if ((ic = tile->ic) == NULL)
   {
+    int new_ic = 0;
+
     if (img->num_ics < img->max_ics)
     {
       if ((ic = calloc(1, sizeof(cf_ic_t) +
@@ -823,7 +836,8 @@ get_tile(cf_image_t *img,		// I - Image
         if (img->num_ics == 0)
 	  return (NULL);
 
-        flush_tile(img);
+        if (flush_tile(img))
+          return (NULL);
 	ic = img->first;
       }
       else
@@ -831,6 +845,7 @@ get_tile(cf_image_t *img,		// I - Image
 	ic->pixels = ((cf_ib_t *)ic) + sizeof(cf_ic_t);
 
 	img->num_ics ++;
+	new_ic = 1;
 
 	DEBUG_printf(("Allocated cache tile %d (%p)...\n", img->num_ics, ic));
       }
@@ -852,13 +867,57 @@ get_tile(cf_image_t *img,		// I - Image
 
     if (tile->pos >= 0)
     {
+      size_t tile_bytes = (size_t)bpp * CF_TILE_SIZE * CF_TILE_SIZE;
+      size_t total = 0;
+      ssize_t nread;
+
       DEBUG_printf(("Loading cache tile from file position " CUPS_LLFMT "...\n",
                     CUPS_LLCAST tile->pos));
 
-      lseek(img->cachefile, tile->pos, SEEK_SET);
-      if (read(img->cachefile, ic->pixels,
-	       bpp * CF_TILE_SIZE * CF_TILE_SIZE) == -1)
-	DEBUG_printf(("Error reading cache tile!"));
+      if (lseek(img->cachefile, tile->pos, SEEK_SET) != tile->pos)
+      {
+        tile->ic = NULL;
+        ic->tile = NULL;
+        if (new_ic)
+        {
+          free(ic);
+          img->num_ics --;
+        }
+        return (NULL);
+      }
+
+      while (total < tile_bytes)
+      {
+        nread = read(img->cachefile, ic->pixels + total, tile_bytes - total);
+        if (nread < 0)
+        {
+          if (errno == EINTR)
+            continue;
+
+          DEBUG_printf(("Error reading cache tile!"));
+          tile->ic = NULL;
+          ic->tile = NULL;
+          if (new_ic)
+          {
+            free(ic);
+            img->num_ics --;
+          }
+          return (NULL);
+        }
+        else if (nread == 0)
+        {
+          DEBUG_printf(("Short read on cache tile!"));
+          tile->ic = NULL;
+          ic->tile = NULL;
+          if (new_ic)
+          {
+            free(ic);
+            img->num_ics --;
+          }
+          return (NULL);
+        }
+        total += (size_t)nread;
+      }
     }
     else
     {
