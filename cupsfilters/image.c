@@ -929,28 +929,36 @@ static void trim_spaces(char *buf)
 // Helper function to extract bytes from image files
 //
 
+#define CF_EXIF_MAX_SIZE (5 * 1024 * 1024)
+
 static unsigned char *
 find_bytes(FILE *fp,
 	   long int *size)
 {
-  unsigned char *buf;
-
+  unsigned char *buf = NULL;
   long int originalOffset = ftell(fp);
-  fseek(fp, 0L, SEEK_END);
+
+  if (originalOffset < 0)
+  {
+    *size = 0;
+    return (NULL);
+  }
+  if (fseek(fp, 0L, SEEK_END) != 0)
+    goto error;
 
   // calculating the size of the file
   long int res = ftell(fp);
+  if (res <= 0 || res > CF_EXIF_MAX_SIZE)
+    goto error;
 
-  buf = (unsigned char *)malloc(res * sizeof(unsigned char) + 1);
+  if (fseek(fp, 0, SEEK_SET) != 0)
+    goto error;
+
+  buf = (unsigned char *)malloc((size_t)res + 1);
   if (!buf)
-  {
-    *size = 0;
-    fseek(fp, originalOffset, SEEK_SET);
-    return (NULL);
-  }
-  fseek(fp, 0, SEEK_SET);
+    goto error;
 
-  if (fread(buf, 1, res, fp) < res)
+  if (fread(buf, 1, (size_t)res, fp) != (size_t)res)
   {
     free(buf);
     buf = NULL;
@@ -962,6 +970,11 @@ find_bytes(FILE *fp,
   fseek(fp, originalOffset, SEEK_SET);
 
   return (buf);
+
+error:
+  fseek(fp, originalOffset, SEEK_SET);
+  *size = 0;
+  return (NULL);
 }
 
 
