@@ -94,7 +94,7 @@ cfCUPSLogFunc(void *data,            // I - User data (not used)
       fprintf(stderr, "INFO: ");
       break;
     case CF_LOGLEVEL_WARN:
-      fprintf(stderr, "WARN: ");
+      fprintf(stderr, "WARNING: ");
       break;
     case CF_LOGLEVEL_ERROR:
     case CF_LOGLEVEL_FATAL:
