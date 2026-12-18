@@ -986,6 +986,10 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
       // Check whether the unprintable margins hide away a part of the image,
       // if so, correct the image cut
       int pdir = (doc.Orientation >= 2) ? -1 : 1;
+      // Is the first column/row of the image at the top or right of the page?
+      // Only a cut on that side of the image moves the start of the crop.
+      int col0_high = (doc.Orientation >= 2);
+      int row0_high = (doc.Orientation == 0 || doc.Orientation == 3);
       if (doc.Orientation & 1)
       {
 	float margin, cutoff;
@@ -999,13 +1003,19 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	{
 	  cutoff = (doc.PageBottom - margin) * img->xppi / 72.0;
 	  final_w -= cutoff;
-	  posw += cutoff;
+	  if (!col0_high)
+	    posw += cutoff;
 	}
 	margin = doc.PageBottom + final_w * 72.0 / img->xppi;
 	if (margin <= doc.PageTop)
 	  doc.PageTop = margin;
 	else
-	  final_w -= (margin - doc.PageTop) * img->xppi / 72.0;
+	{
+	  cutoff = (margin - doc.PageTop) * img->xppi / 72.0;
+	  final_w -= cutoff;
+	  if (col0_high)
+	    posw += cutoff;
+	}
 	margin = (1 + pdir * doc.YPosition) *
 		 (doc.PageWidth - final_h * 72.0 / img->yppi) / 2;
 	margin = keep_visible(margin, final_h * 72.0 / img->yppi,
@@ -1016,13 +1026,19 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	{
 	  cutoff = (doc.PageLeft - margin) * img->yppi / 72.0;
 	  final_h -= cutoff;
-	  posh += cutoff;
+	  if (!row0_high)
+	    posh += cutoff;
 	}
 	margin = doc.PageLeft + final_h * 72.0 / img->yppi;
 	if (margin <= doc.PageRight)
 	  doc.PageRight = margin;
 	else
-	  final_h -= (margin - doc.PageRight) * img->yppi / 72.0;
+	{
+	  cutoff = (margin - doc.PageRight) * img->yppi / 72.0;
+	  final_h -= cutoff;
+	  if (row0_high)
+	    posh += cutoff;
+	}
       }
       else
       {
@@ -1037,13 +1053,19 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	{
 	  cutoff = (doc.PageBottom - margin) * img->yppi / 72.0;
 	  final_h -= cutoff;
-	  posh += cutoff;
+	  if (!row0_high)
+	    posh += cutoff;
 	}
 	margin = doc.PageBottom + final_h * 72.0 / img->yppi;
 	if (margin <= doc.PageTop)
 	  doc.PageTop = margin;
 	else
-	  final_h -= (margin - doc.PageTop) * img->yppi / 72.0;
+	{
+	  cutoff = (margin - doc.PageTop) * img->yppi / 72.0;
+	  final_h -= cutoff;
+	  if (row0_high)
+	    posh += cutoff;
+	}
 	margin = (1 + pdir * doc.XPosition) *
 		 (doc.PageWidth - final_w * 72.0 / img->xppi) / 2;
 	margin = keep_visible(margin, final_w * 72.0 / img->xppi,
@@ -1054,13 +1076,19 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	{
 	  cutoff = (doc.PageLeft - margin) * img->xppi / 72.0;
 	  final_w -= cutoff;
-	  posw += cutoff;
+	  if (!col0_high)
+	    posw += cutoff;
 	}
 	margin = doc.PageLeft + final_w * 72.0 / img->xppi;
 	if (margin <= doc.PageRight)
 	  doc.PageRight = margin;
 	else
-	  final_w -= (margin - doc.PageRight) * img->xppi / 72.0;
+	{
+	  cutoff = (margin - doc.PageRight) * img->xppi / 72.0;
+	  final_w -= cutoff;
+	  if (col0_high)
+	    posw += cutoff;
+	}
       }
       if (doc.PageBottom < 0) doc.PageBottom = 0;
       if (doc.PageLeft < 0) doc.PageLeft = 0;

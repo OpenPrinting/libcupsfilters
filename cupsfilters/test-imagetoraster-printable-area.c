@@ -15,6 +15,9 @@
 // of the page does not get lost when it lies completely in the unprintable
 // margin. It must be moved to the edge of the printable area.
 //
+// An image which is only partly in the margin must lose the part in the
+// margin, not the opposite side.
+//
 // Copyright © 2026 by OpenPrinting.
 //
 // Licensed under Apache License v2.0.  See the file "LICENSE" for more
@@ -129,14 +132,17 @@ put_chunk(FILE                *fp,	// I - File
 
 
 //
-// 'write_png()' - Write a black 8-bit gray PNG image of 72 dpi,
-//                 uncompressed ("stored" deflate block).
+// 'write_png()' - Write an 8-bit gray PNG image of 72 dpi, uncompressed
+//                 ("stored" deflate block).  The image is black, or with
+//                 GRADIENT 'r' or 'c' each pixel is 4 times its line or
+//                 column number.
 //
 
 static int				// O - 0 on success
 write_png(const char *filename,		// I - File name
           int        width,		// I - Width in pixels
-          int        height)		// I - Height in pixels
+          int        height,		// I - Height in pixels
+          int        gradient)		// I - 0, 'r' or 'c'
 {
   FILE		*fp;			// File
   unsigned char	ihdr[13],		// IHDR data
@@ -182,7 +188,7 @@ write_png(const char *filename,		// I - File name
   put_chunk(fp, "pHYs", phys, sizeof(phys));
 
   // zlib header, one final stored block with all rows (filter type 0 and
-  // black pixels, so all zero), Adler-32
+  // black or gradient pixels), Adler-32
   idat[0] = 0x78;
   idat[1] = 0x01;
   idat[2] = 1;
@@ -192,6 +198,9 @@ write_png(const char *filename,		// I - File name
   idat[6] = (~raw >> 8) & 255;
   for (i = 0; i < raw; i ++)
   {
+    if (gradient && i % (size_t)(width + 1))
+      idat[7 + i] = 4 * (gradient == 'r' ? i / (size_t)(width + 1) :
+			 i % (size_t)(width + 1) - 1);
     a = (a + idat[7 + i]) % 65521;
     b = (b + a) % 65521;
   }
@@ -209,12 +218,12 @@ write_png(const char *filename,		// I - File name
 
 
 //
-// 'printer_attrs()' - Printer with only A4 paper, 4 mm unprintable at the
-//                     top, the given margin at the other edges.
+// 'printer_attrs()' - Printer with only A4 paper and the given margins.
 //
 
 static ipp_t *				// O - Printer attributes
-printer_attrs(int margin)		// I - Margin in 1/100 mm
+printer_attrs(int margin,		// I - Margin in 1/100 mm
+	      int top)			// I - Top margin in 1/100 mm
 {
   ipp_t	*attrs = ippNew(),		// Printer attributes
 	*col,				// media-col value
@@ -236,7 +245,7 @@ printer_attrs(int margin)		// I - Margin in 1/100 mm
   ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-right-margin",
 		margin);
   ippAddInteger(col, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "media-top-margin",
-		400);
+		top);
 
   ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-database", col);
   ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-default", col);
@@ -297,7 +306,7 @@ run_case(const char *dir,		// I - Directory for the files
   snprintf(input, sizeof(input), "%s/in.png", dir);
   snprintf(output, sizeof(output), "%s/out.ras", dir);
 
-  if (write_png(input, width, height))
+  if (write_png(input, width, height, 0))
   {
     printf("FAIL: %s: unable to write the test image\n", name);
     return (1);
@@ -321,7 +330,7 @@ run_case(const char *dir,		// I - Directory for the files
   data.final_content_type = (char *)"application/vnd.cups-raster";
   data.copies             = 1;
   data.header             = &sample;
-  data.printer_attrs      = printer_attrs(0);
+  data.printer_attrs      = printer_attrs(0, 400);
   data.logfunc            = log_func;
   data.num_options        = cupsAddOption("print-scaling", "fit", 0,
 					  &data.options);
@@ -522,7 +531,7 @@ run_margin_case(const char *dir,	// I - Directory for the files
   snprintf(input, sizeof(input), "%s/in.png", dir);
   snprintf(output, sizeof(output), "%s/out.ras", dir);
 
-  if (write_png(input, 10, 10))
+  if (write_png(input, 10, 10, 0))
   {
     printf("FAIL: margin, position=%s: unable to write the test image\n",
 	   position);
@@ -543,7 +552,7 @@ run_margin_case(const char *dir,	// I - Directory for the files
   data.final_content_type = (char *)"application/vnd.cups-raster";
   data.copies             = 1;
   data.header             = &sample;
-  data.printer_attrs      = printer_attrs(400);
+  data.printer_attrs      = printer_attrs(400, 400);
   data.logfunc            = log_func;
   data.num_options        = cupsAddOption("print-scaling", "none", 0,
 					  &data.options);
@@ -650,6 +659,193 @@ run_margin_case(const char *dir,	// I - Directory for the files
 
 
 //
+// 'print_page()' - Print a 60x60 pixel gradient image unscaled and read the
+//                  page.  Returns the pixels (free them), or NULL on error.
+//
+
+static unsigned char *			// O - Pixels of the page
+print_page(const char         *dir,	// I - Directory for the files
+	   const char         *position,// I - "position" option
+	   const char         *orientation,
+					// I - "orientation-requested" option
+	   int                gradient,	// I - 'r' or 'c'
+	   int                margin,	// I - Margins in 1/100 mm
+	   cups_page_header_t *header)	// O - Page header
+{
+  char			input[1024],	// Input file
+			output[1024];	// Output file
+  cf_filter_data_t	data;		// Filter data
+  cups_page_header_t	sample;		// Page header settings
+  cups_raster_t		*ras;		// Output raster stream
+  unsigned char		*pixels = NULL;	// Pixels of the page
+  unsigned		y;		// Current line
+  int			infd,		// Input file
+			outfd,		// Output file
+			ret;		// Exit status of the filter
+
+
+  snprintf(input, sizeof(input), "%s/in.png", dir);
+  snprintf(output, sizeof(output), "%s/out.ras", dir);
+
+  if (write_png(input, 60, 60, gradient))
+    return (NULL);
+
+  memset(&sample, 0, sizeof(sample));
+  sample.HWResolution[0]  = 72;
+  sample.HWResolution[1]  = 72;
+  sample.cupsBitsPerColor = 8;
+  sample.cupsBitsPerPixel = 8;
+  sample.cupsColorOrder   = CUPS_ORDER_CHUNKED;
+  sample.cupsColorSpace   = CUPS_CSPACE_SW;
+  sample.cupsNumColors    = 1;
+
+  memset(&data, 0, sizeof(data));
+  data.content_type       = (char *)"image/png";
+  data.final_content_type = (char *)"application/vnd.cups-raster";
+  data.copies             = 1;
+  data.header             = &sample;
+  data.printer_attrs      = printer_attrs(margin, margin);
+  data.logfunc            = log_func;
+  data.num_options        = cupsAddOption("print-scaling", "none", 0,
+					  &data.options);
+  data.num_options        = cupsAddOption("media", "iso_a4_210x297mm",
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("position", position,
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("orientation-requested",
+					  orientation, data.num_options,
+					  &data.options);
+
+  if ((infd = open(input, O_RDONLY)) < 0)
+  {
+    perror(input);
+    cupsFreeOptions(data.num_options, data.options);
+    ippDelete(data.printer_attrs);
+    return (NULL);
+  }
+  if ((outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0)
+  {
+    perror(output);
+    close(infd);
+    cupsFreeOptions(data.num_options, data.options);
+    ippDelete(data.printer_attrs);
+    return (NULL);
+  }
+
+  ret = cfFilterImageToRaster(infd, outfd, 1, &data, NULL);
+  close(infd);
+  close(outfd);
+  cupsFreeOptions(data.num_options, data.options);
+  ippDelete(data.printer_attrs);
+
+  if (ret || (infd = open(output, O_RDONLY)) < 0)
+    return (NULL);
+
+  ras = cupsRasterOpen(infd, CUPS_RASTER_READ);
+  if (cupsRasterReadHeader(ras, header) && header->cupsBitsPerPixel == 8 &&
+      header->cupsBytesPerLine == header->cupsWidth &&
+      (pixels = malloc((size_t)header->cupsWidth * header->cupsHeight)) !=
+      NULL)
+  {
+    for (y = 0; y < header->cupsHeight; y ++)
+      if (cupsRasterReadPixels(ras, pixels + (size_t)y * header->cupsWidth,
+			       header->cupsWidth) < header->cupsWidth)
+      {
+	free(pixels);
+	pixels = NULL;
+	break;
+      }
+  }
+
+  cupsRasterClose(ras);
+  close(infd);
+  unlink(input);
+  unlink(output);
+
+  return (pixels);
+}
+
+
+//
+// 'run_cut_case()' - Print a 60x60 pixel image unscaled at an edge of the
+//                    page, once without margins and once with 4 mm
+//                    unprintable margins, which hide a part of it.  Each
+//                    pixel which is printed in both cases must be at the
+//                    same place on the page.
+//
+
+static int				// O - 1 if the case failed
+run_cut_case(const char *dir,		// I - Directory for the files
+	     const char *position,	// I - "position" option
+	     const char *orientation,	// I - "orientation-requested" option
+	     int        gradient)	// I - 'r' or 'c'
+{
+  cups_page_header_t	full,		// Page header without margins
+			cut;		// Page header with margins
+  unsigned char		*fpix,		// Pixels without margins
+			*cpix;		// Pixels with margins
+  int			x, y,		// Position in the page with margins
+			fx, fy,		// Same position without margins
+			dx, dy,		// Offset between the two
+			diff,		// Difference of two pixels
+			compared = 0,	// Number of pixels compared
+			wrong = 0,	// Number of wrong pixels
+			failed = 0;	// Did the case fail?
+
+
+  fpix = print_page(dir, position, orientation, gradient, 0, &full);
+  cpix = print_page(dir, position, orientation, gradient, 400, &cut);
+
+  if (!fpix || !cpix)
+  {
+    printf("FAIL: cut, position=%s, orientation=%s, %s: no page\n", position,
+	   orientation, gradient == 'r' ? "lines" : "columns");
+    free(fpix);
+    free(cpix);
+    return (1);
+  }
+
+  //
+  // Both rasters are at 72 dpi, so one pixel is one point...
+  //
+
+  dx = (int)(cut.cupsImagingBBox[0] - full.cupsImagingBBox[0] + 0.5f);
+  dy = (int)(full.cupsImagingBBox[3] - cut.cupsImagingBBox[3] + 0.5f);
+
+  for (y = 0; y < (int)cut.cupsHeight; y ++)
+    for (x = 0; x < (int)cut.cupsWidth; x ++)
+    {
+      fx = x + dx;
+      fy = y + dy;
+      if (cpix[y * cut.cupsWidth + x] == 255 || fx < 0 || fy < 0 ||
+	  fx >= (int)full.cupsWidth || fy >= (int)full.cupsHeight)
+	continue;
+
+      compared ++;
+      diff = cpix[y * cut.cupsWidth + x] - fpix[fy * full.cupsWidth + fx];
+      if (diff < -8 || diff > 8)		// More than 2 pixels away
+	wrong ++;
+    }
+
+  free(fpix);
+  free(cpix);
+
+  if (compared < 40 * 40 || wrong > 0)
+  {
+    printf("FAIL: cut, position=%s, orientation=%s, %s: %d of %d pixels "
+	   "moved on the page\n", position, orientation,
+	   gradient == 'r' ? "lines" : "columns", wrong, compared);
+    failed = 1;
+  }
+  else
+    printf("PASS: cut, position=%s, orientation=%s, %s\n", position,
+	   orientation, gradient == 'r' ? "lines" : "columns");
+
+  return (failed);
+}
+
+
+//
 // 'main()' - Run the tests.
 //
 
@@ -702,6 +898,17 @@ main(void)
   for (i = 0; i < sizeof(orientations) / sizeof(orientations[0]); i ++)
     for (j = 0; j < sizeof(positions) / sizeof(positions[0]); j ++)
       failed |= run_margin_case(dir, positions[j], orientations[i]);
+
+  //
+  // Image partly in the unprintable margins...
+  //
+
+  for (i = 0; i < sizeof(orientations) / sizeof(orientations[0]); i ++)
+    for (j = 0; j < sizeof(positions) / sizeof(positions[0]); j ++)
+    {
+      failed |= run_cut_case(dir, positions[j], orientations[i], 'r');
+      failed |= run_cut_case(dir, positions[j], orientations[i], 'c');
+    }
 
   rmdir(dir);
 
