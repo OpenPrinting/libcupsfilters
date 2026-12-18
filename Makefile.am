@@ -34,6 +34,7 @@ EXTRA_DIST += \
 	cupsfilters/test-staging-short-writes.sh \
 	cupsfilters/test-pdftoraster-1bit-polarity.sh \
 	cupsfilters/test-pdf-duplicate-page.sh \
+	cupsfilters/test-image-tile-cache.sh \
 	data/makePDFfromPS.sh \
 	data/classified.ps \
 	data/confidential.ps \
@@ -115,6 +116,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-no-appearance.sh \
 	cupsfilters/test-pdftopdf-merge-resources.sh \
 	cupsfilters/test-pdf-duplicate-page.sh \
+	cupsfilters/test-image-tile-cache.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
@@ -216,6 +218,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-no-appearance.sh \
 	cupsfilters/test-pdftopdf-merge-resources.sh \
 	cupsfilters/test-pdf-duplicate-page.sh \
+	cupsfilters/test-image-tile-cache.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
