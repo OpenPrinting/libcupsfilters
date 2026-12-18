@@ -16,6 +16,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <unistd.h>
@@ -2119,25 +2120,64 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
     goto error;
   }
 
-  close_pdf_file(&pdf, &doc); // output to outputfp
-			      //
+  ret = 0;
+  if (close_pdf_file(&pdf, &doc) != 0)
+    ret = 1;
 
-  int tmp_fd_read = open(pdf.temp_filename, O_RDONLY);
-
-  char buffer[1024];
-  ssize_t bytes_read;
-  while ((bytes_read = read(tmp_fd_read, buffer, sizeof(buffer))) > 0) 
+  if (ret == 0)
   {
-    if (write(outputfd, buffer, bytes_read) != bytes_read) 
+    int tmp_fd_read = open(pdf.temp_filename, O_RDONLY);
+    if (tmp_fd_read < 0)
     {
       if (log) log(ld, CF_LOGLEVEL_ERROR,
-		   "cfFilterPWGToPDF: write to outputfd failed");
-      break;
+		   "cfFilterPWGToPDF: Unable to open temporary PDF \"%s\": %s",
+		   pdf.temp_filename, strerror(errno));
+      ret = 1;
+    }
+    else
+    {
+      char buffer[1024];
+      ssize_t bytes_read;
+      while ((bytes_read = read(tmp_fd_read, buffer, sizeof(buffer))) > 0)
+      {
+	char *ptr = buffer;
+	while (bytes_read > 0)
+	{
+	  ssize_t written = write(outputfd, ptr, (size_t)bytes_read);
+	  if (written < 0)
+	  {
+	    if (errno == EINTR)
+	      continue;
+	    if (log) log(ld, CF_LOGLEVEL_ERROR,
+			 "cfFilterPWGToPDF: write to outputfd failed: %s",
+			 strerror(errno));
+	    ret = 1;
+	    break;
+	  }
+	  if (written == 0)
+	  {
+	    if (log) log(ld, CF_LOGLEVEL_ERROR,
+			 "cfFilterPWGToPDF: short write to outputfd");
+	    ret = 1;
+	    break;
+	  }
+	  ptr += written;
+	  bytes_read -= written;
+	}
+	if (ret != 0)
+	  break;
+      }
+      if (bytes_read < 0)
+      {
+	if (log) log(ld, CF_LOGLEVEL_ERROR,
+		     "cfFilterPWGToPDF: read from temporary PDF failed: %s",
+		     strerror(errno));
+	ret = 1;
+      }
+      close(tmp_fd_read);
     }
   }
-  close(tmp_fd_read);
   unlink(pdf.temp_filename);
-
 
   if (doc.colorProfile != NULL)
     cmsCloseProfile(doc.colorProfile);
@@ -2146,7 +2186,7 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
   close(inputfd);
   fclose(outputfp);
 
-  return (Page == 0);
+  return (ret != 0 || Page == 0);
 
 error:
   cupsRasterClose(ras);
