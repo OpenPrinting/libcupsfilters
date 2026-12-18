@@ -625,17 +625,21 @@ cfPDFDuplicatePage(cf_pdf_t *pdf, 	// I - pointer to PDF file
 		   unsigned page_num,	// I - page number
 		   unsigned count) 	// I - number of copies to make
 {
+  if (!pdf || page_num == 0)
+    return (1);
+
   pdfio_obj_t *page = pdfioFileGetPage((pdfio_file_t *)pdf, page_num - 1);
 
-  if (!page) 
-    return 1;
+  if (!page)
+    return (1);
 
-  for (unsigned i = 0; i < count; ++i) 
+  for (unsigned i = 0; i < count; ++i)
   {
-    pdfioPageCopy((pdfio_file_t *)pdf, page);
+    if (!pdfioPageCopy((pdfio_file_t *)pdf, page))
+      return (1);
   }
 
-  return 0;
+  return (0);
 }
 
 //

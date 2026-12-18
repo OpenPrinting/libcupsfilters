@@ -32,6 +32,7 @@ EXTRA_DIST += \
 	cupsfilters/test-pwgtopdf-pclm.sh \
 	cupsfilters/test-pwgtopdf-output-error.sh \
 	cupsfilters/test-pdftoraster-1bit-polarity.sh \
+	cupsfilters/test-pdf-duplicate-page.sh \
 	data/makePDFfromPS.sh \
 	data/classified.ps \
 	data/confidential.ps \
@@ -111,6 +112,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-inherited-resources.sh \
 	cupsfilters/test-pdftopdf-no-appearance.sh \
 	cupsfilters/test-pdftopdf-merge-resources.sh \
+	cupsfilters/test-pdf-duplicate-page.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
@@ -210,6 +212,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-inherited-resources.sh \
 	cupsfilters/test-pdftopdf-no-appearance.sh \
 	cupsfilters/test-pdftopdf-merge-resources.sh \
+	cupsfilters/test-pdf-duplicate-page.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
