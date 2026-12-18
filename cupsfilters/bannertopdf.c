@@ -1415,16 +1415,19 @@ generate_banner_pdf(banner_t *banner,
       copies = 1000;
   }
 
-  if (copies > 1)
-  {
-    if (cfPDFDuplicatePage(output_doc, 1, copies - 1) != 0)
-    {
-      if (log) log(ld, CF_LOGLEVEL_ERROR,
-		   "Unable to duplicate requested PDF page");
-    }
-  }
+  int ret = 0;
 
-  cfPDFWrite(output_doc, outputfp);
+  if (copies > 1 &&
+      cfPDFDuplicatePage(output_doc, 1, copies - 1) != 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "Unable to duplicate requested PDF page");
+    ret = 1;
+  }
+  else
+  {
+    cfPDFWrite(output_doc, outputfp);
+  }
 
   cf_opt_t *opt_current = known_opts;
   cf_opt_t *opt_next = NULL;
@@ -1438,7 +1441,7 @@ generate_banner_pdf(banner_t *banner,
   free(buf);
   cfPDFFree(input_doc);
   cfPDFFree(output_doc);
-  return (0);
+  return (ret);
 }
 
 //
