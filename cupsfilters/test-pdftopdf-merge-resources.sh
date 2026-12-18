@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+#
+# Regression test for pdftopdf merge_resources() during form flattening (#481).
+#
+# Generates a minimal 1-page AcroForm PDF with an indirect /AP /N /Resources
+# dictionary (/Font /F1) and /AcroForm /DR (/Font /F2), runs cfFilterPDFToPDF(),
+# and verifies both fonts are preserved in the flattened page's /Resources/Font.
+#
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUILD_ROOT="$(cd "${ROOT}/.." && pwd)"
+LIBTOOL="${BUILD_ROOT}/libtool"
+CC="${CC:-cc}"
+SAN_FLAGS="${SAN_FLAGS:--fsanitize=address -fno-omit-frame-pointer}"
+PKG_CFLAGS="$(pkg-config --cflags lcms2 pdfio 2>/dev/null || true)"
+PKG_LIBS="$(pkg-config --libs lcms2 pdfio 2>/dev/null || true)"
+
+if pkg-config --exists cups 2>/dev/null; then
+  PKG_CFLAGS+=" $(pkg-config --cflags cups)"
+  PKG_LIBS+=" $(pkg-config --libs cups)"
+elif pkg-config --exists cups3 2>/dev/null; then
+  PKG_CFLAGS+=" $(pkg-config --cflags cups3)"
+  PKG_LIBS+=" $(pkg-config --libs cups3)"
+elif command -v cups-config >/dev/null 2>&1; then
+  PKG_CFLAGS+=" $(cups-config --cflags)"
+  PKG_LIBS+=" $(cups-config --libs)"
+fi
+
+USE_ASAN=1
+asan_probe="$(mktemp "${TMPDIR:-/tmp}/asan-probe.XXXXXX")"
+if ! printf 'int main(void){return 0;}\n' \
+       | "${CC}" ${SAN_FLAGS} -x c - -o "${asan_probe}" >/dev/null 2>&1 \
+   || ! "${asan_probe}" >/dev/null 2>&1; then
+  USE_ASAN=0
+fi
+rm -f "${asan_probe}"
+
+if [[ ${USE_ASAN} -eq 0 ]]; then
+  SAN_FLAGS=""
+fi
+
+if [[ ! -x "${LIBTOOL}" ]]; then
+  echo "libtool helper not found at ${LIBTOOL}" >&2
+  exit 99
+fi
+
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/pdftopdf-merge-resources.XXXXXX")"
+cleanup() {
+  rm -rf "${WORKDIR}"
+}
+trap cleanup EXIT
+
+INPUT_PDF="${WORKDIR}/input.pdf"
+OUTPUT_PDF="${WORKDIR}/output.pdf"
+HARNESS_SRC="${WORKDIR}/test-merge.c"
+HARNESS_OBJ="${WORKDIR}/test-merge.o"
+HARNESS_BIN="${WORKDIR}/test-merge"
+RUN_LOG="${WORKDIR}/run.log"
+
+cat > "${HARNESS_SRC}" <<'EOF'
+#include <cups/cups.h>
+#include <pdfio.h>
+#include "cupsfilters/filter.h"
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static void write_form_pdf(const char *path) {
+  FILE *f = fopen(path, "wb");
+  const char *objs[] = {
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [ 4 0 R ] /DR << /Font << /F2 5 0 R >> >> >> >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 612 792 ] /Annots [ 4 0 R ] >>\nendobj\n",
+    "4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (f1) /Rect [ 0 0 100 20 ] /F 4 /AP << /N 6 0 R >> >>\nendobj\n",
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    "6 0 obj\n<< /Type /XObject /Subtype /Form /BBox [ 0 0 100 20 ] /Resources 7 0 R /Length 16 >>\nstream\n0 0 100 20 re f\n\nendstream\nendobj\n",
+    "7 0 obj\n<< /Font << /F1 5 0 R >> >>\nendobj\n"
+  };
+  long offsets[7];
+  fprintf(f, "%%PDF-1.7\n");
+  for (int i = 0; i < 7; i++) {
+    offsets[i] = ftell(f);
+    fputs(objs[i], f);
+  }
+  long xref_pos = ftell(f);
+  fprintf(f, "xref\n0 8\n0000000000 65535 f \n");
+  for (int i = 0; i < 7; i++) {
+    fprintf(f, "%010ld 00000 n \n", offsets[i]);
+  }
+  fprintf(f, "trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n%ld\n%%%%EOF\n", xref_pos);
+  fclose(f);
+}
+
+int main(int argc, char **argv) {
+  cf_filter_data_t data;
+  int infd, outfd, ret;
+  pdfio_file_t *pdf;
+  pdfio_obj_t *page;
+  pdfio_dict_t *pdict, *res, *font;
+
+  if (argc != 3)
+    return 2;
+
+  write_form_pdf(argv[1]);
+
+  infd = open(argv[1], O_RDONLY);
+  outfd = open(argv[2], O_CREAT | O_TRUNC | O_WRONLY, 0644);
+  if (infd < 0 || outfd < 0) {
+    if (infd >= 0) close(infd);
+    if (outfd >= 0) close(outfd);
+    return 2;
+  }
+
+  memset(&data, 0, sizeof(data));
+  data.copies = 1;
+  data.logfunc = cfCUPSLogFunc;
+
+  ret = cfFilterPDFToPDF(infd, outfd, 1, &data, NULL);
+  if (ret != 0) {
+    fprintf(stderr, "cfFilterPDFToPDF failed with %d\n", ret);
+    return 1;
+  }
+
+  pdf = pdfioFileOpen(argv[2], NULL, NULL, NULL, NULL);
+  if (!pdf) {
+    fprintf(stderr, "Failed to open output PDF\n");
+    return 1;
+  }
+
+  page = pdfioFileGetPage(pdf, 0);
+  pdict = pdfioObjGetDict(page);
+  res = pdict ? pdfioDictGetDict(pdict, "Resources") : NULL;
+  font = res ? pdfioDictGetDict(res, "Font") : NULL;
+  if (!font || !pdfioDictGetObj(font, "F1") || !pdfioDictGetObj(font, "F2")) {
+    fprintf(stderr, "Missing expected /F1 or /F2 in output page /Resources/Font (font=%p)\n", (void *)font);
+    pdfioFileClose(pdf);
+    return 1;
+  }
+
+  pdfioFileClose(pdf);
+  return 0;
+}
+EOF
+
+"${CC}" -std=gnu11 -O0 -D_GNU_SOURCE ${SAN_FLAGS} \
+  -I"${BUILD_ROOT}" -I"${BUILD_ROOT}/cupsfilters" ${PKG_CFLAGS} \
+  -c "${HARNESS_SRC}" -o "${HARNESS_OBJ}"
+
+"${LIBTOOL}" --mode=link --tag=CC "${CC}" ${SAN_FLAGS} \
+  "${HARNESS_OBJ}" "${BUILD_ROOT}/libcupsfilters.la" ${PKG_LIBS} -lm \
+  -o "${HARNESS_BIN}" >/dev/null
+
+set +e
+ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0,abort_on_error=1}" \
+  "${LIBTOOL}" --mode=execute "${HARNESS_BIN}" "${INPUT_PDF}" "${OUTPUT_PDF}" \
+  >"${RUN_LOG}" 2>&1
+STATUS=$?
+set -e
+
+if [[ ${STATUS} -ne 0 ]] || grep -q "AddressSanitizer" "${RUN_LOG}"; then
+  cat "${RUN_LOG}" >&2
+  exit 1
+fi
+
+exit 0

@@ -108,6 +108,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-inherited-mediabox.sh \
 	cupsfilters/test-pdftopdf-inherited-resources.sh \
 	cupsfilters/test-pdftopdf-no-appearance.sh \
+	cupsfilters/test-pdftopdf-merge-resources.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
@@ -203,6 +204,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-inherited-mediabox.sh \
 	cupsfilters/test-pdftopdf-inherited-resources.sh \
 	cupsfilters/test-pdftopdf-no-appearance.sh \
+	cupsfilters/test-pdftopdf-merge-resources.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
