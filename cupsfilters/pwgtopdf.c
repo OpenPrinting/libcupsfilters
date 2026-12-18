@@ -1772,6 +1772,8 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
 		   "cfFilterPWGToPDF: Unable to open output data stream.");
     }
 
+    close(inputfd);
+    close(outputfd);
     return (1);
   }
 
@@ -1796,6 +1798,7 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
       "cfFilterPWGToPDF: PCLm output: No printer IPP attributes are supplied, PCLm output not possible.");
+    close(inputfd);
     fclose(outputfp);
     return (1);
   }
@@ -2061,7 +2064,8 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
 
     if(finish_page(&pdf, &doc) != 0)
     {
-      return 1;
+      ret = 1;
+      goto error;
     }
   }
   if (empty)
@@ -2095,12 +2099,14 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
     cmsCloseProfile(doc.colorProfile);
 
   cupsRasterClose(ras);
+  close(inputfd);
   fclose(outputfp);
 
   return (Page == 0);
 
 error:
   cupsRasterClose(ras);
+  close(inputfd);
   fclose(outputfp);
 
   return (ret);

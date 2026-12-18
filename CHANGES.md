@@ -1,6 +1,11 @@
 # CHANGES - OpenPrinting libcupsfilters v2.2.1 - 2026-08-11
 ## CHANGES IN V2.3b1 (TBA)
 
+- `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`, `cfFilterMuPDFToPWG()`,
+  `cfFilterPCLmToRaster()`: Close the input and output file descriptors
+  when done, like all the other filter functions, so that a caller
+  passing a pipe gets the end of the data.
+- CI test `test-filter-close-fds` for the above.
 - `cfFilterPDFToPDF()`: Check whether the job got canceled before each
   output page and stop then, it did not check this at all before.
 - CI test `test-pdftopdf-cancel` for the above.
