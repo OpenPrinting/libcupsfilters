@@ -251,7 +251,7 @@ TEST_CASES: list[dict] = [
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
-        "options": "number-up=2",
+        "options": "number-up=2 PageSize=Letter",
         "page_count_check": 2,
         "blank_page_check": True,
     },
