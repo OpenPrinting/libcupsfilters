@@ -1341,7 +1341,38 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 	       tempfile);
 
   while ((bytes = fread(buffer, 1, sizeof(buffer), inputfp)) > 0)
-    bytes = write(fd, buffer, bytes);
+  {
+    char *ptr = buffer;
+    while (bytes > 0)
+    {
+      ssize_t written = write(fd, ptr, (size_t)bytes);
+      if (written < 0)
+      {
+	if (errno == EINTR)
+	  continue;
+	if (log) log(ld, CF_LOGLEVEL_ERROR,
+		     "cfFilterPCLmToRaster: Unable to copy PDF file: %s",
+		     strerror(errno));
+	fclose(inputfp);
+	close(fd);
+	unlink(tempfile);
+	close(outputfd);
+	return (1);
+      }
+      if (written == 0)
+      {
+	if (log) log(ld, CF_LOGLEVEL_ERROR,
+		     "cfFilterPCLmToRaster: Short write copying PDF file");
+	fclose(inputfp);
+	close(fd);
+	unlink(tempfile);
+	close(outputfd);
+	return (1);
+      }
+      ptr += written;
+      bytes -= written;
+    }
+  }
 
   fclose(inputfp);
   close(fd);

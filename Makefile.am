@@ -31,6 +31,7 @@ EXTRA_DIST += \
 	cupsfilters/test-pwgtopdf-bit-row.sh \
 	cupsfilters/test-pwgtopdf-pclm.sh \
 	cupsfilters/test-pwgtopdf-output-error.sh \
+	cupsfilters/test-staging-short-writes.sh \
 	cupsfilters/test-pdftoraster-1bit-polarity.sh \
 	data/makePDFfromPS.sh \
 	data/classified.ps \
@@ -105,6 +106,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pwgtopdf-bit-row.sh \
 	cupsfilters/test-pwgtopdf-pclm.sh \
 	cupsfilters/test-pwgtopdf-output-error.sh \
+	cupsfilters/test-staging-short-writes.sh \
 	cupsfilters/test-pdftoraster-copy-height.sh \
 	cupsfilters/test-pdftoraster-1bit-polarity.sh \
 	cupsfilters/test-pdftopdf-inherited-mediabox.sh \
@@ -204,6 +206,7 @@ TESTS = \
 	cupsfilters/test-pwgtopdf-bit-row.sh \
 	cupsfilters/test-pwgtopdf-pclm.sh \
 	cupsfilters/test-pwgtopdf-output-error.sh \
+	cupsfilters/test-staging-short-writes.sh \
 	cupsfilters/test-pdftoraster-copy-height.sh \
 	cupsfilters/test-pdftoraster-1bit-polarity.sh \
 	cupsfilters/test-pdftopdf-inherited-mediabox.sh \
