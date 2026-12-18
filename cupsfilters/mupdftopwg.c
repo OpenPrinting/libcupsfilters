@@ -627,6 +627,7 @@ cfFilterMuPDFToPWG(int inputfd,         // I - File descriptor input stream
   }
 
 out:
+  close(inputfd);
   close(outputfd);
   if (fp)
     fclose(fp);

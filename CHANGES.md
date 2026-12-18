@@ -1,6 +1,11 @@
 # CHANGES - OpenPrinting libcupsfilters v2.2.1 - 2026-08-11
 ## CHANGES IN V2.3b1 (TBA)
 
+- `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`, `cfFilterMuPDFToPWG()`,
+  `cfFilterPCLmToRaster()`: Close the input and output file descriptors
+  when done, like all the other filter functions, so that a caller
+  passing a pipe gets the end of the data.
+- CI test `test-filter-close-fds` for the above.
 - `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`: Send all messages to the
   log function of the caller, they wrote many of them directly to the
   standard error output.
