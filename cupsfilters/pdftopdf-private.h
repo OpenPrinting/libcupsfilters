@@ -68,6 +68,8 @@ typedef struct xform_page_s             // Output page
   pdfio_dict_t  *restype;               // Current resource type dictionary
   pdfio_stream_t *output;               // Output page stream
   bool          copy_failed;            // Unable to copy a page resource?
+  cf_logfunc_t  logfunc;                // Log function
+  void          *logdata;               // Log data
 } xform_page_t;
 
 typedef struct xform_page_ext_s             // Output page
@@ -78,6 +80,8 @@ typedef struct xform_page_ext_s             // Output page
   pdfio_dict_t  *resdict;               // Resource dictionary
   pdfio_dict_t  *restype;               // Current resource type dictionary
   pdfio_stream_t *output;               // Output page stream
+  cf_logfunc_t  logfunc;                // Log function
+  void          *logdata;               // Log data
 } xform_page_ext_t;
 
 

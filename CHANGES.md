@@ -6,6 +6,9 @@
   when done, like all the other filter functions, so that a caller
   passing a pipe gets the end of the data.
 - CI test `test-filter-close-fds` for the above.
+- `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`: Send all messages to the
+  log function of the caller, they wrote many of them directly to the
+  standard error output.
 - `cfFilterGhostscript()`: New output format `CF_FILTER_OUT_FORMAT_PDF_OCR`
   (searchable PDF), also selected by a `final_content_type` containing
   "ocr", to turn scans (raster-only PDF or PostScript from IPP

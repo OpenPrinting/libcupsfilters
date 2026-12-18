@@ -31,8 +31,6 @@
 
 #define MAX_VISITED 20
 
-static int              Verbosity = 0;
-
 #define XFORM_TEXT_SIZE         10.0    // Point size of plain text output
 #define XFORM_TEXT_HEIGHT       12.0    // Point height of plain text output
 #define XFORM_TEXT_WIDTH        0.6     // Width of monospaced characters
@@ -789,7 +787,8 @@ resource_dict_cb(
   char		mapname[256];		// Mapped resource name
 
 
-  fprintf(stderr, "DEBUG: resource_dict_cb(dict=%p, key=\"%s\", outpage=%p)\n", (void *)dict, key, (void *)outpage);
+  if (outpage->logfunc)
+    outpage->logfunc(outpage->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: resource_dict_cb(dict=%p, key=\"%s\", outpage=%p)", (void *)dict, key, (void *)outpage);
 
   snprintf(mapname, sizeof(mapname), "%c%s", (int)('a' + outpage->layout), key);
 
@@ -894,7 +893,8 @@ page_dict_cb(pdfio_dict_t *dict,	// I - Dictionary
   pdfio_obj_t	*objval;		// Object value
 
 
-  fprintf(stderr, "DEBUG: page_dict_cb(dict=%p, key=\"%s\", outpage=%p), type=%d\n", (void *)dict, key, (void *)outpage, pdfioDictGetType(dict, key));
+  if (outpage->logfunc)
+    outpage->logfunc(outpage->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: page_dict_cb(dict=%p, key=\"%s\", outpage=%p), type=%d", (void *)dict, key, (void *)outpage, pdfioDictGetType(dict, key));
 
   if (strcmp(key, "ColorSpace") && strcmp(key, "ExtGState") && strcmp(key, "Font") && strcmp(key, "Pattern") && strcmp(key, "ProcSet") && strcmp(key, "Properties") && strcmp(key, "Shading") && strcmp(key, "XObject"))
     return (true);
@@ -914,7 +914,8 @@ page_dict_cb(pdfio_dict_t *dict,	// I - Dictionary
         arrayval = pdfioObjGetArray(objval);
         dictval  = pdfioObjGetDict(objval);
 
-        fprintf(stderr, "DEBUG: page_dict_cb: objval=%p(%u), arrayval=%p, dictval=%p\n", (void *)objval, (unsigned)pdfioObjGetNumber(objval), (void *)arrayval, (void *)dictval);
+        if (outpage->logfunc)
+          outpage->logfunc(outpage->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: page_dict_cb: objval=%p(%u), arrayval=%p, dictval=%p", (void *)objval, (unsigned)pdfioObjGetNumber(objval), (void *)arrayval, (void *)dictval);
         break;
 
     default :
@@ -993,7 +994,8 @@ page_ext_dict_cb(pdfio_dict_t *dict,	// I - Dictionary
   pdfio_obj_t	*objval;		// Object value
 
 
-  fprintf(stderr, "DEBUG: page_dict_cb(dict=%p, key=\"%s\", outpage=%p), type=%d\n", (void *)dict, key, (void *)outpage, pdfioDictGetType(dict, key));
+  if (outpage->logfunc)
+    outpage->logfunc(outpage->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: page_ext_dict_cb(dict=%p, key=\"%s\", outpage=%p), type=%d", (void *)dict, key, (void *)outpage, pdfioDictGetType(dict, key));
 
   if (strcmp(key, "ColorSpace") && strcmp(key, "ExtGState") && strcmp(key, "Font") && strcmp(key, "Pattern") && strcmp(key, "ProcSet") && strcmp(key, "Properties") && strcmp(key, "Shading") && strcmp(key, "XObject"))
     return (true);
@@ -1013,7 +1015,8 @@ page_ext_dict_cb(pdfio_dict_t *dict,	// I - Dictionary
         arrayval = pdfioObjGetArray(objval);
         dictval  = pdfioObjGetDict(objval);
 
-        fprintf(stderr, "DEBUG: page_dict_cb: objval=%p(%u), arrayval=%p, dictval=%p\n", (void *)objval, (unsigned)pdfioObjGetNumber(objval), (void *)arrayval, (void *)dictval);
+        if (outpage->logfunc)
+          outpage->logfunc(outpage->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: page_ext_dict_cb: objval=%p(%u), arrayval=%p, dictval=%p", (void *)objval, (unsigned)pdfioObjGetNumber(objval), (void *)arrayval, (void *)dictval);
         break;
 
     default :
@@ -1370,8 +1373,8 @@ prepare_pages(
                 pdfioFileGetPage(d->pdf, (size_t)(page - d->first_page));
           else if (!reached_max_outpages)
           {
-            fprintf(stderr, "ERROR: Output page count exceeds the supported "
-                    "maximum of %d; later pages are dropped\n", XFORM_MAX_PAGES);
+            if (p->logfunc)
+              p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Output page count exceeds the supported maximum of %d; later pages are dropped", XFORM_MAX_PAGES);
             reached_max_outpages = true;
           }
         }
@@ -1441,8 +1444,8 @@ prepare_pages(
           // exhausted, instead of writing out of bounds.
           if (!reached_max_outpages)
           {
-            fprintf(stderr, "ERROR: Output page count exceeds the supported "
-                    "maximum of %d; later pages are dropped\n", XFORM_MAX_PAGES);
+            if (p->logfunc)
+              p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Output page count exceeds the supported maximum of %d; later pages are dropped", XFORM_MAX_PAGES);
             reached_max_outpages = true;
           }
           use_page = false;
@@ -1453,8 +1456,8 @@ prepare_pages(
           outpage->pdf           = p->pdf;
           outpage->input[layout] = pdfioFileGetPage(d->pdf, (size_t)(page - d->first_page));
 
-          if (Verbosity)
-	    fprintf(stderr, "DEBUG: Using page %d (%p) of document %d, cell=%u/%u, current=%u\n", page, (void *)outpage->input[layout], (int)(d - documents + 1), (unsigned)layout + 1, (unsigned)p->num_layout, (unsigned)current);
+          if (p->logfunc)
+	    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Using page %d (%p) of document %d, cell=%u/%u, current=%u", page, (void *)outpage->input[layout], (int)(d - documents + 1), (unsigned)layout + 1, (unsigned)p->num_layout, (unsigned)current);
 
           layout ++;
           if (layout == p->num_layout)
@@ -1794,7 +1797,9 @@ unparse_matrix(pdfio_matrix_t matrix)     // I - Transformation matrix
 
 pdfio_obj_t*                                  // O - Appearance object, or NULL if not found
 getAppearance(pdfio_dict_t *Annot_dict,       // I - Annotation dictinonary
-                           char* value)       // I - Appearance key
+                           char* value,       // I - Appearance key
+              cf_logfunc_t log,               // I - Log function
+              void         *ld)               // I - Log function data
 {
   pdfio_dict_t *AP_dict = pdfioDictGetDict(Annot_dict, "AP");
   pdfio_obj_t* appearance_obj = pdfioDictGetObj(AP_dict, value);
@@ -1811,7 +1816,8 @@ getAppearance(pdfio_dict_t *Annot_dict,       // I - Annotation dictinonary
   }
   else
   {
-    fprintf(stderr, "Key '%s' not found.\n", value);
+    if (log)
+      log(ld, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Key '%s' not found.", value);
   }
 
   return appearance_obj;
@@ -1886,30 +1892,36 @@ special_pdfio_annotation_get_content(pdfio_obj_t  *annot,     // I - PDF annotat
 	       			     const char   *name,                        // I - XObject name
 				     int           page_rotate,                       // I - Page rotation angle
 				     int           forbidden_flags,                   // I - Annoation flag that must not be set
-				     int           required_flags)                    // I - Annoation flag that must be set
+				     int           required_flags,                    // I - Annoation flag that must be set
+				     cf_logfunc_t  log,                               // I - Log function
+				     void          *ld)                               // I - Log function data
 {
   if (!annot || !name) 
   {
-    fprintf(stderr, "ERROR: No Annot Obj or XObject name\n"); 
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: No Annot Obj or XObject name");
     return NULL;
   }
 
   pdfio_dict_t *annot_dict = pdfioObjGetDict(annot);
   if (!annot_dict) 
   {
-    fprintf(stderr, "ERROR: Annot Obj does not have a Dict\n"); 
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Annot Obj does not have a Dict");
     return NULL;
   }
 
   pdfio_rect_t *rect = (pdfio_rect_t *)malloc(sizeof(pdfio_rect_t));
   if (!rect)
   {
-    fprintf(stderr, "ERROR: Unable to allocate annotation rect\n");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Unable to allocate annotation rect");
     return NULL;
   }
   if(!pdfioDictGetRect(annot_dict, "Rect", rect))
   {
-    fprintf(stderr, "ERROR: Annotation dict doesn't have a rect\n");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Annotation dict doesn't have a rect");
     free(rect);
     return NULL;
   }
@@ -1918,13 +1930,15 @@ special_pdfio_annotation_get_content(pdfio_obj_t  *annot,     // I - PDF annotat
 
   if (flags & forbidden_flags)
   {
-    fprintf(stderr, "ERROR: forbidden Flags found\n");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: forbidden Flags found");
     return NULL;
   }
 
   if ((flags & required_flags) != required_flags)
   {
-    fprintf(stderr, "ERROR: missing required flags\n");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: missing required flags");
     return NULL;
   }
 
@@ -1985,30 +1999,36 @@ pdfio_annotation_get_content(pdfio_obj_t  *annot,       // I - PDF annotation ob
 			     const char   *name,                          // I - XObject name
 			     int           page_rotate,                   // I - Page rotation angle
 			     int           forbidden_flags,               // I - Annotation flags that must not be set
-			     int           required_flags)                // I - Annotation flags that must be set
+			     int           required_flags,                // I - Annotation flags that must be set
+			     cf_logfunc_t  log,                           // I - Log function
+			     void          *ld)                           // I - Log function data
 {
   if (!annot || !name) 
   {
-    fprintf(stderr, "ERROR: No annot obj or XObject name\n"); 
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: No annot obj or XObject name");
     return NULL;
   }
 
   pdfio_dict_t *annot_dict = pdfioObjGetDict(annot);
   if (!annot_dict) 
   {
-    fprintf(stderr, "ERROR: Annot Obj does not have a Dict\n"); 
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Annot Obj does not have a Dict");
     return NULL;
   }
 
   pdfio_rect_t *rect = (pdfio_rect_t *)malloc(sizeof(pdfio_rect_t));
   if (!rect)
   {
-    fprintf(stderr, "ERROR: Unable to allocate annotation rect\n");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Unable to allocate annotation rect");
     return NULL;
   }
   if(!pdfioDictGetRect(annot_dict, "Rect", rect))
   {
-    fprintf(stderr, "ERROR: Annotation dict doesn't have a rect\n");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Annotation dict doesn't have a rect");
     free(rect);
     return NULL;
   }
@@ -2017,13 +2037,15 @@ pdfio_annotation_get_content(pdfio_obj_t  *annot,       // I - PDF annotation ob
 
   if (flags & forbidden_flags)
   {
-    fprintf(stderr, "ERROR: forbidden Flags found\n");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: forbidden Flags found");
     return NULL;
   }
 
   if ((flags & required_flags) != required_flags)
   {
-    fprintf(stderr, "ERROR: missing required flags\n");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: missing required flags");
     return NULL;
   }
 
@@ -2259,11 +2281,12 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 
     Annot_obj = pdfioArrayGetObj(annotsArray, i); 
     obj_no = pdfioObjGetNumber(Annot_obj); 
-    fprintf(stderr, "DEBUG: Opening field stream %u/%u... with obj number %u\n", (unsigned)i + 1, (unsigned)count, (unsigned)obj_no); 
+    if (p->logfunc)
+      p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Opening field stream %u/%u... with obj number %u", (unsigned)i + 1, (unsigned)count, (unsigned)obj_no);
 
     Annot_dict = pdfioObjGetDict(Annot_obj); 
     Appearance_dict = pdfioDictGetDict(Annot_dict, "AP"); 
-    N_object = getAppearance(Annot_dict, "N"); 
+    N_object = getAppearance(Annot_dict, "N", p->logfunc, p->logdata); 
 
     N_object_dict = pdfioObjGetDict(N_object);
     N_stream = pdfioObjOpenStream(N_object, true);
@@ -2273,7 +2296,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
     process = true;
     if(p->needAppearances && is_widget) 
     { 
-      fprintf(stderr, "skip widget need appearances\n"); 
+      if (p->logfunc)
+        p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: skip widget need appearances");
       process = false; 
     } 
     
@@ -2289,7 +2313,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 			*acroform,		// Acroform Dictionary
 			*acroform_dr;		// Acroform Default Resources Dictionary
 
-        fprintf(stderr, "DEBUG: Merge DR\n");
+        if (p->logfunc)
+          p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Merge DR");
        	as_resources_obj = pdfioDictGetObj(N_object_dict, "Resources");
        	as_resources_dict = pdfioObjGetDict(as_resources_obj);
        	if (pdfioDictGetType(N_object_dict, "Resources") == PDFIO_VALTYPE_INDIRECT) 
@@ -2310,17 +2335,22 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       } 
       else 
       { 
-        fprintf(stderr, "DEBUG: Non-widget Annotation\n");
+        if (p->logfunc)
+          p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Non-widget Annotation");
       } 
       
       char name[32];
       snprintf(name, sizeof(name), "Fxo%d", next_fx);
       content = pdfio_annotation_get_content(Annot_obj, name, rotate_val, 
-		      			     forbidden_flags, required_flags);
-      if (content)
-        fprintf(stderr, "%s\n", content);
-      else
-        fprintf(stderr, "DEBUG: Annotation content is NULL\n");
+		      			     forbidden_flags, required_flags,
+					     p->logfunc, p->logdata);
+      if (p->logfunc)
+      {
+        if (content)
+          p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: %s", content);
+        else
+          p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Annotation content is NULL");
+      }
       
       if(content && content[0] != '\0') 
       { 
@@ -2354,7 +2384,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	
 	if (!N_object_dict) 
 	{ 
-	  fprintf(stderr, "ERROR: Annotation appearance object is missing its dictionary.\n"); 
+	  if (p->logfunc)
+	    p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Annotation appearance object is missing its dictionary.");
 	  free(content);
 	  pdfioStreamClose(N_stream);
 	  noAppearanceobjectCount++;
@@ -2372,7 +2403,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	} 
 	else 
 	{ 
-	  fprintf(stderr, "WARNING: Appearance stream is missing required /BBox.\n");
+	  if (p->logfunc)
+	    p->logfunc(p->logdata, CF_LOGLEVEL_WARN, "cfFilterPDFToPDF: Appearance stream is missing required /BBox.");
 	  pdfio_rect_t rect; 
 	    
 	  if (pdfioDictGetRect(Annot_dict, "Rect", &rect)) 
@@ -2425,7 +2457,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	}
 	else
 	{
-	  fprintf(stderr, "ERROR: Unable to copy annotation appearance stream.\n");
+	  if (p->logfunc)
+	    p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Unable to copy annotation appearance stream.");
 	  free(content);
 	  noAppearanceobjectCount++;
 	}
@@ -2438,7 +2471,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       // associated with comments that aren't visible, and other types of annotations that 
       // aren't visible. Annotations that have no appearance streams at all, such as Link, 
       // Popup, and Projection, should be preserved. 
-      fprintf(stderr, "ignore annotation with no appearance\n");
+      if (p->logfunc)
+        p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: ignore annotation with no appearance");
       noAppearanceobjectCount++;
     } 
     else
@@ -2472,7 +2506,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 
       if (!field_value || !da_string)
       {
-	fprintf(stderr, "DEBUG: special case ignore annotation with no appearance\n");
+	if (p->logfunc)
+	  p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: special case ignore annotation with no appearance");
 	noAppearanceobjectIndex[noAppearanceobjectCount] = (int)i;
 	noAppearanceobjectCount++;
       }
@@ -2493,11 +2528,13 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 
 	name = pdfioStringCreatef(outpage->pdf, "Fxo%d", next_fx);
 	content = name ? special_pdfio_annotation_get_content(Annot_obj, name,
-			    rotate_val, forbidden_flags, required_flags) : NULL;
+			    rotate_val, forbidden_flags, required_flags,
+			    p->logfunc, p->logdata) : NULL;
 	if (!name || !content || content[0] == '\0')
 	{
 	  free(content);
-	  fprintf(stderr, "DEBUG: special case ignore annotation with no appearance\n");
+	  if (p->logfunc)
+	    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: special case ignore annotation with no appearance");
 	  noAppearanceobjectIndex[noAppearanceobjectCount] = (int)i;
 	  noAppearanceobjectCount++;
 	}
@@ -2576,8 +2613,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	      pdfioDictSetDict(resources, "Font", sub_font_dict);
 	      pdfioDictSetDict(form_xobj_dict, "Resources", resources);
 	    }
-	    else
-	      fprintf(stderr, "ERROR: Font %s not found in page or AcroForm resources.\n", font_key);
+	    else if (p->logfunc)
+	      p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Font %s not found in page or AcroForm resources.", font_key);
 	  }
 
 	  if (form_xobj)
@@ -2621,7 +2658,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   // intermediate document of input pages, not of output sheet sides.
   if ((outpage->output = pdfioFileCreatePage(outpage->pdf, outpage->pagedict)) == NULL)
   {
-    fprintf(stderr, "ERROR: not able to create output page stream\n");
+    if (p->logfunc)
+      p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: not able to create output page stream");
     return (false);
   }
   pdfioContentSave(outpage->output);
@@ -2629,11 +2667,13 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   // Copy content streams...
   for (i = 0, count = pdfioPageGetNumStreams(outpage->input[pg]); i < count; i ++)
   {
-    fprintf(stderr, "DEBUG: Opening content stream %u/%u...\n", (unsigned)i + 1, (unsigned)count);
+    if (p->logfunc)
+      p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Opening content stream %u/%u...", (unsigned)i + 1, (unsigned)count);
 
     if ((st = pdfioPageOpenStream(outpage->input[pg], i, true)) != NULL)
     {
-      fprintf(stderr, "DEBUG: Opened stream %u\n", (unsigned)i + 1);
+      if (p->logfunc)
+        p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Opened stream %u", (unsigned)i + 1);
 
       // Separate this stream from the previous content so tokens at the
       // boundary don't merge (e.g. "Q" + "Q" -> "QQ", Issue #293)...
@@ -2928,8 +2968,8 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
 		    cell->y1 + 0.5 * (cheight - final_iheight * scaling));
   matrix_concat(cm, translate_m, cm);
 
-  if (Verbosity)
-    fprintf(stderr, "DEBUG: Page %u, cell %u/%u, cm=[%g %g %g %g %g %g], input=%p\n", (unsigned)(outpage - p->outpages + 1), (unsigned)layout + 1, (unsigned)p->num_layout, cm[0][0], cm[0][1], cm[1][0], cm[1][1], cm[2][0], cm[2][1], (void *)outpage->input[layout]);
+  if (p->logfunc)
+    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Page %u, cell %u/%u, cm=[%g %g %g %g %g %g], input=%p", (unsigned)(outpage - p->outpages + 1), (unsigned)layout + 1, (unsigned)p->num_layout, cm[0][0], cm[0][1], cm[1][0], cm[1][1], cm[2][0], cm[2][1], (void *)outpage->input[layout]);
 
 
   if (p->options->mirror)
@@ -2957,11 +2997,13 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   // Copy content streams...
   for (i = 0, count = pdfioPageGetNumStreams(outpage->input[layout]); i < count; i ++)
   {
-    fprintf(stderr, "DEBUG: Opening content stream %u/%u...\n", (unsigned)i + 1, (unsigned)count);
+    if (p->logfunc)
+      p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Opening content stream %u/%u...", (unsigned)i + 1, (unsigned)count);
 
     if ((st = pdfioPageOpenStream(outpage->input[layout], i, true)) != NULL)
     {
-      fprintf(stderr, "DEBUG: Opened stream %u, resmap[%u]=%p\n", (unsigned)i + 1, (unsigned)layout, (void *)outpage->resmap[layout]);
+      if (p->logfunc)
+        p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Opened stream %u, resmap[%u]=%p", (unsigned)i + 1, (unsigned)layout, (void *)outpage->resmap[layout]);
 
       // Separate this stream from the previous content so tokens at the
       // boundary don't merge (e.g. "Q" + "Q" -> "QQ", Issue #293)...
@@ -3337,8 +3379,8 @@ prepare_documents(
   for (i = num_documents, d = documents, document = 1, page = 1; i > 0; i --, d ++, document ++)
   {
     p.document = document;
-    if (Verbosity)
-      fprintf(stderr, "DEBUG: Preparing document %d: '%s' (%s)\n", document, d->filename, d->format);
+    if (p.logfunc)
+      p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Preparing document %d: '%s' (%s)", document, d->filename, d->format);
 
     if (!strcmp(d->format, "application/pdf"))
     {
@@ -3346,8 +3388,8 @@ prepare_documents(
       d->pdf_filename = d->filename;
     }
 
-    if (Verbosity)
-      fprintf(stderr, "DEBUG: Opening prepared document %d: '%s'.\n", document, d->pdf_filename);
+    if (p.logfunc)
+      p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Opening prepared document %d: '%s'.", document, d->pdf_filename);
 
     if ((d->pdf = pdfioFileOpen(d->pdf_filename, pdfio_password_cb, &document, pdfio_error_cb, &p)) == NULL)
       goto done;
@@ -3364,12 +3406,14 @@ prepare_documents(
 	if(pdfioDictGetBoolean(Acroform_Dict, "NeedAppearances") == true)
 	{
 	  p.needAppearances = true;
- 	  fprintf(stderr, "DEBUG: PDF has Acroform, and NeedAppearances value is true\n");
+ 	  if (p.logfunc)
+ 	    p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: PDF has Acroform, and NeedAppearances value is true");
 	}
 	else
 	{
 	  p.needAppearances = false;
- 	  fprintf(stderr, "DEBUG: PDF has Acroform, and NeedAppearances value is false\n");
+ 	  if (p.logfunc)
+ 	    p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: PDF has Acroform, and NeedAppearances value is false");
 	}
 
 	if(pdfioDictGetType(Acroform_Dict, "Fields") != PDFIO_VALTYPE_NONE)
@@ -3378,7 +3422,8 @@ prepare_documents(
 	  if(fieldsArray && pdfioArrayGetSize(fieldsArray) > 0)
 	  {
 	    p.has_form = true;
- 	    fprintf(stderr, "DEBUG: PDF contains interactive form fields\n");
+ 	    if (p.logfunc)
+ 	      p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: PDF contains interactive form fields");
 	  }
 	}
       }
@@ -3391,10 +3436,12 @@ prepare_documents(
 	pdfio_array_t *annots = pdfioDictGetArray(page_dict, "Annots");
 	if (annots && pdfioArrayGetSize(annots) > 0)
 	{
-          fprintf(stderr, "DEBUG: page %zu: Contains annotations\n", pg+1);
+          if (p.logfunc)
+            p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: page %zu: Contains annotations", pg+1);
 	  if(p.has_form == true)
           {
-            fprintf(stderr, "Page doesn't have form");
+            if (p.logfunc)
+              p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Page doesn't have form");
           }
           p.has_annotations = true;
        	}
@@ -3414,6 +3461,8 @@ prepare_documents(
         goto done;
       }
       flattened_page->pdf = flattened_pdf;
+      flattened_page->logfunc = p.logfunc;
+      flattened_page->logdata = p.logdata;
       size_t npages = pdfioFileGetNumPages(d->pdf);
 
       flattened_page->input = (pdfio_obj_t**)malloc(npages * sizeof(pdfio_obj_t*));
@@ -3463,8 +3512,8 @@ prepare_documents(
        
        	if ((resdict = page_get_resources(flattened_page->input[pg])) != NULL)
 	    pdfioDictIterateKeys(resdict, (pdfio_dict_cb_t)page_ext_dict_cb, flattened_page);
-        else if (Verbosity)
-          fprintf(stderr, "DEBUG: No Resources for page %u.\n", (unsigned)pg);
+        else if (p.logfunc)
+          p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: No Resources for page %u.", (unsigned)pg);
 
 	flattened_page->output = NULL;
 	if (!flatten_pdf(&p, flattened_page, pg, an_print, an_hidden))
@@ -3508,8 +3557,8 @@ prepare_documents(
       d->last_page  = page + (int)pdfioFileGetNumPages(d->pdf) - 1;
     }
 
-    if (Verbosity)
-      fprintf(stderr, "DEBUG: Document %d: pages %d to %d.\n", document, d->first_page, d->last_page);
+    if (p.logfunc)
+      p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Document %d: pages %d to %d.", document, d->first_page, d->last_page);
 
     while (page <= d->last_page)
     {
@@ -3729,8 +3778,8 @@ prepare_documents(
   	!p.has_annotations)
     {
       // Simple path - no layout/scaling/rotation of pages so we can just copy the pages quickly.
-      if (Verbosity)
-	fputs("DEBUG: Doing fast copy of pages.\n", stderr);
+      if (p.logfunc)
+	p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Doing fast copy of pages.");
 
       for (i = p.num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
@@ -3780,8 +3829,8 @@ prepare_documents(
       pdfio_obj_t *label_font = options->page_label[0] ?
           pdfioFileCreateFontObjFromBase(p.pdf, "Helvetica") : NULL;
 
-      if (Verbosity)
-	fprintf(stderr, "DEBUG: Doing full layout of %u pages.\n", (unsigned)p.num_outpages);
+      if (p.logfunc)
+	p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Doing full layout of %u pages.", (unsigned)p.num_outpages);
 
       for (i = p.num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
@@ -3789,8 +3838,8 @@ prepare_documents(
 
 	// Create a page dictionary that merges the resources from each of the
 	// input pages...
-	if (Verbosity)
-	  fprintf(stderr, "DEBUG: Laying out page %u/%u.\n", (unsigned)(outpage - p.outpages + 1), (unsigned)p.num_outpages);
+	if (p.logfunc)
+	  p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Laying out page %u/%u.", (unsigned)(outpage - p.outpages + 1), (unsigned)p.num_outpages);
 
 	outpage->media = p.media;
 	if (!p.options->pagesize_requested && p.num_layout == 1 &&
@@ -3806,6 +3855,8 @@ prepare_documents(
 
 	outpage->pagedict = pdfioDictCreate(p.pdf);
 	outpage->resdict  = pdfioDictCreate(p.pdf);
+	outpage->logfunc  = p.logfunc;
+	outpage->logdata  = p.logdata;
 
 	if (out_rotate && p.num_layout == 1 &&
 	    turn_matches_page(out_rotate, outpage->input[0]))
@@ -3844,8 +3895,8 @@ prepare_documents(
 
           if ((resdict = page_get_resources(outpage->input[layout])) != NULL)
 	    pdfioDictIterateKeys(resdict, (pdfio_dict_cb_t)page_dict_cb, outpage);
-          else if (Verbosity)
-            fprintf(stderr, "DEBUG: No Resources for cell %u.\n", (unsigned)layout);
+          else if (p.logfunc)
+            p.logfunc(p.logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: No Resources for cell %u.", (unsigned)layout);
 	}
 
 	if (outpage->copy_failed)
@@ -3951,7 +4002,9 @@ prepare_documents(
 
 int                                   // O - 0 on success, -1 on failure
 copy_fd_to_tempfile(int inputfd,      // I - Input file descriptor
-		    FILE *temp_file)              // I - Temporary output file
+		    FILE *temp_file,              // I - Temporary output file
+		    cf_logfunc_t log,             // I - Log function
+		    void *ld)                     // I - Log function data
 {
   char buffer[BUFSIZ];
   ssize_t bytes_read, bytes_written;
@@ -3961,14 +4014,16 @@ copy_fd_to_tempfile(int inputfd,      // I - Input file descriptor
     bytes_written = fwrite(buffer, 1, bytes_read, temp_file);
     if (bytes_written != bytes_read)
     {
-      fprintf(stderr, "ERROR: write to temporary file failed");
+      if (log)
+        log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: write to temporary file failed");
       return -1;
     }
   }
 
   if (bytes_read == -1)
   {
-    fprintf(stderr, "ERROR: Read from inputfd failed");
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Read from inputfd failed");
     return -1;
   }
 
@@ -4168,8 +4223,9 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
       cupsFreeOptions(num_options, options);
       return 1;
   }
-  if (copy_fd_to_tempfile(inputfd, inputfp) == -1) {
-        fprintf(stderr, "ERROR: Failed to copy inputfd to temp file\n");
+  if (copy_fd_to_tempfile(inputfd, inputfp, log, ld) == -1) {
+        if (log)
+          log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Failed to copy inputfd to temp file");
         fclose(inputfp);
         close(inputfd);
         close(outputfd);
