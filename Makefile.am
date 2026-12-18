@@ -165,6 +165,7 @@ check_PROGRAMS = \
 	test-rastertopwg-cancel \
 	test-imagetoraster-printable-area \
 	test-filter-close-fds \
+	test-pdftopdf-cancel \
 	testfilters
 
 TESTS = \
@@ -189,6 +190,7 @@ TESTS = \
 	test-rastertopwg-cancel \
 	test-imagetoraster-printable-area \
 	test-filter-close-fds \
+	test-pdftopdf-cancel \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
@@ -444,6 +446,15 @@ test_filter_close_fds_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_filter_close_fds_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_pdftopdf_cancel_SOURCES = \
+	cupsfilters/test-pdftopdf-cancel.c
+test_pdftopdf_cancel_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_pdftopdf_cancel_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 

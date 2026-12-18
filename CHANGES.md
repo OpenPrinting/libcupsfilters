@@ -9,6 +9,9 @@
 - `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`: Send all messages to the
   log function of the caller, they wrote many of them directly to the
   standard error output.
+- `cfFilterPDFToPDF()`: Check whether the job got canceled before each
+  output page and stop then, it did not check this at all before.
+- CI test `test-pdftopdf-cancel` for the above.
 - `cfFilterGhostscript()`: New output format `CF_FILTER_OUT_FORMAT_PDF_OCR`
   (searchable PDF), also selected by a `final_content_type` containing
   "ocr", to turn scans (raster-only PDF or PostScript from IPP
