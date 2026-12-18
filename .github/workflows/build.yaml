@@ -109,11 +109,11 @@ jobs:
               git clone --depth 1 "https://github.com/OpenPrinting/${repo}.git" "$src"
               if [ "$repo" = "cups-filters" ]; then
                 cfg_flags="--disable-foomatic --enable-individual-cups-filters"
-                make_vars=""
                 if [ "${{ matrix.cups }}" = "source-3.x" ]; then
-                  make_vars="pkgbackend_PROGRAMS="
+                  ( cd "$src" && ./autogen.sh && ./configure --prefix=/usr/local $cfg_flags && make -j"$(nproc)" texttopdf imagetopdf pdftopdf && sudo make install-pkgfilterPROGRAMS pkgfilter_PROGRAMS="texttopdf imagetopdf pdftopdf" )
+                else
+                  ( cd "$src" && ./autogen.sh && ./configure --prefix=/usr/local $cfg_flags && make -j"$(nproc)" && sudo make install )
                 fi
-                ( cd "$src" && ./autogen.sh && ./configure --prefix=/usr/local $cfg_flags && make -j"$(nproc)" $make_vars && sudo make install $make_vars )
               else
                 ( cd "$src" && ./autogen.sh && ./configure --prefix=/usr/local && make -j"$(nproc)" && sudo make install )
               fi
@@ -123,6 +123,8 @@ jobs:
 
       - name: Run visual output quality tests (Native)
         if: matrix.use-qemu == false
+        env:
+          CUPS_KIND: ${{ matrix.cups }}
         run: |
           set -ex
           python3 tests/run_visual_tests.py \
