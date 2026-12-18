@@ -162,6 +162,12 @@ get_filename_for_profile_path(cf_filter_data_t *data,
   }
 
   dbus_message_iter_recurse(&args, &sub);
+  if (dbus_message_iter_get_arg_type(&sub) != DBUS_TYPE_STRING)
+  {
+    if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		 "Incorrect reply type");
+    goto out;
+  }
   dbus_message_iter_get_basic(&sub, &tmp);
   filename = strdup(tmp);
  out:
@@ -453,9 +459,21 @@ get_profile_inhibitors(cf_filter_data_t *data,
 
   // count the size of the array
   dbus_message_iter_recurse(&args, &sub2);
+  if (dbus_message_iter_get_arg_type(&sub2) != DBUS_TYPE_ARRAY)
+  {
+    if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		 "Incorrect reply type");
+    goto out;
+  }
   dbus_message_iter_recurse(&sub2, &sub);
   while (dbus_message_iter_get_arg_type(&sub) != DBUS_TYPE_INVALID)
   {
+    if (dbus_message_iter_get_arg_type(&sub) != DBUS_TYPE_STRING)
+    {
+      if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		   "Incorrect reply type");
+      goto out;
+    }
     dbus_message_iter_get_basic(&sub, &tmp);
     if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		 "Inhibitor %s exists", tmp);
