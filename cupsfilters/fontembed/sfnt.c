@@ -1122,9 +1122,9 @@ __cfFontEmbedOTFWriteSFNT(struct __cf_fontembed_otf_write_s *otw,
     int priolist[NUM_PRIO] = {0, };
 
     // reverse intersection of both sorted arrays
-    int iA = numTables - 1,
-        iB = sizeof(otf_tagorder_win) / sizeof(otf_tagorder_win[0]) - 1;
-    int ret = numTables - 1;
+    iA = numTables - 1;
+    int iB = sizeof(otf_tagorder_win) / sizeof(otf_tagorder_win[0]) - 1;
+    ret = numTables - 1;
     while ((iA >= 0) && (iB >= 0))
     {
       if (otw[iA].tag == otf_tagorder_win[iB].tag)
