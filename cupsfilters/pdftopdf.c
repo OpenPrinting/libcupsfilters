@@ -863,15 +863,93 @@ resource_dict_cb(
   return (true);
 }
 
-static int
-merge_resources_cb(pdfio_dict_t *dict,
-	       	   const char *key,
-		   pdfio_obj_t *value,
-		   void *data)
+typedef struct merge_resources_ctx_s
 {
-    pdfio_dict_t *dest_dict = (pdfio_dict_t *)data;
-    pdfioDictSetObj(dest_dict, key, pdfioObjCopy(NULL, value));
-    return 1; // Continue iteration
+  pdfio_file_t *pdf;
+  pdfio_dict_t *dest;
+} merge_resources_ctx_t;
+
+static bool
+merge_resources_cb(pdfio_dict_t *dict,
+		   const char   *key,
+		   void         *data)
+{
+  merge_resources_ctx_t *ctx = (merge_resources_ctx_t *)data;
+  const char *dest_key = pdfioStringCreate(ctx->pdf, key);
+
+  if (!dest_key)
+    return (false);
+
+  switch (pdfioDictGetType(dict, key))
+  {
+    case PDFIO_VALTYPE_INDIRECT :
+    {
+      pdfio_obj_t *obj = pdfioDictGetObj(dict, key);
+      if (obj)
+      {
+	pdfio_dict_t *src_sub = pdfioObjGetDict(obj);
+	pdfio_dict_t *dst_sub = pdfioDictGetDict(ctx->dest, key);
+	if (src_sub && dst_sub)
+	{
+	  merge_resources_ctx_t sub_ctx = { ctx->pdf, dst_sub };
+	  pdfioDictIterateKeys(src_sub, merge_resources_cb, &sub_ctx);
+	}
+	else if (pdfioDictGetType(ctx->dest, key) == PDFIO_VALTYPE_NONE)
+	{
+	  pdfio_obj_t *copied = pdfioObjCopy(ctx->pdf, obj);
+	  if (copied)
+	    pdfioDictSetObj(ctx->dest, dest_key, copied);
+	}
+      }
+      break;
+    }
+
+    case PDFIO_VALTYPE_DICT :
+    {
+      pdfio_dict_t *src_sub = pdfioDictGetDict(dict, key);
+      pdfio_dict_t *dst_sub = pdfioDictGetDict(ctx->dest, key);
+      if (src_sub && dst_sub)
+      {
+	merge_resources_ctx_t sub_ctx = { ctx->pdf, dst_sub };
+	pdfioDictIterateKeys(src_sub, merge_resources_cb, &sub_ctx);
+      }
+      else if (src_sub && !dst_sub)
+      {
+	pdfio_dict_t *copied = pdfioDictCopy(ctx->pdf, src_sub);
+	if (copied)
+	  pdfioDictSetDict(ctx->dest, dest_key, copied);
+      }
+      break;
+    }
+
+    case PDFIO_VALTYPE_ARRAY :
+    {
+      if (pdfioDictGetType(ctx->dest, key) == PDFIO_VALTYPE_NONE)
+      {
+	pdfio_array_t *arr = pdfioDictGetArray(dict, key);
+	pdfio_array_t *copied = arr ? pdfioArrayCopy(ctx->pdf, arr) : NULL;
+	if (copied)
+	  pdfioDictSetArray(ctx->dest, dest_key, copied);
+      }
+      break;
+    }
+
+    case PDFIO_VALTYPE_NAME :
+    {
+      if (pdfioDictGetType(ctx->dest, key) == PDFIO_VALTYPE_NONE)
+      {
+	const char *val = pdfioDictGetName(dict, key);
+	if (val)
+	  pdfioDictSetName(ctx->dest, dest_key, pdfioStringCreate(ctx->pdf, val));
+      }
+      break;
+    }
+
+    default :
+      break;
+  }
+
+  return (true); // Continue iteration
 }
 
 
@@ -2157,11 +2235,16 @@ pdfio_annotation_get_content(pdfio_obj_t  *annot,       // I - PDF annotation ob
 // @private@
 //
 
-void 
-merge_resources(pdfio_dict_t *dest,       // I - Destination resource dictionary
-		pdfio_dict_t *source)                 // I - Source resource dictionary
+static void
+merge_resources(pdfio_file_t *pdf,        // I - Destination PDF file
+		pdfio_dict_t *dest,       // I - Destination resource dictionary
+		pdfio_dict_t *source)     // I - Source resource dictionary
 {
-  pdfioDictIterateKeys(source, (pdfio_dict_cb_t)merge_resources_cb, dest);
+  if (!pdf || !dest || !source)
+    return;
+
+  merge_resources_ctx_t ctx = { pdf, dest };
+  pdfioDictIterateKeys(source, merge_resources_cb, &ctx);
 }
 
 //
@@ -2308,30 +2391,40 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       if(is_widget) 
       { 
 	pdfio_obj_t 	*as_resources_obj;	// Appearance State Object
-	pdfio_dict_t 	*as_resources_dict,	// Appearance State Resource Dictionary
+	pdfio_dict_t 	*as_resources_dict = NULL, // Appearance State Resource Dictionary
+			*page_res,		// Output page Resources Dictionary
 			*catalog,		// PDF Catalog Dictionary
 			*acroform,		// Acroform Dictionary
 			*acroform_dr;		// Acroform Default Resources Dictionary
 
         if (p->logfunc)
           p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Merge DR");
-       	as_resources_obj = pdfioDictGetObj(N_object_dict, "Resources");
-       	as_resources_dict = pdfioObjGetDict(as_resources_obj);
-       	if (pdfioDictGetType(N_object_dict, "Resources") == PDFIO_VALTYPE_INDIRECT) 
-	{ 
-	  pdfio_dict_t *new_resources = pdfioDictCreate(outpage->pdf);
-	  merge_resources(new_resources, as_resources_dict);
-	  pdfioDictSetDict(outpage->pagedict, "Resources", new_resources);
-	  as_resources_dict = new_resources;
-	} 
+	page_res = pdfioDictGetDict(outpage->pagedict, "Resources");
+	if (!page_res)
+	{
+	  page_res = outpage->resdict ? outpage->resdict : pdfioDictCreate(outpage->pdf);
+	  outpage->resdict = page_res;
+	  pdfioDictSetDict(outpage->pagedict, "Resources", page_res);
+	}
+
+	if (pdfioDictGetType(N_object_dict, "Resources") == PDFIO_VALTYPE_INDIRECT)
+	{
+	  as_resources_obj = pdfioDictGetObj(N_object_dict, "Resources");
+	  as_resources_dict = pdfioObjGetDict(as_resources_obj);
+	}
+	else if (pdfioDictGetType(N_object_dict, "Resources") == PDFIO_VALTYPE_DICT)
+	{
+	  as_resources_dict = pdfioDictGetDict(N_object_dict, "Resources");
+	}
+
+	if (as_resources_dict)
+	  merge_resources(outpage->pdf, page_res, as_resources_dict);
 
 	catalog = pdfioFileGetCatalog(p->inpdf);
 	acroform = pdfioDictGetDict(catalog, "AcroForm");
 	acroform_dr = acroform ? pdfioDictGetDict(acroform, "DR") : NULL;
-	if (acroform_dr) 
-	{ 
-	  merge_resources(as_resources_dict, acroform_dr);
-	} 
+	if (acroform_dr)
+	  merge_resources(outpage->pdf, page_res, acroform_dr);
       } 
       else 
       { 
