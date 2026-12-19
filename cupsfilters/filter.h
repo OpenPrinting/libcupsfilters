@@ -115,14 +115,14 @@ typedef struct cf_filter_external_s // Parameters for the cfFilterExternal() fil
   char **envp;               // Additional environment variables, the already defined ones stay valid but can be overwritten by these ones, NULL if none
 } cf_filter_external_t;
 
-typedef struct cf_filter_start_process_s // Parameters for the cfFilterStartProcess() filter function
+typedef struct cf_filter_run_as_user_s // Parameters for the cfFilterRunAsUser() filter function
 {
   cf_filter_function_t function; // Filter function to run
   void *parameters;          // Parameters for the filter function
   int root;                  // Run as root? (like cupsdStartProcess())
   uid_t user;                // User to run as when not root
   gid_t group;               // Group to run as when not root
-} cf_filter_start_process_t;
+} cf_filter_run_as_user_t;
 
 typedef struct cf_filter_texttopdf_parameter_s // parameters container of environemnt variables needed by texttopdf filter function
 {
@@ -229,19 +229,23 @@ extern int cfFilterExternal(int inputfd,
 // https://www.ibm.com/docs/en/aix/7.2?topic=configuration-printer-interface-scripts
 
 
-extern int cfFilterStartProcess(int inputfd,
-				int outputfd,
-				int inputseekable,
-				cf_filter_data_t *data,
-				void *parameters);
+extern int cfFilterRunAsUser(int inputfd,
+			     int outputfd,
+			     int inputseekable,
+			     cf_filter_data_t *data,
+			     void *parameters);
 
-// Parameters: cf_filter_start_process_t*
+// Parameters: cf_filter_run_as_user_t*
 //
 // Filter function to run, its parameters, and the user and group to
 // run it as. Like cupsdStartProcess() of CUPS, the function runs in a
 // sub-process as the given user and group, unless "root" is set or
 // the calling process does not run as root. In those cases the
-// function is called directly without changing the user.
+// function is called directly without changing the user. User ID 0
+// is refused when "root" is not set.
+//
+// As with cfFilterChain(), the function runs in a fork()ed process,
+// so do not use it in multi-threaded programs.
 
 
 extern int cfFilterOpenBackAndSidePipes(cf_filter_data_t *data);
