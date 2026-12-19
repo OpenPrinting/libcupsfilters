@@ -1135,9 +1135,9 @@ __cfFontEmbedOTFWriteSFNT(struct __cf_fontembed_otf_write_s *otw,
     int priolist[NUM_PRIO] = {0, };
 
     // reverse intersection of both sorted arrays
-    int iA = numTables - 1,
-        iB = sizeof(otf_tagorder_win) / sizeof(otf_tagorder_win[0]) - 1;
-    int ret = numTables - 1;
+    iA = numTables - 1;
+    int iB = sizeof(otf_tagorder_win) / sizeof(otf_tagorder_win[0]) - 1;
+    ret = numTables - 1;
     while ((iA >= 0) && (iB >= 0))
     {
       if (otw[iA].tag == otf_tagorder_win[iB].tag)
@@ -1148,6 +1148,11 @@ __cfFontEmbedOTFWriteSFNT(struct __cf_fontembed_otf_write_s *otw,
       else // <
         iB --;
     }
+    // otf_tagorder_win exhausted with unmatched otw entries remaining:
+    // put them unchanged at the end of the result, same as above, or
+    // they stay at whatever garbage order[] already held.
+    while (iA >= 0)
+      order[ret--] = iA--;
     for (iA = NUM_PRIO - 1; iA >= 0; iA --)
     {
       // pick the matched tables up in sorted order (bucketsort principle)
