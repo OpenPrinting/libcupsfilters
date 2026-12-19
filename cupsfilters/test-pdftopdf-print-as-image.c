@@ -16,11 +16,16 @@
 //   copies            cfFilterPDFToPDF() with print-as-image=true copies=3
 //   vnd-cups-pdf-copies cfFilterPDFToPDF() with vnd.cups-pdf, print-as-image=true, copies=3
 //   vnd-cups-pdf-1copy  cfFilterPDFToPDF() with vnd.cups-pdf, print-as-image=true, copies=1
+//   ps-copies           cfFilterPDFToPDF() with vnd.cups-postscript, print-as-image=true, copies=3
+//   vendor-mime         cfFilterPDFToPDF() with application/vnd.foo, print-as-image=true
+//   env-res-default     cfFilterPDFToPDF() with IPP_PRINT_AS_IMAGE_RESOLUTION_DEFAULT=150dpi
+//   gs-pdf-image-no-opt cfFilterGhostscript(PDF_IMAGE) without print-as-image (NULL printer_attrs)
 //   pclm-printer   cfFilterPDFToPDF() with PCLm-capable printer_attrs -> PDF target
 //   raster-target  cfFilterPDFToPDF() with print-as-image=true -> image/pwg-raster
-//   universal-off  cfFilterUniversal() application/pdf -> application/pdf (default)
-//   universal-on   cfFilterUniversal() application/pdf -> application/pdf (print-as-image=true)
-//   fail           cfFilterPDFToPDF() on invalid input with print-as-image=true
+//   universal-off     cfFilterUniversal() application/pdf -> application/pdf (default)
+//   universal-on      cfFilterUniversal() application/pdf -> application/pdf (print-as-image=true)
+//   universal-jcl-pdf cfFilterUniversal() with actual_output_type="application/pdf"
+//   fail              cfFilterPDFToPDF() on invalid input with print-as-image=true
 //
 // Copyright © 2026 by OpenPrinting
 //
@@ -28,6 +33,7 @@
 // information.
 //
 
+#include <config.h>
 #include <cupsfilters/filter.h>
 #include <cups/cups.h>
 #include <errno.h>
@@ -98,10 +104,14 @@ main(int argc, char *argv[])
   const char *mode, *input, *output;
   int infd = -1, outfd = -1, ret = 1;
   int use_universal = 0;
-  int check_outfd_open = 1;
+  int use_gs_pdf_image = 0;
+  cf_filter_universal_parameter_t universal_params;
+  cf_filter_universal_parameter_t *universal_params_ptr = NULL;
   cf_filter_data_t data;
   ipp_t *printer_attrs = NULL;
   ipp_t *job_attrs = NULL;
+
+  memset(&universal_params, 0, sizeof(universal_params));
 
   if (argc != 4)
   {
@@ -191,6 +201,29 @@ main(int argc, char *argv[])
     data.num_options = cupsAddOption("print-as-image", "true",
 				     data.num_options, &data.options);
   }
+  else if (!strcmp(mode, "ps-copies"))
+  {
+    data.copies = 3;
+    data.final_content_type = (char *)"application/vnd.cups-postscript";
+    data.num_options = cupsAddOption("print-as-image", "true",
+				     data.num_options, &data.options);
+  }
+  else if (!strcmp(mode, "vendor-mime"))
+  {
+    data.final_content_type = (char *)"application/vnd.foo";
+    data.num_options = cupsAddOption("print-as-image", "true",
+				     data.num_options, &data.options);
+  }
+  else if (!strcmp(mode, "env-res-default"))
+  {
+    setenv("IPP_PRINT_AS_IMAGE_RESOLUTION_DEFAULT", "150dpi", 1);
+    data.num_options = cupsAddOption("print-as-image", "true",
+				     data.num_options, &data.options);
+  }
+  else if (!strcmp(mode, "gs-pdf-image-no-opt"))
+  {
+    use_gs_pdf_image = 1;
+  }
   else if (!strcmp(mode, "pclm-printer"))
   {
     printer_attrs = build_pclm_color_printer_attrs();
@@ -207,12 +240,18 @@ main(int argc, char *argv[])
   else if (!strcmp(mode, "universal-off"))
   {
     use_universal = 1;
-    check_outfd_open = 0; // cfFilterUniversal/cfFilterChain closes outputfd
   }
   else if (!strcmp(mode, "universal-on"))
   {
     use_universal = 1;
-    check_outfd_open = 0;
+    data.num_options = cupsAddOption("print-as-image", "true",
+				     data.num_options, &data.options);
+  }
+  else if (!strcmp(mode, "universal-jcl-pdf"))
+  {
+    use_universal = 1;
+    universal_params.actual_output_type = (char *)"application/pdf";
+    universal_params_ptr = &universal_params;
     data.num_options = cupsAddOption("print-as-image", "true",
 				     data.num_options, &data.options);
   }
@@ -241,18 +280,40 @@ main(int argc, char *argv[])
 
   if (use_universal)
   {
-    ret = cfFilterUniversal(infd, outfd, 1, &data, NULL);
+    ret = cfFilterUniversal(infd, outfd, 1, &data, universal_params_ptr);
     infd = -1;
     outfd = -1;
+  }
+  else if (use_gs_pdf_image)
+  {
+#ifdef HAVE_GHOSTSCRIPT
+    cf_filter_out_format_t outformat = CF_FILTER_OUT_FORMAT_PDF_IMAGE;
+    ret = cfFilterGhostscript(infd, outfd, 1, &data, &outformat);
+    infd = -1;
+    outfd = -1;
+#else
+    fprintf(stderr, "gs-pdf-image-no-opt requires Ghostscript\n");
+    ret = 1;
+#endif
   }
   else
   {
     ret = cfFilterPDFToPDF(infd, outfd, 1, &data, NULL);
-    if (ret == 0 && check_outfd_open && fcntl(outfd, F_GETFD) < 0)
+    // Since #471, cfFilterPDFToPDF() takes ownership of and closes both fds.
+    errno = 0;
+    if (fcntl(infd, F_GETFD) >= 0 || errno != EBADF)
     {
-      fprintf(stderr, "FAIL: cfFilterPDFToPDF() closed caller's outputfd\n");
+      fprintf(stderr, "FAIL: cfFilterPDFToPDF() left caller's inputfd open\n");
       ret = 1;
     }
+    errno = 0;
+    if (fcntl(outfd, F_GETFD) >= 0 || errno != EBADF)
+    {
+      fprintf(stderr, "FAIL: cfFilterPDFToPDF() left caller's outputfd open\n");
+      ret = 1;
+    }
+    infd = -1;
+    outfd = -1;
   }
 
 cleanup:
