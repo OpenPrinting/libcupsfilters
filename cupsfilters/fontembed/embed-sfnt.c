@@ -697,6 +697,12 @@ __cfFontEmbedEmbOTFPS(_cf_fontembed_otf_file_t *otf,
     free(ds.buf);
     return (-1);
   }
+  if (post && (rlen < 32))
+  {
+    free(post);
+    free(ds.buf);
+    return (-1);
+  }
   if (post)
   {
     const unsigned int minMem = __cfFontEmbedGetULong(post + 16),
