@@ -11,6 +11,7 @@
 
 #include "ipp-options-private.h"
 #include <cupsfilters/ipp.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -313,6 +314,92 @@ _cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo,  // I - IPP options
                               int           page)	 // I - Output page number (starting at 1)
 {
   return (!ippo || in_ranges(ippo->page_ranges, ippo->num_page_ranges, page));
+}
+
+
+//
+// '_cfFilterOptionsIsPrintAsImage()' - Check whether "print-as-image" is enabled.
+//
+// @private@
+//
+
+bool						// O - `true` if enabled, `false` otherwise
+_cfFilterOptionsIsPrintAsImage(
+    size_t        num_options,			// I - Number of command-line options
+    cups_option_t *options,			// I - Command-line options
+    ipp_t         *job_attrs)			// I - Job IPP attributes or `NULL`
+{
+  const char	*value;				// Option value
+  ipp_attribute_t *attr;			// IPP attribute
+
+
+  if ((value = cupsGetOption("print-as-image", num_options, options)) == NULL)
+    value = cupsGetOption("PrintAsImage", num_options, options);
+
+  if (value != NULL)
+    return (!strcasecmp(value, "true") || !strcasecmp(value, "on") ||
+	    !strcasecmp(value, "yes"));
+
+  if (job_attrs &&
+      (attr = ippFindAttribute(job_attrs, "print-as-image",
+			       IPP_TAG_BOOLEAN)) != NULL)
+    return (ippGetBoolean(attr, 0) != 0);
+
+  if ((value = get_option("print-as-image", 0, NULL)) != NULL)
+    return (!strcasecmp(value, "true") || !strcasecmp(value, "on") ||
+	    !strcasecmp(value, "yes"));
+
+  return (false);
+}
+
+
+//
+// '_cfFilterOptionsParseResolution()' - Parse a resolution string such as
+//                                       "300dpi", "600x300dpi", or (when
+//                                       allow_bare_dpi is true) "300".
+//
+// @private@
+//
+
+bool						// O - `true` on valid resolution, `false` otherwise
+_cfFilterOptionsParseResolution(
+    const char *value,				// I - Resolution string
+    bool       allow_bare_dpi,			// I - Allow values without "dpi" suffix?
+    int        *xdpi,				// O - X resolution in DPI
+    int        *ydpi)				// O - Y resolution in DPI
+{
+  char		*end;				// End pointer for strtol
+  long		x, y;				// Parsed DPI values
+
+
+  if (!value || !value[0] || !xdpi || !ydpi || !isdigit(value[0] & 255))
+    return (false);
+
+  errno = 0;
+  x = strtol(value, &end, 10);
+  if (errno == ERANGE || end == value || x <= 0 || x > 100000)
+    return (false);
+
+  if (*end == 'x' || *end == 'X')
+  {
+    const char *ystart = end + 1;
+
+    if (!isdigit(*ystart & 255))
+      return (false);
+    errno = 0;
+    y = strtol(ystart, &end, 10);
+    if (errno == ERANGE || end == ystart || y <= 0 || y > 100000)
+      return (false);
+  }
+  else
+    y = x;
+
+  if (strcasecmp(end, "dpi") != 0 && !(allow_bare_dpi && *end == '\0'))
+    return (false);
+
+  *xdpi = (int)x;
+  *ydpi = (int)y;
+  return (true);
 }
 
 
@@ -741,18 +828,27 @@ _cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
   {
     int	xdpi, ydpi;			// X/Y resolution values
 
-    if (sscanf(value, "%dx%ddpi", &xdpi, &ydpi) != 2)
-    {
-      if (sscanf(value, "%ddpi", &xdpi) == 1)
-        ydpi = xdpi;
-      else
-        xdpi = ydpi = 0;
-    }
-
-    if (xdpi > 0 && ydpi > 0)
+    if (_cfFilterOptionsParseResolution(value, false, &xdpi, &ydpi))
     {
       ippo->printer_resolution[0] = xdpi;
       ippo->printer_resolution[1] = ydpi;
+    }
+  }
+
+  ippo->print_as_image = _cfFilterOptionsIsPrintAsImage(num_options, options,
+							data ? data->job_attrs : NULL);
+
+  if ((value = get_option("print-as-image-resolution", num_options, options)) != NULL ||
+      (value = get_option("print-as-image-dpi", num_options, options)) != NULL ||
+      (value = cupsGetOption("PrintAsImageResolution", num_options, options)) != NULL ||
+      (value = cupsGetOption("PrintAsImageDPI", num_options, options)) != NULL)
+  {
+    int	xdpi, ydpi;			// X/Y resolution values
+
+    if (_cfFilterOptionsParseResolution(value, true, &xdpi, &ydpi))
+    {
+      ippo->print_as_image_resolution[0] = xdpi;
+      ippo->print_as_image_resolution[1] = ydpi;
     }
   }
 

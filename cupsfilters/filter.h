@@ -363,6 +363,11 @@ extern int cfFilterPDFToPDF(int inputfd,
 // Alternatively, the options "pdf-filter-page-logging",
 // "hardware-copies", and "hardware-collate" can be used to manually
 // do these selections.
+//
+// Setting "print-as-image=true" (or "PrintAsImage=True") rasterizes
+// the processed PDF pages into image-only PDF pages when the final
+// output format is PDF/PostScript (or unspecified), with optional
+// "print-as-image-resolution" / "print-as-image-dpi" override.
 
 
 extern int cfFilterPDFToRaster(int inputfd,
