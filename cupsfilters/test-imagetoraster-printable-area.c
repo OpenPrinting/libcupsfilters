@@ -13,7 +13,8 @@
 //
 // Also check that a small image printed with "print-scaling=none" at an edge
 // of the page does not get lost when it lies completely in the unprintable
-// margin. It must be moved to the edge of the printable area.
+// margin. It must be moved to the edge of the printable area, and the raster
+// must still be the whole printable area.
 //
 // An image which is only partly in the margin must lose the part in the
 // margin, not the opposite side.
@@ -519,7 +520,7 @@ run_margin_case(const char *dir,	// I - Directory for the files
   cups_page_header_t	sample,		// Page header settings
 			header;		// Page header of the output
   cups_raster_t		*ras;		// Output raster stream
-  unsigned char		line[10];	// One line of output
+  unsigned char		*line;		// One line of output
   int			infd,		// Input file
 			outfd,		// Output file
 			ret,		// Exit status of the filter
@@ -606,24 +607,30 @@ run_margin_case(const char *dir,	// I - Directory for the files
   }
 
   //
-  // Without scaling the raster is only as large as the image...
+  // Also without scaling the raster is the printable area...
   //
 
-  if (header.cupsWidth != 10 || header.cupsHeight != 10 ||
-      header.cupsBytesPerLine != sizeof(line))
+  if (header.cupsWidth != (unsigned)(PAGE_W - 2 * TOP) ||
+      header.cupsHeight != (unsigned)(PAGE_H - 2 * TOP) ||
+      header.cupsBytesPerLine != header.cupsWidth ||
+      (line = malloc(header.cupsBytesPerLine)) == NULL)
   {
     printf("FAIL: margin, position=%s, orientation=%s: raster is %ux%u "
-	   "pixels, expected 10x10\n", position, orientation,
-	   header.cupsWidth, header.cupsHeight);
+	   "pixels, expected the printable area of %ux%u\n", position,
+	   orientation, header.cupsWidth, header.cupsHeight,
+	   (unsigned)(PAGE_W - 2 * TOP), (unsigned)(PAGE_H - 2 * TOP));
     failed = 1;
   }
   else
   {
-    for (y = 0; y < 10; y ++)
-      if (cupsRasterReadPixels(ras, line, sizeof(line)) == sizeof(line))
-	for (x = 0; x < 10; x ++)
+    for (y = 0; y < (int)header.cupsHeight; y ++)
+      if (cupsRasterReadPixels(ras, line, header.cupsBytesPerLine) ==
+	  header.cupsBytesPerLine)
+	for (x = 0; x < (int)header.cupsWidth; x ++)
 	  if (line[x] < 128)
 	    black ++;
+
+    free(line);
 
     if (black != 100)
     {

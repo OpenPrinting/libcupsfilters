@@ -51,6 +51,8 @@ typedef struct                  // **** Document information **** @private@
   int	Flip,			// Flip/mirror pages
         XPosition,		// Horizontal position on page
 	YPosition,		// Vertical position on page
+	XOffset,		// Exact image position on the bitmap
+	YOffset,		// in pixels, -1 for X/YPosition
 	Collate,		// Collate copies?
 	Copies;			// Number of copies
   int   Orientation,    	// 0 = portrait, 1 = landscape, etc.
@@ -172,7 +174,33 @@ static void	format_ymck(imagetoraster_doc_t *doc,
 			    cups_page_header_t *header, unsigned char *row,
 			    int y, int z, int xsize, int ysize, int yerr0,
 			    int yerr1, cf_ib_t *r0, cf_ib_t *r1);
+static int	image_offset(int position, int offset, int space);
 static void	make_lut(cf_ib_t *, int, float, float);
+
+
+//
+// 'image_offset()' - Offset of the image on the bitmap, in pixels.
+//
+// OFFSET is the exact offset, if it is known, otherwise POSITION puts the
+// image at the start (-1), the middle (0), or the end (1) of the free space.
+//
+
+static int				// O - Offset in pixels
+image_offset(int position,		// I - -1, 0, or 1
+	     int offset,		// I - Exact offset or -1
+	     int space)			// I - Bitmap size minus image size
+{
+  if (space <= 0)
+    return (0);
+  else if (offset >= 0)
+    return (offset < space ? offset : space);
+  else if (position < 0)
+    return (0);
+  else if (position == 0)
+    return (space / 2);
+  else
+    return (space);
+}
 
 
 //
@@ -232,7 +260,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 			ypage,		// Current y page
 			xtemp,		// Bitmap width in pixels
 			ytemp,		// Bitmap height in pixels
-			page;		// Current page number
+			page,		// Current page number
+			yleading;	// Blank lines above the image
   int			xc0, yc0,	// Corners of the page in image coords
 			xc1, yc1;
   cups_cspace_t         cspace = -1;    // CUPS color space
@@ -272,6 +301,10 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   int                   cm_disabled = 0;// Color management disabled?
   int                   fillprint = 0;	// print-scaling = fill
   int                   cropfit = 0;	// -o crop-to-fit
+  int                   cropped = 0;	// Image cut to the page unscaled?
+  float                 area[4],	// Printable area
+                        image_box[4] = {0, 0, 0, 0};
+					// Place of the unscaled image
   cf_logfunc_t          log = data->logfunc;
   void                  *ld = data->logdata;
   cf_filter_iscanceledfunc_t iscanceled = data->iscanceledfunc;
@@ -355,6 +388,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   doc.Flip = 0;
   doc.XPosition = 0;
   doc.YPosition = 0;
+  doc.XOffset = -1;
+  doc.YOffset = -1;
   doc.Collate = 0;
   doc.Copies = 1;
   doc.logfunc = data->logfunc;
@@ -992,6 +1027,12 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     }
     else if (cropfit)
     {
+      area[0] = doc.PageLeft;
+      area[1] = doc.PageBottom;
+      area[2] = doc.PageRight;
+      area[3] = doc.PageTop;
+      cropped = 1;
+
       // For cropfit do the math without the unprintable margins to get correct
       // centering, for fillprint, fill the printable area
       if (doc.Orientation & 1)
@@ -1431,6 +1472,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     doc.PageRight = width - customRight;
     doc.PageBottom = customBottom;
     doc.PageTop = length - customTop;
+    cropped = 0;
 
     //
     // Remove margins from page size...
@@ -1452,6 +1494,24 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     unsigned	area_width,		// Width of printable area in pixels
 		area_height;		// Height of printable area in pixels
 
+
+    //
+    // Without scaling the page margins got moved to the edges of the image.
+    // Keep the image's place and go back to the printable area for the
+    // bitmap...
+    //
+
+    if (cropped)
+    {
+      image_box[0] = doc.PageLeft;
+      image_box[1] = doc.PageBottom;
+      image_box[2] = doc.PageRight;
+      image_box[3] = doc.PageTop;
+      doc.PageLeft   = area[0];
+      doc.PageBottom = area[1];
+      doc.PageRight  = area[2];
+      doc.PageTop    = area[3];
+    }
 
     //
     // Set the bitmap size...
@@ -1665,6 +1725,26 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	      break;
 	}
 	break;
+  }
+
+  //
+  // An image which is not scaled stays where the page margins were moved
+  // to above, which is not always one of the positions of the "position"
+  // option, so place it on the bitmap by its exact offset...
+  //
+
+  if (cropped)
+  {
+    header.cupsImagingBBox[0] = image_box[0];
+    header.cupsImagingBBox[1] = image_box[1];
+    header.cupsImagingBBox[2] = image_box[2];
+    header.cupsImagingBBox[3] = image_box[3];
+    // Round both edges to the page's pixel grid, so that the image lands on
+    // the same pixels as with a different printable area
+    doc.XOffset = floor(image_box[0] * header.HWResolution[0] / 72.0 + 0.5) -
+      floor(doc.PageLeft * header.HWResolution[0] / 72.0 + 0.5);
+    doc.YOffset = floor(doc.PageTop * header.HWResolution[1] / 72.0 + 0.5) -
+      floor(image_box[3] * header.HWResolution[1] / 72.0 + 0.5);
   }
 
   //
@@ -1882,13 +1962,14 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  // Write leading blank space as needed...
 	  //
 
-	  if (header.cupsHeight > z->ysize && doc.YPosition <= 0)
+	  yleading = image_offset(-doc.YPosition, doc.YOffset,
+				  (int)header.cupsHeight - z->ysize);
+
+	  if (yleading > 0)
 	  {
 	    blank_line(&header, row);
 
-            y = header.cupsHeight - z->ysize;
-	    if (doc.YPosition == 0)
-	      y /= 2;
+            y = yleading;
 
 	    if (log) log(ld, CF_LOGLEVEL_DEBUG,
 			 "cfFilterImageToRaster: Writing %d leading blank lines...",
@@ -2025,13 +2106,11 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  // Write trailing blank space as needed...
 	  //
 
-          if (header.cupsHeight > z->ysize && doc.YPosition >= 0)
+          if ((int)header.cupsHeight - z->ysize - yleading > 0)
 	  {
 	    blank_line(&header, row);
 
-            y = header.cupsHeight - z->ysize;
-	    if (doc.YPosition == 0)
-	      y = y - y / 2;
+            y = (int)header.cupsHeight - z->ysize - yleading;
 
 	    if (log) log(ld, CF_LOGLEVEL_DEBUG,
 			 "cfFilterImageToRaster: Writing %d trailing blank lines...",
@@ -2173,19 +2252,9 @@ format_cmy(imagetoraster_doc_t *doc,
 		*dither;		// Pointer into dither array
 
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr       = row + bitoffset / 8;
   bandwidth = header->cupsBytesPerLine / 3;
@@ -2620,19 +2689,9 @@ format_cmyk(imagetoraster_doc_t *doc,
   int		pc, pm, py;		// CMY pixels
 
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr       = row + bitoffset / 8;
   bandwidth = header->cupsBytesPerLine / 4;
@@ -3092,19 +3151,9 @@ format_K(imagetoraster_doc_t *doc,
 
   (void)z;
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr = row + bitoffset / 8;
 
@@ -3233,19 +3282,9 @@ format_kcmy(imagetoraster_doc_t *doc,
   int		pc, pm, py;		// CMY pixels
 
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr       = row + bitoffset / 8;
   bandwidth = header->cupsBytesPerLine / 4;
@@ -3784,19 +3823,9 @@ format_kcmycm(
 		*dither;		// Pointer into dither array
 
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr       = row + bitoffset / 8;
   bandwidth = header->cupsBytesPerLine / 6;
@@ -3956,19 +3985,9 @@ format_rgba(imagetoraster_doc_t *doc,
 		*dither;		// Pointer into dither array
 
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr       = row + bitoffset / 8;
   bandwidth = header->cupsBytesPerLine / 4;
@@ -4449,19 +4468,9 @@ format_w(imagetoraster_doc_t *doc,
 
   (void)z;
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr = row + bitoffset / 8;
 
@@ -4588,19 +4597,9 @@ format_ymc(imagetoraster_doc_t *doc,
 		*dither;		// Pointer into dither array
 
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr       = row + bitoffset / 8;
   bandwidth = header->cupsBytesPerLine / 3;
@@ -5073,19 +5072,9 @@ format_ymck(imagetoraster_doc_t *doc,
   int		pc, pm, py;		// CMY pixels
 
 
-  switch (doc->XPosition)
-  {
-    case -1 :
-        bitoffset = 0;
-	break;
-    default :
-        bitoffset = header->cupsBitsPerPixel *
-	  ((header->cupsWidth - xsize) / 2);
-	break;
-    case 1 :
-        bitoffset = header->cupsBitsPerPixel * (header->cupsWidth - xsize);
-	break;
-  }
+  bitoffset = header->cupsBitsPerPixel *
+    image_offset(doc->XPosition, doc->XOffset,
+		 (int)header->cupsWidth - xsize);
 
   ptr       = row + bitoffset / 8;
   bandwidth = header->cupsBytesPerLine / 4;
