@@ -1,59 +1,320 @@
 # CHANGES - OpenPrinting libcupsfilters v2.2.1 - 2026-08-11
 ## CHANGES IN V2.3b1 (TBA)
 
-- `cfFilterPDFToPDF()`: Allocate the 3.6 MB of page preparation data
-  on the heap instead of the stack. In a thread with a smaller stack,
-  like the job threads of Printer Applications (2 MB with glibc when
-  the stack size limit is "unlimited"), pdftopdf crashed with a
-  segmentation fault on every job (Issue #496).
-- CI test `test-pdftopdf-thread-stack` for the above.
+- Searchable PDF output via OCR
+  - `cfFilterGhostscript()`: New output format
+    `CF_FILTER_OUT_FORMAT_PDF_OCR` (searchable PDF), also selected by a
+    `final_content_type` containing "ocr", to turn scans (raster-only PDF
+    or PostScript from IPP Scan/Scanner Applications) into searchable
+    PDFs, using the `pdfocr8`/`pdfocr24` output devices of Ghostscript
+    (Tesseract OCR).
+  - Settings via the job options `ocr-language`, `ocr-engine`,
+    `ocr-fallback`, `ocr-resolution`, `ocr-tessdata-dir`. The Tesseract
+    language data is located automatically and passed to Ghostscript via
+    `TESSDATA_PREFIX`; if OCR is not possible or fails, a raster-only PDF
+    is produced instead (configurable).
+  - `cfFilterGhostscriptOCRAvailable()` checks in advance whether OCR
+    output is possible.
+  - `cfFilterUniversal()`: New output type `application/vnd.cups-pdf-ocr`
+    (searchable PDF) for all its input formats.
+  - CI test `test-ghostscript-ocr.sh` for the above.
+  - Thanks to Ishpreet Singh
+  - Pull requests #282, #299, #307
+
+- `cfFilterBannerToPDF()`: Support Unicode text with embedded fallback
+  fonts, print cm and inch rulers on the test page, and make the banner
+  labels translatable, with a German translation (Pull requests #256,
+  #409, #463).
+
+- `cfFilterPDFToPDF()`: Added shuffle-only mode and support for the
+  `booklet-signature` option (Pull request #247).
+
+- New test page: The default test page is now a vector PDF with color
+  samples (Issue #72, Pull request #460).
+
+- Visual analysis of the output as CI tests
+  - Output quality checks by comparison with reference images (SSIM)
+    for `cfFilterTextToPDF()` and `cfFilterImageToPDF()`, and a check
+    for missing glyphs (.notdef) in the text output.
+  - Regression test suite for `cfFilterPDFToPDF()`: all pages kept, no
+    spurious rotation of landscape pages, number-up page count, no
+    blank or black pages, margins not cut.
+  - Run in the build matrix of all architectures and CUPS versions, and
+    end-to-end tests through CUPS with go-mfp's mfp-test.
+  - Thanks to Jyoti Sharma
+  - Pull request #383
+
+- Fixed the regressions of the move from QPDF to PDFio in 2.2.0
+  - `cfFilterPDFToPDF()`: `print-scaling=auto` is the default again,
+    `auto`/`auto-fit` only scale pages which do not fit, as in 2.1.x, and
+    pages with `print-scaling=none` are centered on the requested media
+    (Issue #237, Pull requests #238, #381, #384).
+  - `cfFilterPDFToPDF()`: The back sides of duplex sheets are not
+    transformed any more, this is done by the rasterizing filters, and so
+    they are not rotated by 180 degrees any more in long-edge duplex (Pull
+    requests #265, #327).
+  - `cfFilterPDFToPDF()`: The booklet page order matches 2.1.x again, and
+    `number-up-layout`, `even-duplex`, `page-label` and the CLASSIFICATION
+    marking are supported again (Pull requests #393, #400, #402, #415).
+  - `cfFilterPDFToPDF()`: `orientation-requested` and landscape are
+    honored, `page-ranges` is applied to the output pages and
+    `input-page-ranges` is accepted again (Pull requests #403, #405,
+    #406).
+  - `cfFilterPDFToPDF()`: Honor inherited MediaBox, CropBox, Rotate and
+    Resources attributes, so that for example fonts defined on a parent
+    /Pages node are not dropped any more, and the origin of the
+    CropBox/MediaBox, as the QPDF-based code did, and center pages turned
+    by 90 degrees in their cell (Issue #462, Pull requests #252, #331,
+    #337, #464).
+  - `cfFilterPDFToPDF()`: Generate the copies in software only if the
+    printer does not make them itself (`hardware-copies`/
+    `hardware-collate` options from libppd, otherwise decided by the
+    output format), and mark the output with the `%%PDFTOPDFNumCopies` and
+    `%%PDFTOPDFCollate` comments again, so that the copies are not made
+    twice and the following filters know that the page options are already
+    applied. CI test `test-pdftopdf-copies.sh` for this (Issues #231,
+    #233, #271).
+  - `cfFilterPDFToPDF()`: Take the output order and the duplex mode from
+    the printer's defaults again if the job does not ask for them: the
+    output order from the default output bin (`cfIPPReverseOutput()`), so
+    that printers with a face-up output bin print the pages in reverse
+    order, and `sides` from `sides-default` (with a PPD,
+    `*DefaultDuplex`), so that documents and copies on queues defaulting
+    to duplex are padded to whole sheets. Also read the job IPP attributes
+    together with the job's options again (`cfJoinJobOptionsAndAttrs()`).
+    CI test `test-pdftopdf-printer-defaults` for this (Pull request #366).
+  - `cfFilterPDFToPDF()`: Fixed the "Missing Root object" error of the
+    PDFio output, recover from PDFio warnings, and fail instead of
+    silently dropping pages which PDFio cannot copy (Pull requests #167,
+    #254, #376).
+  - Temporary files: Use `cupsCreateTempFd()` again instead of `/tmp`, so
+    that `TMPDIR` is honored, and check temp file writes before PDFio
+    reads them (Issues #260, #284, Pull requests #294, #380).
+
+- `cfFilterPDFToRaster()`, `cfFilterPCLmToRaster()`,
+  `cfFilterGhostscript()`: Set the page count in the PWG/Apple Raster
+  header. It was left at 0 when a PPD is used, so some printers rejected
+  the job. Now the number of pages of the input is used, with or without
+  PPD (Pull requests #439, #442).
+
+- `cfFilterPDFToPDF()`: Allocate the 3.6 MB of page preparation data on
+  the heap instead of the stack. In a thread with a smaller stack, like
+  the job threads of Printer Applications (2 MB with glibc when the stack
+  size limit is "unlimited"), pdftopdf crashed with a segmentation fault
+  on every job. CI test `test-pdftopdf-thread-stack` for this (Issue #496,
+  Pull request #497).
+
+- SECURITY: `cfIEEE1284NormalizeMakeModel()`: Prevent an infinite loop on
+  empty MFG/MDL fields in device IDs (Issue #214, Pull request #223).
+
+  (GHSA-rcq7-rv5g-j3r4, CVE-2026-64611)
+
+- SECURITY: `cfFilterPWGToRaster()`: Reject overflowing expanded rows and
+  output dimensions that overflow `cupsBytesPerLine` (Pull requests #210,
+  #316).
+
+  (GHSA-ffhv-w972-w9f5)
+
+- SECURITY: `cfRasterPrepareHeader()`: Check the log function before
+  emitting the input-format debug messages, to prevent a NULL function
+  pointer dereference (Pull request #306).
+
+  (GHSA-7wvh-xwh2-vhgg)
+
+- SECURITY: `cfGetURI()`, `cfCatalogLoad()`: Guard the HTTP(S) URI scheme,
+  timeout and download size, and reject special files when loading message
+  catalogs (Pull request #437).
+
+  (GHSA-5jm9-vvr3-3qx3)
+
+- SECURITY: `cfFilterTextToText()`: Guard the page buffer writes and flush
+  the page on form feeds, to prevent a page buffer overflow caused by the
+  form feed handling (Pull request #448).
+
+  (GHSA-fw4g-9rq5-9v9v)
+
+- SECURITY: Font embedding: Round the allocation of the glyph table of
+  OpenType fonts to a 4-byte boundary (Pull request #476).
+
+  (GHSA-fpvq-9782-jr96)
+
+- SECURITY: Color management: Validate the argument types of colord's
+  D-Bus replies before unpacking strings (Pull request #477).
+
+  (GHSA-3fpw-82j5-x94q)
+
+- SECURITY: Image filters: Bound the EXIF buffer read and validate
+  `fseek()`/`ftell()` in `find_bytes()` (Pull request #478).
+
+  (GHSA-c4pg-2cmc-r2r9)
+
+- `cfFilterBannerToPDF()`: Restrict template paths to the trusted data
+  directory, so that a job cannot make the filter read arbitrary files as
+  banner template (Pull request #389).
+
+- Image filters: Cap PNG dimensions to avoid memory exhaustion
+  (OCU-01-016), prevent integer overflows of the page count and raster
+  lines, check TIFF scanline reads, keep modified tiles in the image cache
+  when the cache file I/O fails, and fixed several unchecked allocations,
+  leaks and the image cache limits (Issue #182, Pull requests #216, #264,
+  #305, #310, #311, #324, #326, #330, #404, #412, #416, #419, #492).
+
+- `cfFilterImageToRaster()`, `cfFilterImageToPDF()`: Honor the `position`
+  option with `print-scaling=none`, open JPEG files which have no APPn
+  segment, ignore a zero EXIF resolution instead of printing an empty job,
+  do not print CMYK TIFF images as black pages, read every TIFF scanline
+  and unpack 2- and 4-bit RGB TIFF samples correctly, strip the alpha byte
+  of JPEG-XL images before color conversion, deliver the whole printable
+  area with CUPS Raster output, move images lying completely in the
+  unprintable margin to the edge of the printable area instead of losing
+  them, cut partly hidden images on the correct side, and fixed vertical
+  flipping and cropping at tile edges when zooming images (Pull requests
+  #280, #302, #318, #325, #334, #388, #421, #434, #456, #466, #480).
+
+- `cfFilterTextToText()`: Guard the page size against overflow
+  (OCU-01-029), fixed an out-of-bounds read during word wrapping, check
+  the page buffer allocation, write the buffered pages to the output with
+  reverse output order or collated copies, and restore the default tab
+  width (Issue #468, Pull requests #248, #283, #320, #418, #469).
+
+- `cfFilterPDFToPDF()`: Fixed page size and rotation handling: honor the
+  page's own /Rotate when copying its content and turn /Rotate pages the
+  right way, keep the page size of pages flattened for annotations and
+  honor `print-scaling=none` on them, rotate content whose orientation
+  does not match the page, normalize page boxes given by any two opposite
+  corners and skip empty ones, and set the MediaBox when resizing pages,
+  with tests (Pull requests #269, #292, #360, #390, #395, #428, #431,
+  #459).
+
+- `cfFilterPDFToPDF()`: Fixed duplex and copies: start every copy of a
+  two-sided job on a new sheet, mark the padding slot as blank, honor
+  `data->copies`, do not add a blank back side to one-page documents, and
+  repeat the pages for uncollated copies (Pull requests #228, #332, #392,
+  #452, #453).
+
+- `cfFilterPDFToPDF()`: Read `job-sheets` as "start,end" and use the CUPS
+  job title on banners, so that queues with `JobSheets none none` do not
+  get banner pages any more (Pull request #297).
+
+- `cfFilterPDFToPDF()`: Annotation and form handling: Keep annotations
+  without an appearance from aborting the job, exclude hidden annotations,
+  preserve supplied widget appearance streams, copy the first page's
+  resource dictionary entries individually, fix skipping of literal
+  strings when mapping resource names, separate content streams when
+  merging them, and fixed the resource merging of form widgets (Issue
+  #293, Pull requests #255, #333, #378, #386, #387, #482).
+
+- `cfFilterPDFToPDF()`: Robustness: Fail on unreadable page content
+  streams, clean up on error paths, report `pdfioPageCopy()` failures of
+  `cfPDFDuplicatePage()`, fixed several out-of-bounds accesses and
+  unchecked allocations, and moved the option parsing into `ipp-options.c`
+  (Issue #287, Pull requests #278, #335, #354, #361, #362, #379, #429,
+  #445, #449, #493).
+
+- Job options: Accept `fit-to-page`, `crop-to-fit` and `mirror-print` (as
+  alias of `mirror`) again, accept page ranges like "-3" and "6-" and do
+  not limit the number of page ranges, map the PPD duplex choices
+  `DuplexNoTumble`/`DuplexTumble` to `sides`, honor the
+  `page-left`/`-right`/`-top`/`-bottom` margin options, and fixed parsing
+  of "overrides" when built against CUPS 2.4 and of the output order and
+  booklet options (Issue #239, Pull requests #240, #314, #328, #397, #398,
+  #401, #408, #420).
+
+- `cfFilterPDFToRaster()`: Fixed color spaces, blank rows, 1-bit output
+  polarity and rows narrower than the page, read the pdftopdf comments
+  from the temporary file, so that hardware copies get printed, set the
+  log function in the document data, and reject output dimensions which
+  overflow `cupsBytesPerLine` (Pull requests #315, #391, #444).
+
+- `cfFilterGhostscript()`: Enable anti-aliasing for raster output, use
+  `sgray.icc` for the 8-bit gray raster-only PDF device, serialize raster
+  integer parameters as signed, use `execve()` instead of `execvpe()`,
+  count the pages of PostScript input at 300 dpi, as at the default 4000
+  dpi this could take minutes, fall back to another page count method if
+  the 1x1 bounding box one fails, do not override /Interpolate of images
+  in the document, and do not shrink the first page of Adobe Reader
+  PostScript (Pull requests #225, #281, #396, #413, #430, #436, #446,
+  #494).
+
+- Raster output: Give `FastGray` 1-bit output and let `ColorModel` take
+  priority over the printer default, use black (DeviceK) for printers
+  which only support `black_N` raster types, fixed the pixel order in
+  `cfPackHorizontal2()`, and fixed the blue weight in the color
+  interpolation of `cfRGBDoRGB()` (Pull requests #286, #342, #351, #498).
+
+- `cfFilterPWGToPDF()`, `cfFilterPWGToRaster()`, `cfFilterPCLmToRaster()`,
+  `cfFilterRasterToPWG()`: Fixed PCLm image processing and MediaBox
+  reading, reject PCLm pages with short image streams or unsupported
+  /Rotate values, reject invalid resolutions and strip heights, validate
+  `cupsBytesPerLine` and the 16-bit byte swap, initialize the PCLm filter
+  data before use, fixed the PCLm page generation and strip handling of
+  `cfFilterPWGToPDF()`, write a valid ICC color space on every page and
+  report failures while copying the generated PDF, read partial lines in
+  `cfFilterPWGToRaster()` as required by CUPS 2.4.11, stop
+  `cfFilterRasterToPWG()` on canceled jobs, fixed the Q operator typo, and
+  check allocations (Pull requests #208, #211, #266, #276, #277, #288,
+  #289, #295, #317, #344, #349, #365, #372, #373, #414, #425, #432, #443,
+  #447, #455, #475, #485, #489).
+
+- `cfFilterTextToPDF()`: Skip fonts with no glyphs for the charset range
+  and fonts which cannot be embedded, fixed a crash in the CID font /W
+  array the table checksum and byte shifts in font embedding, the merging
+  of the table indices of OpenType fonts and the bounds check of cmap
+  subtable headers, check the pretty-print header text allocation, and
+  fixed out-of-bounds reads with invalid UTF-8 titles and in keyword
+  highlighting (Issue #224, Pull requests #267, #268, #273, #303, #306,
+  #356, #358, #359, #417, #441, #483, #504).
+
+- `cfFilterBannerToPDF()`: Preserve indirect page resources, close the
+  output stream so that the PDF is not truncated, fix the copy count and
+  the `localtime()` check, and fixed log calls (Issue #181, Pull requests
+  #249, #256, #345, #433).
+
+- `cfIEEE1284NormalizeMakeModel()` and device ID parsing: Prevent a
+  pointer underflow with a blank manufacturer or model, keep the last
+  field without trailing semicolon, clamp a byte count, and fixed makes
+  with a space in their name (Pull requests #312, #313, #323, #329).
+
 - `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`, `cfFilterMuPDFToPWG()`,
   `cfFilterPCLmToRaster()`: Close the input and output file descriptors
-  when done, like all the other filter functions, so that a caller
-  passing a pipe gets the end of the data.
-- CI test `test-filter-close-fds` for the above.
-- `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`: Send all messages to the
-  log function of the caller, they wrote many of them directly to the
-  standard error output.
-- `cfFilterPDFToPDF()`: Check whether the job got canceled before each
-  output page and stop then, it did not check this at all before.
-- CI test `test-pdftopdf-cancel` for the above.
-- `cfFilterGhostscript()`: New output format `CF_FILTER_OUT_FORMAT_PDF_OCR`
-  (searchable PDF), also selected by a `final_content_type` containing
-  "ocr", to turn scans (raster-only PDF or PostScript from IPP
-  Scan/Scanner Applications) into searchable PDFs, using the
-  `pdfocr8`/`pdfocr24` output devices of Ghostscript (Tesseract OCR).
-  Settings via the job options `ocr-language`, `ocr-engine`,
-  `ocr-fallback`, `ocr-resolution`, `ocr-tessdata-dir`.
-  The Tesseract language data is located automatically and passed to
-  Ghostscript via `TESSDATA_PREFIX`; if OCR is not possible or fails,
-  a raster-only PDF is produced instead (configurable).
-  `cfFilterGhostscriptOCRAvailable()` checks in advance whether OCR
-  output is possible.
-- `cfFilterUniversal()`: New output type `application/vnd.cups-pdf-ocr`
-  (searchable PDF) for all its input formats.
-- CI test `test-ghostscript-ocr.sh` for the above.
-- `cfFilterPDFToPDF()`: Generate the copies in software only if the
-  printer does not make them itself (`hardware-copies`/`hardware-collate`
-  options from libppd, otherwise decided by the output format), and mark
-  the output with the `%%PDFTOPDFNumCopies` and `%%PDFTOPDFCollate`
-  comments again, so that the copies are not made twice and the
-  following filters know that the page options are already applied
-  (Issues #271, #231, #233).
-- CI test `test-pdftopdf-copies.sh` for the above.
-- `cfFilterPDFToPDF()`: Take the output order and the duplex mode from the
-  printer's defaults again if the job does not ask for them, as the
-  QPDF-based `pdftopdf` did: the output order from the default output bin
-  (`cfIPPReverseOutput()`), so that printers with a face-up output bin
-  print the pages in reverse order and the stack comes out in the right
-  order, and `sides` from `sides-default` (with a PPD, `*DefaultDuplex`),
-  so that documents and copies on queues defaulting to duplex are padded
-  to whole sheets.
-- `cfFilterPDFToPDF()`: Read the job IPP attributes together with the
-  job's options again (`cfJoinJobOptionsAndAttrs()`), as the QPDF-based
-  `pdftopdf` did, so that options supplied as job attributes are
-  applied, too.
-- CI test `test-pdftopdf-printer-defaults` for the above.
+  when done, like all the other filter functions, so that a caller passing
+  a pipe gets the end of the data, send all messages of
+  `cfFilterPDFToPDF()` and `cfFilterPWGToPDF()` to the log function of the
+  caller instead of the standard error output, and let
+  `cfFilterPDFToPDF()` check before each output page whether the job got
+  canceled and stop then, with CI tests `test-filter-close-fds` and
+  `test-pdftopdf-cancel` (Pull requests #471, #472, #473).
+
+- `cfFilterExternal()` and filter chains: Use the "WARNING:" prefix for
+  warnings in `cfCUPSLogFunc()`, so that CUPS logs them as warnings,
+  handle partial writes when staging non-seekable input, pass on the exit
+  status of the backend, so that a job canceled at the printer is not
+  reported as failed, check for cancellation in the `cfFilterChain()` wait
+  loop and fail the chain when the job is canceled, handle a NULL
+  `cfCUPSIsCanceledFunc`, wait only on spawned child PIDs, free joined job
+  options after use, don't crash on NULL fields of `cf_filter_data_t`, and
+  fixed several unterminated strings and unchecked allocations, also in
+  the color management (Pull requests #321, #336, #343, #347, #348, #352,
+  #353, #363, #369, #411, #422, #427, #440, #454, #457, #479, #488).
+
+- Media: Preserve the per-size margins when generating media choices
+  (Issue #89, Pull request #364).
+
+- CI: Added an ASan+UBSan build and test workflow, a job matrix regression
+  test for `pdftopdf`, least-privilege permissions for the workflows, test
+  fixes for CUPS 3, and made the OCR test run reliably (install the
+  Tesseract language data, find libcups3, skip if Ghostscript cannot
+  produce the input) (Pull requests #211, #367, #424, #450, #451).
+
+- Build system: PDFio 1.6.7 now required, minimum version kept in one
+  place, pdfio added as public `Requires` in `libcupsfilters.pc`, and
+  `test_text_lorem.txt` only generated for `make check` (Issue #213, Pull
+  requests #219, #346, #385, #394).
+
+- Documentation: Added `make apihelp` target to generate the API docs with
+  codedoc, fixed the doc comments and hid internal symbols (Pull requests
+  #243, #410).
+
 
 ## CHANGES IN V2.2.1 (11th August 2026)
 
