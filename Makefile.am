@@ -164,6 +164,7 @@ check_PROGRAMS = \
 	test-ps \
 	test-ieee1284-normalize \
 	test-raster-color-mode \
+	test-rgb-separation \
 	test-ipp-media-sizes \
 	test-filter-allocation \
 	test-filter-chain-status \
@@ -190,6 +191,7 @@ TESTS = \
 	test-ps \
 	test-ieee1284-normalize \
 	test-raster-color-mode \
+	test-rgb-separation \
 	test-ipp-media-sizes \
 	test-filter-allocation \
 	test-filter-chain-status \
@@ -438,6 +440,15 @@ test_raster_color_mode_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_raster_color_mode_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_rgb_separation_SOURCES = \
+	cupsfilters/test-rgb-separation.c
+test_rgb_separation_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_rgb_separation_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 

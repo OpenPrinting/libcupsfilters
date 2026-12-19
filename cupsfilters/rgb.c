@@ -269,7 +269,7 @@ cfRGBDoRGB(cf_rgb_t            *rgbptr,	// I - Color separation
     {
       tempb = (color[0] * bm0 + color[bs] * bm1) / 256;
       tempg = tempb  * gm0;
-      tempb = (color[gs] * gm0 + color[gs + bs] * bm1) / 256;
+      tempb = (color[gs] * bm0 + color[gs + bs] * bm1) / 256;
       tempg = (tempg + tempb  * gm1) / 256;
 
       tempr = tempg * rm0;
