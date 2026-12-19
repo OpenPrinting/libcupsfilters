@@ -171,6 +171,7 @@ check_PROGRAMS = \
 	test-ipp-media-sizes \
 	test-filter-allocation \
 	test-filter-chain-status \
+	test-filter-start-process \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
@@ -199,6 +200,7 @@ TESTS = \
 	test-ipp-media-sizes \
 	test-filter-allocation \
 	test-filter-chain-status \
+	test-filter-start-process \
 	test-pclmtoraster-stream-errors \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
@@ -559,6 +561,15 @@ test_filter_chain_status_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_filter_chain_status_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_filter_start_process_SOURCES = \
+	cupsfilters/test-filter-start-process.c
+test_filter_start_process_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_filter_start_process_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
