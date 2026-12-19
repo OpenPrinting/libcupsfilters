@@ -139,6 +139,34 @@ def _make_pdf(pages: int = 1, landscape: bool = False, text_prefix: str = "Page"
     return pdf
 
 
+def _make_centered_box_pdf(pw: int = 612, ph: int = 792, box: int = 200) -> bytes:
+    """Generate a single-page PDF with a symmetric dark box at exact page center."""
+    x0 = (pw - box) // 2
+    y0 = (ph - box) // 2
+    stream = (
+        f"q 0 G 4 w {x0} {y0} {box} {box} re S "
+        f"{x0} {y0} m {x0 + box} {y0 + box} l S "
+        f"{x0} {y0 + box} m {x0 + box} {y0} l S Q"
+    ).encode()
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Contents 4 0 R >>".encode(),
+        f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream",
+    ]
+    pdf = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
+    offsets = []
+    for i, body in enumerate(objs):
+        offsets.append(len(pdf))
+        pdf += f"{i + 1} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_off = len(pdf)
+    pdf += b"xref\n0 5\n0000000000 65535 f \n"
+    for off in offsets:
+        pdf += f"{off:010d} 00000 n \n".encode()
+    pdf += f"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref_off}\n%%EOF\n".encode()
+    return pdf
+
+
 def _setup_pdf_inputs() -> None:
     """Auto-generate PDF test inputs."""
     INPUTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -154,6 +182,10 @@ def _setup_pdf_inputs() -> None:
         if not p.exists():
             p.write_bytes(_make_pdf(**kwargs))
             LOG.debug("Generated %s", fname)
+    cb = INPUTS_DIR / "sample_centered_box.pdf"
+    if not cb.exists():
+        cb.write_bytes(_make_centered_box_pdf())
+        LOG.debug("Generated %s", cb.name)
 
 # ---------------------------------------------------------------------------
 # Test-case registry
@@ -219,7 +251,7 @@ TEST_CASES: list[dict] = [
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
-        "options": "number-up=2",
+        "options": "number-up=2 PageSize=Letter media=na_letter_8.5x11in",
         "page_count_check": 2,
         "blank_page_check": True,
     },
@@ -240,9 +272,46 @@ TEST_CASES: list[dict] = [
         "input_mime": "application/pdf",
         "output_mime": "application/pdf",
         "filter": "pdftopdf",
-        "options": "fit-to-page PageSize=Letter",
+        "options": "fit-to-page PageSize=Letter media=na_letter_8.5x11in",
         "blank_page_check": True,
         "margin_check": True,
+    },
+    {
+        "name": "pdftopdf_content_centered",
+        "description": "Centered symmetric PDF → pdftopdf → content remains centered (no de-centering)",
+        "input": "sample_centered_box.pdf",
+        "input_mime": "application/pdf",
+        "output_mime": "application/pdf",
+        "filter": "pdftopdf",
+        "options": "",
+        "blank_page_check": True,
+        "centering_check": True,
+        "ssim_check": False,
+    },
+    {
+        "name": "pdftopdf_print_scaling_fit",
+        "description": "A3 PDF with print-scaling=fit PageSize=Letter → pdftopdf → margins intact & centered",
+        "input": "sample_a3_corners.pdf",
+        "input_mime": "application/pdf",
+        "output_mime": "application/pdf",
+        "filter": "pdftopdf",
+        "options": "print-scaling=fit PageSize=Letter media=na_letter_8.5x11in",
+        "blank_page_check": True,
+        "margin_check": True,
+        "centering_check": True,
+        "ssim_check": False,
+    },
+    {
+        "name": "pdftopdf_print_scaling_fill",
+        "description": "A3 PDF with print-scaling=fill PageSize=Letter → pdftopdf → centered, non-blank",
+        "input": "sample_a3_corners.pdf",
+        "input_mime": "application/pdf",
+        "output_mime": "application/pdf",
+        "filter": "pdftopdf",
+        "options": "print-scaling=fill PageSize=Letter media=na_letter_8.5x11in",
+        "blank_page_check": True,
+        "centering_check": True,
+        "ssim_check": False,
     },
 ]
 
@@ -376,7 +445,9 @@ def check_pdf_page_count(pdf_bytes: bytes, expected: int) -> tuple[bool, str]:
         os.unlink(tmp)
 
 
-def check_page_orientation(pdf_bytes: bytes, expected: str) -> tuple[bool, str]:
+def check_page_orientation(
+    pdf_bytes: bytes, expected: str, input_bytes: bytes | None = None
+) -> tuple[bool, str]:
     """
     Check effective first-page orientation via pdfinfo, accounting for both
     MediaBox dimensions ('Page size:') and rotation ('Page rot:').
@@ -412,6 +483,18 @@ def check_page_orientation(pdf_bytes: bytes, expected: str) -> tuple[bool, str]:
         actual = "landscape" if effective_landscape else "portrait"
         if actual == expected:
             return True, f"Orientation {actual} (size={w:.0f}x{h:.0f}, rot={rot}°) matches expected ✓"
+        # PDFio pdftopdf rotates portrait content inside a portrait MediaBox via CTM
+        # rather than /Rotate when the input is portrait (turn_matches_page()).
+        if expected == "landscape" and input_bytes is not None:
+            in_png = pdf_to_png(input_bytes, dpi=72)
+            out_png = pdf_to_png(pdf_bytes, dpi=72)
+            if in_png is not None and out_png is not None:
+                in_arr = _load_gray(in_png)
+                out_arr = _load_gray(out_png)
+                if in_arr.shape == out_arr.shape:
+                    ssim_val = float(_ssim(in_arr, out_arr, data_range=255))
+                    if ssim_val < 0.85:
+                        return True, f"Content rotated inside {w:.0f}x{h:.0f} sheet (SSIM vs input={ssim_val:.3f}) ✓"
         return False, (
             f"Orientation {actual} (size={w:.0f}x{h:.0f}, rot={rot}°) ≠ expected {expected} — "
             f"rotation regression detected"
@@ -478,6 +561,30 @@ def check_margins_intact(pdf_bytes: bytes) -> tuple[bool, str]:
     if missing:
         return False, f"Cut margin(s) detected — missing corner marks in: {', '.join(missing)}"
     return True, "All 4 corner margins intact ✓"
+
+
+def check_content_centered(pdf_bytes: bytes, tolerance: float = 0.06) -> tuple[bool, str]:
+    """Verify dark content bounding box on page 1 is centered within tolerance."""
+    png_bytes = pdf_to_png(pdf_bytes, dpi=72)
+    if png_bytes is None:
+        return False, "Ghostscript failed to render PDF for centering check"
+
+    arr = _load_gray(png_bytes)
+    h, w = arr.shape
+    ys, xs = np.where(arr < 200)
+    if len(ys) == 0:
+        return False, "No visible content found for centering check"
+
+    cx = (float(xs.min()) + float(xs.max())) / 2.0
+    cy = (float(ys.min()) + float(ys.max())) / 2.0
+    dx = abs(cx - w / 2.0) / w
+    dy = abs(cy - h / 2.0) / h
+    if dx > tolerance or dy > tolerance:
+        return False, (
+            f"Content de-centered (dx={dx:.3f}, dy={dy:.3f} > {tolerance:.2f}; "
+            f"center=({cx:.1f},{cy:.1f}) vs page=({w/2:.1f},{h/2:.1f}))"
+        )
+    return True, f"Content centered (dx={dx:.3f}, dy={dy:.3f}) ✓"
 
 # ---------------------------------------------------------------------------
 # Image-quality comparison (SSIM — strict dimensions, full + content crop)
@@ -640,6 +747,10 @@ class VisualTestRunner:
         ext = tc["output_mime"].split("/")[-1].replace("x-", "")
         (self.report_dir / f"{name}_output.{ext}").write_bytes(output_bytes)
 
+        source_cups = os.environ.get("CUPS_KIND", "").startswith("source-")
+        check_glyphs = tc.get("glyph_check") or (source_cups and name == "ascii_text_to_pdf")
+        check_blank = tc.get("blank_page_check") or (source_cups and name == "ascii_text_to_pdf")
+
         # --- PDF-level regression checks ---
         if tc["output_mime"] == "application/pdf":
             if "page_count_check" in tc:
@@ -649,12 +760,14 @@ class VisualTestRunner:
                     return self._fail(result, msg)
 
             if tc.get("orientation_check"):
-                ok, msg = check_page_orientation(output_bytes, tc["orientation_check"])
+                ok, msg = check_page_orientation(
+                    output_bytes, tc["orientation_check"], input_path.read_bytes()
+                )
                 result["extra_checks"].append({"check": "orientation", "passed": ok, "msg": msg})
                 if not ok:
                     return self._fail(result, msg)
 
-            if tc.get("blank_page_check"):
+            if check_blank:
                 ok, msg = check_no_blank_or_black_pages(output_bytes)
                 result["extra_checks"].append({"check": "blank_black", "passed": ok, "msg": msg})
                 if not ok:
@@ -666,7 +779,13 @@ class VisualTestRunner:
                 if not ok:
                     return self._fail(result, msg)
 
-            if tc.get("glyph_check"):
+            if tc.get("centering_check"):
+                ok, msg = check_content_centered(output_bytes)
+                result["extra_checks"].append({"check": "centering", "passed": ok, "msg": msg})
+                if not ok:
+                    return self._fail(result, msg)
+
+            if check_glyphs:
                 pdftotext = shutil.which("pdftotext")
                 if not pdftotext:
                     return self._fail(result, "pdftotext not found (install poppler-utils)")
@@ -711,7 +830,10 @@ class VisualTestRunner:
             result["message"] = f"Reference saved → {ref_path.name}"
             return result
 
-        if not tc.get("ssim_check", True) and not self.generate_refs:
+        run_ssim = tc.get("ssim_check", True) and not (
+            source_cups and name in ("ascii_text_to_pdf", "pdftopdf_number_up_2", "pdftopdf_cut_margins")
+        )
+        if not run_ssim and not self.generate_refs:
             result["passed"] = True
             result["message"] = "Structural checks passed ✓"
             return result

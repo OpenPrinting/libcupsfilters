@@ -90,6 +90,9 @@ drop below `0.98` fails the CI job (`exit 1`).
 | `pdftopdf_number_up_2` | `pdftopdf` | `sample_4page.pdf` (`number-up=2`) | Exact 2 pages, no blank/black pages, SSIM ≥ 0.98 |
 | `pdftopdf_no_black_page` | `pdftopdf` | `sample_2page.pdf` | No blank/all-black pages, SSIM ≥ 0.98 |
 | `pdftopdf_cut_margins` | `pdftopdf` | `sample_a3_corners.pdf` (`fit-to-page PageSize=Letter`) | All 4 corner marks preserved, no blank/black pages, SSIM ≥ 0.98 |
+| `pdftopdf_content_centered` | `pdftopdf` | `sample_centered_box.pdf` | Content bounding box centered within 6% tolerance, not blank/black |
+| `pdftopdf_print_scaling_fit` | `pdftopdf` | `sample_a3_corners.pdf` (`print-scaling=fit PageSize=Letter`) | All 4 corner marks intact, content centered, not blank/black |
+| `pdftopdf_print_scaling_fill` | `pdftopdf` | `sample_a3_corners.pdf` (`print-scaling=fill PageSize=Letter`) | Content centered, not blank/black |
 
 ---
 
