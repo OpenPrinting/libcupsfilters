@@ -404,6 +404,61 @@ _cfFilterOptionsParseResolution(
 
 
 //
+// '_cfFilterOptionsResolvePrintAsImageResolution()' - Resolve the optional
+//   "print-as-image-resolution" / "print-as-image-dpi" override (including PPD
+//   aliases, job IPP attributes, and IPP_* / IPP_*_DEFAULT env vars).
+//
+// @private@
+//
+
+bool						// O - `true` if resolved, `false` otherwise
+_cfFilterOptionsResolvePrintAsImageResolution(
+    cf_filter_data_t *data,			// I - Filter data or `NULL`
+    size_t           num_options,		// I - Number of command-line options
+    cups_option_t    *options,			// I - Command-line options
+    int              *xdpi,			// O - X resolution in DPI
+    int              *ydpi)			// O - Y resolution in DPI
+{
+  const char		*value = NULL;		// Option value
+  char			buf[256];		// Buffer for IPP attribute string
+  ipp_attribute_t	*attr;			// IPP attribute
+
+
+  if (!xdpi || !ydpi)
+    return (false);
+
+  // 1. Explicit command-line options (and PPD aliases)
+  if ((value = cupsGetOption("print-as-image-resolution",
+			     num_options, options)) == NULL &&
+      (value = cupsGetOption("print-as-image-dpi",
+			     num_options, options)) == NULL &&
+      (value = cupsGetOption("PrintAsImageResolution",
+			     num_options, options)) == NULL)
+    value = cupsGetOption("PrintAsImageDPI", num_options, options);
+
+  // 2. Job IPP attributes
+  if (!value && data && data->job_attrs)
+  {
+    if ((attr = ippFindAttribute(data->job_attrs, "print-as-image-resolution",
+				 IPP_TAG_ZERO)) != NULL ||
+	(attr = ippFindAttribute(data->job_attrs, "print-as-image-dpi",
+				 IPP_TAG_ZERO)) != NULL)
+    {
+      ippAttributeString(attr, buf, sizeof(buf));
+      value = buf;
+    }
+  }
+
+  // 3. IPP_* and IPP_*_DEFAULT environment variables
+  if (!value &&
+      (value = get_option("print-as-image-resolution", 0, NULL)) == NULL)
+    value = get_option("print-as-image-dpi", 0, NULL);
+
+  return (value && _cfFilterOptionsParseResolution(value, true, xdpi, ydpi));
+}
+
+
+//
 // '_cfFilterOptionsDelete()' - Free memory used by IPP options.
 //
 // @private@
@@ -838,14 +893,11 @@ _cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
   ippo->print_as_image = _cfFilterOptionsIsPrintAsImage(num_options, options,
 							data ? data->job_attrs : NULL);
 
-  if ((value = get_option("print-as-image-resolution", num_options, options)) != NULL ||
-      (value = get_option("print-as-image-dpi", num_options, options)) != NULL ||
-      (value = cupsGetOption("PrintAsImageResolution", num_options, options)) != NULL ||
-      (value = cupsGetOption("PrintAsImageDPI", num_options, options)) != NULL)
   {
     int	xdpi, ydpi;			// X/Y resolution values
 
-    if (_cfFilterOptionsParseResolution(value, true, &xdpi, &ydpi))
+    if (_cfFilterOptionsResolvePrintAsImageResolution(data, num_options,
+						      options, &xdpi, &ydpi))
     {
       ippo->print_as_image_resolution[0] = xdpi;
       ippo->print_as_image_resolution[1] = ydpi;

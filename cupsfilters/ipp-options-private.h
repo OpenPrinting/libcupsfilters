@@ -267,6 +267,7 @@ extern bool		_cfFilterOptionsIsInputPageInRange(cf_filter_options_t *ippo, int p
 extern bool		_cfFilterOptionsIsPageInRange(cf_filter_options_t *ippo, int page);
 extern bool		_cfFilterOptionsIsPrintAsImage(size_t num_options, cups_option_t *options, ipp_t *job_attrs);
 extern bool		_cfFilterOptionsParseResolution(const char *value, bool allow_bare_dpi, int *xdpi, int *ydpi);
+extern bool		_cfFilterOptionsResolvePrintAsImageResolution(cf_filter_data_t *data, size_t num_options, cups_option_t *options, int *xdpi, int *ydpi);
 extern void		_cfFilterOptionsDelete(cf_filter_options_t *ippo);
 extern cf_filter_options_t  *_cfFilterOptionsCreate(cf_filter_data_t *data, size_t num_options, cups_option_t *options);
 
