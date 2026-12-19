@@ -219,9 +219,12 @@ _cfImageReadPNG(
   if (png_get_valid(pp, info, PNG_INFO_tRNS))
     png_set_tRNS_to_alpha(pp);
 
-  bg.red   = 65535;
-  bg.green = 65535;
-  bg.blue  = 65535;
+  //
+  // White background, at the depth libpng composites in: 65535 on an
+  // 8-bit image would draw partly transparent pixels on black.
+  //
+
+  bg.red = bg.green = bg.blue = (bit_depth == 16) ? 65535 : 255;
 
   png_set_background(pp, &bg, PNG_BACKGROUND_GAMMA_SCREEN, 0, 1.0);
 
