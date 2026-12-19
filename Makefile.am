@@ -177,6 +177,7 @@ check_PROGRAMS = \
 	test-imagetoraster-printable-area \
 	test-filter-close-fds \
 	test-pdftopdf-cancel \
+	test-pdftopdf-thread-stack \
 	test-pwgtopdf-srgb \
 	testfilters
 
@@ -203,6 +204,7 @@ TESTS = \
 	test-imagetoraster-printable-area \
 	test-filter-close-fds \
 	test-pdftopdf-cancel \
+	test-pdftopdf-thread-stack \
 	test-pwgtopdf-srgb \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
@@ -476,6 +478,17 @@ test_pdftopdf_cancel_CFLAGS = \
 test_pdftopdf_cancel_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
+
+test_pdftopdf_thread_stack_SOURCES = \
+	cupsfilters/test-pdftopdf-thread-stack.c
+test_pdftopdf_thread_stack_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS) \
+	-pthread
+test_pdftopdf_thread_stack_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS) \
+	-lpthread
 
 test_pwgtopdf_srgb_SOURCES = \
 	cupsfilters/test-pwgtopdf-srgb.c

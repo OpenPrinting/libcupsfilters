@@ -1,6 +1,12 @@
 # CHANGES - OpenPrinting libcupsfilters v2.2.1 - 2026-08-11
 ## CHANGES IN V2.3b1 (TBA)
 
+- `cfFilterPDFToPDF()`: Allocate the 3.6 MB of page preparation data
+  on the heap instead of the stack. In a thread with a smaller stack,
+  like the job threads of Printer Applications (2 MB with glibc when
+  the stack size limit is "unlimited"), pdftopdf crashed with a
+  segmentation fault on every job (Issue #496).
+- CI test `test-pdftopdf-thread-stack` for the above.
 - `cfFilterPDFToPDF()`, `cfFilterPWGToPDF()`, `cfFilterMuPDFToPWG()`,
   `cfFilterPCLmToRaster()`: Close the input and output file descriptors
   when done, like all the other filter functions, so that a caller
