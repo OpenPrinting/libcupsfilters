@@ -104,6 +104,7 @@ test-pdf-widths
 test-pdftopdf-null-value
 test-pdftopdf-printer-defaults
 test-rgb-separation
+test-pwgtopdf-icc
 test-texttotext-ff-overflow
 Test_summary_final.txt
 test.pdf
