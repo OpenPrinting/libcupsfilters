@@ -35,7 +35,7 @@ EXTRA_DIST += \
 	cupsfilters/test-pdftoraster-1bit-polarity.sh \
 	cupsfilters/test-pdf-duplicate-page.sh \
 	cupsfilters/test-image-tile-cache.sh \
-	cupsfilters/test-fontembed-cmap-bounds.sh \
+	cupsfilters/test-fontembed.sh \
 	data/makePDFfromPS.sh \
 	data/classified.ps \
 	data/confidential.ps \
@@ -118,7 +118,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-merge-resources.sh \
 	cupsfilters/test-pdf-duplicate-page.sh \
 	cupsfilters/test-image-tile-cache.sh \
-	cupsfilters/test-fontembed-cmap-bounds.sh \
+	cupsfilters/test-fontembed.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-image-png-alpha.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
@@ -168,6 +168,7 @@ check_PROGRAMS = \
 	test-ieee1284-normalize \
 	test-raster-color-mode \
 	test-rgb-separation \
+	test-cmyk-api \
 	test-ipp-media-sizes \
 	test-filter-allocation \
 	test-filter-chain-status \
@@ -197,6 +198,7 @@ TESTS = \
 	test-ieee1284-normalize \
 	test-raster-color-mode \
 	test-rgb-separation \
+	test-cmyk-api \
 	test-ipp-media-sizes \
 	test-filter-allocation \
 	test-filter-chain-status \
@@ -228,7 +230,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-merge-resources.sh \
 	cupsfilters/test-pdf-duplicate-page.sh \
 	cupsfilters/test-image-tile-cache.sh \
-	cupsfilters/test-fontembed-cmap-bounds.sh \
+	cupsfilters/test-fontembed.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-image-png-alpha.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
@@ -458,6 +460,15 @@ test_rgb_separation_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_rgb_separation_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_cmyk_api_SOURCES = \
+	cupsfilters/test-cmyk-api.c
+test_cmyk_api_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_cmyk_api_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
