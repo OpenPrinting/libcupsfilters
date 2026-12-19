@@ -1012,7 +1012,7 @@ cfCMYKNew(int num_channels)		// I - Number of color components
   // Range-check the input...
   //
 
-  if (num_channels < 1)
+  if (num_channels < 1 || num_channels > CF_MAX_CHAN)
     return (NULL);
 
   //
