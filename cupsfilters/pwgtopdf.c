@@ -100,7 +100,8 @@ typedef struct pwgtopdf_doc_s                  // Document information @private@
   int                  cm_disabled;        // Flag raised if color management is disabled
   convert_function     conversion_function;    // Raster color conversion function
   bit_convert_function bit_function;           // Raster bit function
-  FILE		       *outputfp;	       // Temporary file, if any
+  pdfio_obj_t          *icc_stream_obj;        // Cached ICC profile stream object
+  pdfio_obj_t          *srgb_stream_obj;       // Cached sRGB ICC profile stream object
   cf_logfunc_t         logfunc;                // Logging function, NULL for no logging
   void                 *logdata;               // User data for logging function, can be NULL
   cf_filter_iscanceledfunc_t iscanceledfunc;   // Function returning 1 when job is canceled, NULL for not supporting stop on cancel
@@ -114,6 +115,7 @@ struct pdf_info				// PDF info structure @private@
     pdfio_obj_t *page;                // Page object for the current page
     pdfio_stream_t *page_stream;      // Page content stream for the current page
     char *temp_filename;              // Temporary filename for the PDF file
+    int outputfd;                     // Output file descriptor for streamed PDF
 
     unsigned pagecount;               // Number of pages in the PDF
     unsigned width;                   // Width of the page in pixels
@@ -163,6 +165,8 @@ void
 init_pdf_info(struct pdf_info *info)  // initialise pwgtopdf conversion doc
 {
   info->pdf = NULL;
+  info->temp_filename = NULL;
+  info->outputfd = -1;
 
   info->pagecount = 0;
   info->width = 0;
@@ -513,37 +517,107 @@ int_to_fwstring(int n,      // I - the integee which needs to be converted to st
 }
 
 //
-// 'create_pdf_file()' - create temporar PDF file for output
+//
+// 'pwgtopdf_write_all()' - Write a complete buffer to a file descriptor.
+//
+
+static int
+pwgtopdf_write_all(int        fd,
+                   const void *buffer,
+                   size_t     length)
+{
+  const char *ptr = (const char *)buffer;
+  ssize_t    bytes;
+
+  while (length > 0)
+  {
+    bytes = write(fd, ptr, length);
+    if (bytes < 0 && errno == EINTR)
+      continue;
+    if (bytes <= 0)
+    {
+      if (bytes == 0)
+        errno = EIO;
+      return (-1);
+    }
+
+    ptr += bytes;
+    length -= (size_t)bytes;
+  }
+
+  return (0);
+}
+
+
+//
+// 'pwgtopdf_output_cb()' - Stream PDFio output to outputfd.
+//
+
+static ssize_t
+pwgtopdf_output_cb(void       *ctx,
+                   const void *data,
+                   size_t     datalen)
+{
+  int *fd = (int *)ctx;
+
+  if (!fd || *fd < 0 || pwgtopdf_write_all(*fd, data, datalen) < 0)
+    return (-1);
+
+  return ((ssize_t)datalen);
+}
+
+
+//
+// 'create_pdf_file()' - create PDF/PCLm output file or stream.
 //
 
 static int
 create_pdf_file(struct pdf_info *info,
                 cf_filter_out_format_t outformat,
-		FILE *outputfp)
+                int outputfd)
 {
-  char tmp_filename[1024];
-
-  int tmp_fd = cupsCreateTempFd(NULL, NULL, tmp_filename,
-				sizeof(tmp_filename));
-  if (tmp_fd < 0)
-    return 1;
-  close(tmp_fd);
-
   info->pdf = NULL;
+  info->outformat = outformat;
+
   if (outformat == CF_FILTER_OUT_FORMAT_PCLM)
   {
-    info->pdf = pdfioFileCreate(tmp_filename, "PCLm-1.0", NULL, NULL, NULL, NULL);
+    char tmp_filename[1024];
+    int tmp_fd = cupsCreateTempFd(NULL, NULL, tmp_filename,
+                                  sizeof(tmp_filename));
+    if (tmp_fd < 0)
+      return 1;
+    close(tmp_fd);
+
+    info->pdf = pdfioFileCreate(tmp_filename, "PCLm-1.0", NULL, NULL,
+                                NULL, NULL);
+    if (!info->pdf)
+    {
+      unlink(tmp_filename);
+      return 1;
+    }
+
+    info->temp_filename = strdup(tmp_filename);
+    if (!info->temp_filename)
+    {
+      pdfioFileClose(info->pdf);
+      info->pdf = NULL;
+      unlink(tmp_filename);
+      return 1;
+    }
   }
   else
   {
-    info->pdf = pdfioFileCreate(tmp_filename, NULL, NULL, NULL, NULL, NULL);
+    info->outputfd = outputfd;
+    // Emit PDF 1.7 so PDFio writes a plain xref table rather than an XRef stream
+    info->pdf = pdfioFileCreateOutput(pwgtopdf_output_cb, &info->outputfd,
+                                      "1.7", NULL, NULL, NULL, NULL);
+    if (!info->pdf)
+    {
+      info->outputfd = -1;
+      return 1;
+    }
   }
 
-  if (!info->pdf)
-    return 1; 
-
-  info->temp_filename = strdup(tmp_filename);
-  info->outformat = outformat;
   return 0;
 }
 
@@ -669,85 +743,144 @@ convert_pdf_invert_colors(struct pdf_info *info,
 // set ICC Profile in the PDF
 //
 
-static pdfio_array_t*
-embed_icc_profile(pdfio_file_t *pdf, pwgtopdf_doc_t *doc)
+static pdfio_obj_t *
+embed_icc_profile_handle(pdfio_file_t  *pdf,
+                         cmsHPROFILE   profile,
+                         cf_logfunc_t  logfunc,
+                         void          *logdata)
 {
-  if (!doc->colorProfile)
-    return NULL;
-
-  pdfio_array_t *array = pdfioArrayCreate(pdf);
-  pdfio_dict_t *stream_dict = pdfioDictCreate(pdf);
-  int n_value = 0;
+  pdfio_dict_t *stream_dict = NULL;
+  pdfio_obj_t *stream_obj = NULL;
+  pdfio_stream_t *stream = NULL;
+  int n_components = 0;
   const char *alternate_cs = NULL;
   unsigned char *buff = NULL;
-  pdfio_stream_t *stream = NULL;
-
 #ifdef USE_LCMS1
-  size_t profile_size;
+  size_t profile_size = 0;
 #else
-  unsigned int profile_size;
+  unsigned int profile_size = 0;
 #endif
-    
+
+  if (!pdf || !profile)
+    return NULL;
+
   // Get color space information
-  cmsColorSpaceSignature css = cmsGetColorSpace(doc->colorProfile);
-  switch (css) 
+  cmsColorSpaceSignature css = cmsGetColorSpace(profile);
+  switch (css)
   {
     case cmsSigGrayData:
-      n_value = 1;
+      n_components = 1;
       alternate_cs = "DeviceGray";
       break;
     case cmsSigRgbData:
-      n_value = 3;
+      n_components = 3;
       alternate_cs = "DeviceRGB";
       break;
     case cmsSigCmykData:
-      n_value = 4;
+      n_components = 4;
       alternate_cs = "DeviceCMYK";
       break;
     default:
-      if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
-                        "Failed to embed ICC Profile: Unsupported colorspace");
-    return NULL;
- }
-
-  // Create stream dictionary
-  pdfioDictSetName(stream_dict, "Alternate", alternate_cs);
-  pdfioDictSetNumber(stream_dict, "N", n_value);
-  pdfioDictSetName(stream_dict, "Filter", "FlateDecode");
+      if (logfunc)
+        logfunc(logdata, CF_LOGLEVEL_DEBUG,
+                "Failed to embed ICC Profile: Unsupported colorspace");
+      return NULL;
+  }
 
   // Get profile data
-  cmsSaveProfileToMem(doc->colorProfile, NULL, &profile_size); 
+  if (!cmsSaveProfileToMem(profile, NULL, &profile_size) || profile_size == 0)
+  {
+    if (logfunc)
+      logfunc(logdata, CF_LOGLEVEL_DEBUG,
+              "Failed to embed ICC Profile: Unable to determine profile size");
+    return NULL;
+  }
 
-  buff = (unsigned char*) calloc(profile_size, sizeof(unsigned char));
-  cmsSaveProfileToMem(doc->colorProfile, buff, &profile_size);
-  
-  pdfio_obj_t *stream_obj = pdfioFileCreateObj(pdf, stream_dict);
+  buff = (unsigned char *)calloc(profile_size, sizeof(unsigned char));
+  if (!buff)
+    return NULL;
+
+  if (!cmsSaveProfileToMem(profile, buff, &profile_size))
+  {
+    free(buff);
+    return NULL;
+  }
+
+  // Create stream dictionary (/N must be a PDF integer, /Filter matches stream)
+  stream_dict = pdfioDictCreate(pdf);
+  if (!stream_dict ||
+      !pdfioDictSetName(stream_dict, "Alternate", alternate_cs) ||
+      !pdfioDictSetNumber(stream_dict, "N", n_components) ||
+      !pdfioDictSetName(stream_dict, "Filter", "FlateDecode"))
+  {
+    free(buff);
+    return NULL;
+  }
+
+  stream_obj = pdfioFileCreateObj(pdf, stream_dict);
+  if (!stream_obj)
+  {
+    free(buff);
+    return NULL;
+  }
+
   stream = pdfioObjCreateStream(stream_obj, PDFIO_FILTER_FLATE);
+  if (!stream)
+  {
+    free(buff);
+    pdfioObjClose(stream_obj);
+    return NULL;
+  }
 
-  pdfioStreamWrite(stream, buff, profile_size);
-  pdfioStreamClose(stream);
-
-  array = pdfioArrayCreateColorFromICCObj(pdf, stream_obj);
-
-  if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
-		    "ICC Profile embedded in PDF");
-
+  bool write_ok = pdfioStreamWrite(stream, buff, profile_size);
   free(buff);
-  return (array);
+  if (!pdfioStreamClose(stream) || !write_ok)
+    return NULL;
+
+  if (logfunc)
+    logfunc(logdata, CF_LOGLEVEL_DEBUG, "ICC Profile embedded in PDF");
+
+  return stream_obj;
 }
 
-static pdfio_array_t*
-embed_srgb_profile(pdfio_file_t *pdf,
-		   pwgtopdf_doc_t *doc)
+static pdfio_array_t *
+embed_icc_profile(pdfio_file_t *pdf, pwgtopdf_doc_t *doc)
 {
-  pdfio_array_t *iccbased_reference;
+  if (!doc || !doc->colorProfile)
+    return NULL;
 
-  // Create an sRGB profile from lcms
-  doc->colorProfile = cmsCreate_sRGBProfile();
-  // Embed it into the profile
-  iccbased_reference = embed_icc_profile(pdf, doc);
+  if (doc->icc_stream_obj == NULL)
+    doc->icc_stream_obj = embed_icc_profile_handle(pdf, doc->colorProfile,
+                                                   doc->logfunc, doc->logdata);
+  if (!doc->icc_stream_obj)
+    return NULL;
 
-  return(iccbased_reference);
+  return pdfioArrayCreateColorFromICCObj(pdf, doc->icc_stream_obj);
+}
+
+static pdfio_array_t *
+embed_srgb_profile(pdfio_file_t *pdf,
+                   pwgtopdf_doc_t *doc)
+{
+  if (!doc)
+    return NULL;
+
+  if (doc->srgb_stream_obj == NULL)
+  {
+    // Create a temporary sRGB profile without mutating doc->colorProfile
+    cmsHPROFILE srgb_profile = cmsCreate_sRGBProfile();
+    if (!srgb_profile)
+      return NULL;
+
+    doc->srgb_stream_obj = embed_icc_profile_handle(pdf, srgb_profile,
+                                                    doc->logfunc, doc->logdata);
+    cmsCloseProfile(srgb_profile);
+  }
+
+  if (!doc->srgb_stream_obj)
+    return NULL;
+
+  return pdfioArrayCreateColorFromICCObj(pdf, doc->srgb_stream_obj);
 }
 
 //
@@ -973,6 +1106,49 @@ make_pclm_strips(pdfio_file_t *pdf,     // I - PDFio file object
 }
 
 
+static int
+set_device_colorspace(pdfio_dict_t   *image_dict,
+                      cups_cspace_t  cs,
+                      pwgtopdf_doc_t *doc)
+{
+  switch (cs)
+  {
+    case CUPS_CSPACE_K:
+    case CUPS_CSPACE_SW:
+      pdfioDictSetName(image_dict, "ColorSpace", "DeviceGray");
+      return 0;
+    case CUPS_CSPACE_RGB:
+    case CUPS_CSPACE_SRGB:
+    case CUPS_CSPACE_ADOBERGB:
+      pdfioDictSetName(image_dict, "ColorSpace", "DeviceRGB");
+      return 0;
+    case CUPS_CSPACE_DEVICE1:
+    case CUPS_CSPACE_DEVICE2:
+    case CUPS_CSPACE_DEVICE3:
+    case CUPS_CSPACE_DEVICE4:
+    case CUPS_CSPACE_DEVICE5:
+    case CUPS_CSPACE_DEVICE6:
+    case CUPS_CSPACE_DEVICE7:
+    case CUPS_CSPACE_DEVICE8:
+    case CUPS_CSPACE_DEVICE9:
+    case CUPS_CSPACE_DEVICEA:
+    case CUPS_CSPACE_DEVICEB:
+    case CUPS_CSPACE_DEVICEC:
+    case CUPS_CSPACE_DEVICED:
+    case CUPS_CSPACE_DEVICEE:
+    case CUPS_CSPACE_DEVICEF:
+    case CUPS_CSPACE_CMYK:
+      pdfioDictSetName(image_dict, "ColorSpace", "DeviceCMYK");
+      return 0;
+    default:
+      if (doc->logfunc)
+        doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
+                     "cfFilterPWGToPDF: Color space not supported.");
+      return -1;
+  }
+}
+
+
 static pdfio_obj_t* 
 make_image(pdfio_file_t *pdf,
 	   char *page_data,
@@ -1018,9 +1194,9 @@ make_image(pdfio_file_t *pdf,
     icc_ref = embed_icc_profile(pdf, doc);
 
     if (icc_ref != NULL)
-    {
       pdfioDictSetArray(image_dict, "ColorSpace", icc_ref);
-    }
+    else if (set_device_colorspace(image_dict, cs, doc) != 0)
+      return NULL;
   }
   else if (!doc->cm_disabled)
   {
@@ -1097,46 +1273,11 @@ make_image(pdfio_file_t *pdf,
 	  return NULL;
     }
   }
-  else if(doc->cm_disabled)
-  {
-    switch(cs)
-    {
-      case CUPS_CSPACE_K:
-      case CUPS_CSPACE_SW:
-          pdfioDictSetName(image_dict, "ColorSpace", "DeviceGray");
-	  break;
-      case CUPS_CSPACE_RGB:
-      case CUPS_CSPACE_SRGB:
-      case CUPS_CSPACE_ADOBERGB:
-          pdfioDictSetName(image_dict, "ColorSpace", "DeviceRGB");
-	  break;
-      case CUPS_CSPACE_DEVICE1:
-      case CUPS_CSPACE_DEVICE2:
-      case CUPS_CSPACE_DEVICE3:
-      case CUPS_CSPACE_DEVICE4:
-      case CUPS_CSPACE_DEVICE5:
-      case CUPS_CSPACE_DEVICE6:
-      case CUPS_CSPACE_DEVICE7:
-      case CUPS_CSPACE_DEVICE8:
-      case CUPS_CSPACE_DEVICE9:
-      case CUPS_CSPACE_DEVICEA:
-      case CUPS_CSPACE_DEVICEB:
-      case CUPS_CSPACE_DEVICEC:
-      case CUPS_CSPACE_DEVICED:
-      case CUPS_CSPACE_DEVICEE:
-      case CUPS_CSPACE_DEVICEF:
-      case CUPS_CSPACE_CMYK:
-          pdfioDictSetName(image_dict, "ColorSpace", "DeviceCMYK");
-	  break;
-      default:
-	  if (doc->logfunc)
-	    doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
-			 "cfFilterPWGToPDF: Color space not supported.");
-          return NULL;
-    }
-  }
   else
-    return NULL;
+  {
+    if (set_device_colorspace(image_dict, cs, doc) != 0)
+      return NULL;
+  }
 	
 
 #ifdef PRE_COMPRESS
@@ -1419,6 +1560,7 @@ prepare_pdf_page(struct pdf_info *info,
 	  if (doc->logfunc)
 	    doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
 			 "cfFilterPWGToPDF: Unable to convert PDF from profile.");
+          cmsCloseProfile(doc->colorProfile);
           doc->colorProfile = NULL;
           error = 1;
     }
@@ -1541,16 +1683,12 @@ add_pdf_page(struct pdf_info *info,
   info->page_height = ((double)info->height / ydpi) * DEFAULT_PDF_UNIT;
   if (info->outformat == CF_FILTER_OUT_FORMAT_PDF)
   {
-    pdfio_dict_t *content_dict = pdfioDictCreate(info->pdf);
-    pdfioDictSetObj(page_dict, "Contents", pdfioFileCreateObj(info->pdf, content_dict));
     pdfio_rect_t box = make_real_box(0, 0, info->page_width, info->page_height);
     pdfioDictSetRect(page_dict, "MediaBox", &box);
     pdfioDictSetRect(page_dict, "CropBox", &box);
   }
   else if(info->outformat == CF_FILTER_OUT_FORMAT_PCLM)
   {
-    pdfio_dict_t *content_dict = pdfioDictCreate(info->pdf);
-    pdfioDictSetObj(page_dict, "Contents", pdfioFileCreateObj(info->pdf, content_dict));
     pdfio_rect_t box = make_integer_box(0, 0, info->page_width + 0.5,
                                       info->page_height + 0.5);
     pdfioDictSetRect(page_dict, "MediaBox", &box);
@@ -1592,11 +1730,18 @@ add_pdf_page(struct pdf_info *info,
   return 0;
 }
 
-static int 
+static int
 close_pdf_file(struct pdf_info *info,
 	       pwgtopdf_doc_t *doc)
 {
-  if (!pdfioFileClose(info->pdf))
+  bool ok;
+
+  if (!info->pdf)
+    return 0;
+
+  ok = pdfioFileClose(info->pdf);
+  info->pdf = NULL;
+  if (!ok)
   {
     if (doc->logfunc)
       doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
@@ -1605,7 +1750,6 @@ close_pdf_file(struct pdf_info *info,
   }
 
   return 0;
-
 }
 
 static void
@@ -1750,7 +1894,6 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
   cups_len_t i;
   char *t;
   pwgtopdf_doc_t	doc;		// Document information
-  FILE          	*outputfp;      // Output data stream
   cf_filter_out_format_t outformat;     // Output format
   int			Page, empty = 1;
 
@@ -1805,10 +1948,12 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
 	       outformat == CF_FILTER_OUT_FORMAT_PDF ? "PDF" : "PCLM");
 
   //
-  // Open the output data stream specified by the outputfd...
+  // Verify the output file descriptor specified by outputfd is writable...
   //
 
-  if ((outputfp = fdopen(outputfd, "w")) == NULL)
+  int fd_flags;
+  if (outputfd < 0 || (fd_flags = fcntl(outputfd, F_GETFL)) < 0 ||
+      (fd_flags & O_ACCMODE) == O_RDONLY)
   {
     if (!iscanceled || !iscanceled(icd))
     {
@@ -1816,12 +1961,13 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
 		   "cfFilterPWGToPDF: Unable to open output data stream.");
     }
 
-    close(inputfd);
-    close(outputfd);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0)
+      close(outputfd);
     return (1);
   }
 
-  doc.outputfp = outputfp;
   // Logging function
   doc.logfunc = log;
   doc.logdata = ld;
@@ -1842,8 +1988,10 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
       "cfFilterPWGToPDF: PCLm output: No printer IPP attributes are supplied, PCLm output not possible.");
-    close(inputfd);
-    fclose(outputfp);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0)
+      close(outputfd);
     return (1);
   }
 
@@ -2050,12 +2198,28 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
     if (empty)
     {
       empty = 0;
-      if (create_pdf_file(&pdf, outformat, outputfp) != 0)
+      if (create_pdf_file(&pdf, outformat, outputfd) != 0)
       {
 	if (log) log(ld, CF_LOGLEVEL_ERROR,
 		     "cfFilterPWGToPDF: Unable to create PDF file");
 	ret = 1;
 	goto error;
+      }
+
+      // Use "profile=profile_name.icc" to embed 'profile_name.icc' into the
+      // PDF for testing. Forces color management to enable.
+      if (outformat == CF_FILTER_OUT_FORMAT_PDF &&
+          (profile_name = cupsGetOption("profile", data->num_options,
+                                        data->options)) != NULL)
+      {
+        if (set_profile(profile_name, &doc) == 0)
+        {
+          doc.cm_disabled = 0;
+          if (log)
+            log(ld, CF_LOGLEVEL_DEBUG,
+                "cfFilterPWGToPDF: TEST ICC Profile specified (color "
+                "management forced ON): \n[%s]", profile_name);
+        }
       }
     }
 
@@ -2067,20 +2231,6 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
     // Update rendering intent with user settings or the default
     cfGetPrintRenderIntent(data, header.cupsRenderingIntent,
 			   sizeof(header.cupsRenderingIntent));
-
-    // Use "profile=profile_name.icc" to embed 'profile_name.icc' into the PDF
-    // for testing. Forces color management to enable.
-    if (outformat == CF_FILTER_OUT_FORMAT_PDF &&
-        (profile_name = cupsGetOption("profile", data->num_options,
-				      data->options)) != NULL)
-    {
-      set_profile(profile_name, &doc);
-      doc.cm_disabled = 0;
-    }
-    if (doc.colorProfile != NULL)
-      if (log) log(ld, CF_LOGLEVEL_DEBUG,
-		   "cfFilterPWGToPDF: TEST ICC Profile specified (color "
-		   "management forced ON): \n[%s]", profile_name);
 
     // Add a new page to PDF file
     if (add_pdf_page(&pdf, Page, header.cupsWidth, header.cupsHeight,
@@ -2106,7 +2256,7 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
       goto error;
     }
 
-    if(finish_page(&pdf, &doc) != 0)
+    if (finish_page(&pdf, &doc) != 0)
     {
       ret = 1;
       goto error;
@@ -2120,11 +2270,15 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
     goto error;
   }
 
-  ret = 0;
   if (close_pdf_file(&pdf, &doc) != 0)
+  {
+    pdf.outputfd = -1;
     ret = 1;
+    goto error;
+  }
+  pdf.outputfd = -1;
 
-  if (ret == 0)
+  if (pdf.temp_filename != NULL)
   {
     int tmp_fd_read = open(pdf.temp_filename, O_RDONLY);
     if (tmp_fd_read < 0)
@@ -2133,65 +2287,66 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
 		   "cfFilterPWGToPDF: Unable to open temporary PDF \"%s\": %s",
 		   pdf.temp_filename, strerror(errno));
       ret = 1;
+      goto error;
     }
-    else
+
+    char buffer[8192];
+    ssize_t bytes_read;
+    int copy_err = 0;
+    for (;;)
     {
-      char buffer[1024];
-      ssize_t bytes_read;
-      while ((bytes_read = read(tmp_fd_read, buffer, sizeof(buffer))) > 0)
-      {
-	char *ptr = buffer;
-	while (bytes_read > 0)
-	{
-	  ssize_t written = write(outputfd, ptr, (size_t)bytes_read);
-	  if (written < 0)
-	  {
-	    if (errno == EINTR)
-	      continue;
-	    if (log) log(ld, CF_LOGLEVEL_ERROR,
-			 "cfFilterPWGToPDF: write to outputfd failed: %s",
-			 strerror(errno));
-	    ret = 1;
-	    break;
-	  }
-	  if (written == 0)
-	  {
-	    if (log) log(ld, CF_LOGLEVEL_ERROR,
-			 "cfFilterPWGToPDF: short write to outputfd");
-	    ret = 1;
-	    break;
-	  }
-	  ptr += written;
-	  bytes_read -= written;
-	}
-	if (ret != 0)
-	  break;
-      }
+      bytes_read = read(tmp_fd_read, buffer, sizeof(buffer));
+      if (bytes_read == 0)
+        break;
       if (bytes_read < 0)
       {
-	if (log) log(ld, CF_LOGLEVEL_ERROR,
-		     "cfFilterPWGToPDF: read from temporary PDF failed: %s",
-		     strerror(errno));
-	ret = 1;
+        if (errno == EINTR)
+          continue;
+        if (log) log(ld, CF_LOGLEVEL_ERROR,
+                     "cfFilterPWGToPDF: read from temporary PDF failed: %s",
+                     strerror(errno));
+        copy_err = 1;
+        break;
       }
-      close(tmp_fd_read);
+      if (pwgtopdf_write_all(outputfd, buffer, (size_t)bytes_read) < 0)
+      {
+        if (log) log(ld, CF_LOGLEVEL_ERROR,
+                     "cfFilterPWGToPDF: write to outputfd failed: %s",
+                     strerror(errno));
+        copy_err = 1;
+        break;
+      }
+    }
+    close(tmp_fd_read);
+    unlink(pdf.temp_filename);
+    free(pdf.temp_filename);
+    pdf.temp_filename = NULL;
+    if (copy_err)
+    {
+      ret = 1;
+      goto error;
     }
   }
-  unlink(pdf.temp_filename);
 
-  if (doc.colorProfile != NULL)
-    cmsCloseProfile(doc.colorProfile);
-
-  cupsRasterClose(ras);
-  close(inputfd);
-  fclose(outputfp);
-
-  return (ret != 0 || Page == 0);
+  ret = (Page == 0);
 
 error:
+  close_pdf_file(&pdf, &doc);
+  pdf.outputfd = -1;
+  if (pdf.temp_filename != NULL)
+  {
+    unlink(pdf.temp_filename);
+    free(pdf.temp_filename);
+    pdf.temp_filename = NULL;
+  }
+  if (doc.colorProfile != NULL)
+  {
+    cmsCloseProfile(doc.colorProfile);
+    doc.colorProfile = NULL;
+  }
   cupsRasterClose(ras);
   close(inputfd);
-  fclose(outputfp);
+  close(outputfd);
 
   return (ret);
 }
