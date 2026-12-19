@@ -1963,7 +1963,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  //
 
 	  yleading = image_offset(-doc.YPosition, doc.YOffset,
-				  (int)header.cupsHeight - z->ysize);
+				  (int)header.cupsHeight - (int)z->ysize);
 
 	  if (yleading > 0)
 	  {
@@ -2106,11 +2106,11 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  // Write trailing blank space as needed...
 	  //
 
-          if ((int)header.cupsHeight - z->ysize - yleading > 0)
+          if ((int)header.cupsHeight - (int)z->ysize - yleading > 0)
 	  {
 	    blank_line(&header, row);
 
-            y = (int)header.cupsHeight - z->ysize - yleading;
+            y = (int)header.cupsHeight - (int)z->ysize - yleading;
 
 	    if (log) log(ld, CF_LOGLEVEL_DEBUG,
 			 "cfFilterImageToRaster: Writing %d trailing blank lines...",
