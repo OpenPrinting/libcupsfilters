@@ -755,19 +755,22 @@ otf_load_cmap(_cf_fontembed_otf_file_t *otf) // {{{  - 0 on success
   {
     const char *nrec = cmap + 4 + 8 * iA;
     const unsigned int offset = __cfFontEmbedGetULong(nrec + 4);
-    const char *ndata = cmap + offset;
-    if ((ndata < cmap + 4 + 8 * numTables) ||
-	(offset >= len) ||
-	(offset + __cfFontEmbedGetUShort(ndata + 2) > len))
+    if ((len < 4) ||
+	(offset < (unsigned int)(4 + 8 * numTables)) ||
+	(offset > (unsigned int)(len - 4)) ||
+	(__cfFontEmbedGetUShort(cmap + offset + 2) >
+	 (unsigned int)len - offset))
     {
       fprintf(stderr, "Bad cmap table\n");
       free(cmap);
       DEBUG_assert(0);
       return (-1);
     }
+    const char *ndata = cmap + offset;
     if ((__cfFontEmbedGetUShort(nrec) == 3) &&
 	(__cfFontEmbedGetUShort(nrec + 2) <= 1) &&
 	(__cfFontEmbedGetUShort(ndata) == 4) &&
+	((unsigned int)len - offset >= 6) &&
 	(__cfFontEmbedGetUShort(ndata + 4) == 0))
       otf->unimap = ndata;
   }
