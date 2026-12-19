@@ -278,6 +278,8 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
   {
     int is_pdf_out = !strcasecmp(output_type, "pdf");
     bool print_as_image = (is_pdf_out &&
+			   !(universal_parameters &&
+			     universal_parameters->actual_output_type) &&
 			   _cfFilterOptionsIsPrintAsImage(
 			       (size_t)data->num_options, data->options,
 			       data->job_attrs));
