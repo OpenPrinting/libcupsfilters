@@ -182,6 +182,7 @@ check_PROGRAMS = \
 	test-pdftopdf-cancel \
 	test-pdftopdf-thread-stack \
 	test-pwgtopdf-srgb \
+	test-pwgtopdf-icc \
 	testfilters
 
 TESTS = \
@@ -210,6 +211,7 @@ TESTS = \
 	test-pdftopdf-cancel \
 	test-pdftopdf-thread-stack \
 	test-pwgtopdf-srgb \
+	test-pwgtopdf-icc \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
@@ -600,6 +602,19 @@ test_pdftopdf_null_value_CFLAGS = \
 test_pdftopdf_null_value_LDADD = \
 	libcupsfilters.la \
 	$(LIBPDFIO_LIBS) \
+	$(CUPS_LIBS)
+
+test_pwgtopdf_icc_SOURCES = \
+	cupsfilters/test-pwgtopdf-icc.c
+test_pwgtopdf_icc_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(LIBPDFIO_CFLAGS) \
+	$(LCMS_CFLAGS) \
+	$(CUPS_CFLAGS)
+test_pwgtopdf_icc_LDADD = \
+	libcupsfilters.la \
+	$(LIBPDFIO_LIBS) \
+	$(LCMS_LIBS) \
 	$(CUPS_LIBS)
 
 testpdf1_SOURCES = \
