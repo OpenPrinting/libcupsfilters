@@ -276,6 +276,7 @@ otf_do_load(_cf_fontembed_otf_file_t *otf,
       (__cfFontEmbedGetULong(head + 0) != 0x00010000) ||  // version
       (len != 54) ||
       (__cfFontEmbedGetULong(head + 12) != 0x5F0F3CF5) || // magic
+      (__cfFontEmbedGetUShort(head + 18) == 0) ||         // unitsPerEm
       (__cfFontEmbedGetShort(head + 52) != 0x0000))   // glyphDataFormat
   {
     fprintf(stderr, "Unsupported OTF font / head table \n");
