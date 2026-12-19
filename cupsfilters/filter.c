@@ -17,6 +17,7 @@
 #include <limits.h>
 #include <math.h>
 #include <errno.h>
+#include <grp.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -1746,6 +1747,140 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
   free(envp);
 
   return (status);
+}
+
+
+//
+// 'start_process_sigterm()' - Forward SIGTERM to the sub-process of
+//                             cfFilterStartProcess().
+//
+
+static volatile pid_t start_process_pid = 0;
+
+static void
+start_process_sigterm(int sig)		// I - Signal number
+{
+  if (start_process_pid > 0)
+    kill(start_process_pid, sig);
+}
+
+
+//
+// 'cfFilterStartProcess()' - Filter function which runs another filter
+//                            function as a given user and group, like
+//                            cupsdStartProcess() of CUPS runs filters
+//                            and backends.
+//
+
+int                                   // O - Exit status
+cfFilterStartProcess(int inputfd,     // I - File descriptor input stream
+		     int outputfd,    // I - File descriptor output stream
+		     int inputseekable, // I - Is input stream seekable?
+		     cf_filter_data_t *data, // I - Job and printer data
+		     void *parameters) // I - Filter function and user/group
+{
+  cf_filter_start_process_t *params =
+    (cf_filter_start_process_t *)parameters;
+  cf_logfunc_t		log = data->logfunc;
+  void			*ld = data->logdata;
+  struct sigaction	action,		// SIGTERM forwarding action
+			oldaction;	// Previous SIGTERM action
+  sigset_t		mask,		// SIGTERM only
+			oldmask;	// Previous signal mask
+  pid_t			pid,		// Sub-process
+			wpid;		// Result of waitpid()
+  int			status,		// Exit status of sub-process
+			ret;		// Return value
+
+
+  if (params->root || getuid() != 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		 "cfFilterStartProcess: Running filter function as uid %d, gid %d.",
+		 (int)getuid(), (int)getgid());
+    return ((params->function)(inputfd, outputfd, inputseekable, data,
+			       params->parameters));
+  }
+
+  if (log) log(ld, CF_LOGLEVEL_DEBUG,
+	       "cfFilterStartProcess: Running filter function as uid %d, gid %d.",
+	       (int)params->user, (int)params->group);
+
+  // Block SIGTERM until the sub-process PID is known, so that a
+  // cancel arriving in between is forwarded and not lost.
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGTERM);
+  sigprocmask(SIG_BLOCK, &mask, &oldmask);
+
+  memset(&action, 0, sizeof(action));
+  sigemptyset(&action.sa_mask);
+  action.sa_handler = start_process_sigterm;
+  sigaction(SIGTERM, &action, &oldaction);
+
+  if ((pid = fork()) == 0)
+  {
+    // The sub-process gets the caller's SIGTERM handling, as without
+    // this wrapper, so that, for example, the filter function's
+    // is-canceled function sees the cancel.
+    sigaction(SIGTERM, &oldaction, NULL);
+    sigprocmask(SIG_SETMASK, &oldmask, NULL);
+
+    if (setgid(params->group) ||
+	setgroups(1, &params->group) ||
+	setuid(params->user))
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterStartProcess: Unable to switch to uid %d, gid %d: %s",
+		   (int)params->user, (int)params->group, strerror(errno));
+      _exit(1);
+    }
+
+    ret = (params->function)(inputfd, outputfd, inputseekable, data,
+			     params->parameters);
+    close(inputfd);
+    close(outputfd);
+    exit(ret);
+  }
+
+  close(inputfd);
+  close(outputfd);
+
+  if (pid < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterStartProcess: Unable to fork process: %s",
+		 strerror(errno));
+    sigaction(SIGTERM, &oldaction, NULL);
+    sigprocmask(SIG_SETMASK, &oldmask, NULL);
+    return (1);
+  }
+
+  start_process_pid = pid;
+  sigprocmask(SIG_SETMASK, &oldmask, NULL);
+
+  while ((wpid = waitpid(pid, &status, 0)) < 0 && errno == EINTR);
+
+  start_process_pid = 0;
+  sigaction(SIGTERM, &oldaction, NULL);
+
+  if (wpid < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterStartProcess: Unable to wait for PID %d: %s",
+		 (int)pid, strerror(errno));
+    return (1);
+  }
+
+  if (WIFSIGNALED(status))
+  {
+    // Not 256 * signal like cfFilterPClose(), as our caller usually
+    // passes the return value to exit(), which keeps only the low 8 bits
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterStartProcess: PID %d crashed on signal %d",
+		 (int)pid, WTERMSIG(status));
+    return (1);
+  }
+  return (WEXITSTATUS(status));
 }
 
 
