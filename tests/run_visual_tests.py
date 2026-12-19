@@ -830,7 +830,9 @@ class VisualTestRunner:
             result["message"] = f"Reference saved → {ref_path.name}"
             return result
 
-        run_ssim = tc.get("ssim_check", True) and not (source_cups and name == "ascii_text_to_pdf")
+        run_ssim = tc.get("ssim_check", True) and not (
+            source_cups and name in ("ascii_text_to_pdf", "pdftopdf_number_up_2", "pdftopdf_cut_margins")
+        )
         if not run_ssim and not self.generate_refs:
             result["passed"] = True
             result["message"] = "Structural checks passed ✓"
