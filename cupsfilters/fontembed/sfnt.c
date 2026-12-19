@@ -668,10 +668,16 @@ __cfFontEmbedOTFLoadMore(_cf_fontembed_otf_file_t *otf)
       (__cfFontEmbedGetShort(hhea + 32) != 0)) // metric format
   {
     fprintf(stderr, "Unsupported OTF font / hhea table \n");
+    free(hhea);
     return (-1);
   }
   otf->numberOfHMetrics = __cfFontEmbedGetUShort(hhea + 34);
   free(hhea);
+  if (otf->numberOfHMetrics == 0)
+  {
+    fprintf(stderr, "Unsupported OTF font / hhea numberOfHMetrics == 0\n");
+    return (-1);
+  }
   // }}}
 
   // {{{ read hmtx table

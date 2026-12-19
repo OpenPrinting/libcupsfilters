@@ -115,6 +115,8 @@ static inline int
 __cfFontEmbedGetWidthFast(_cf_fontembed_otf_file_t *otf,
 	       int gid) // {{{
 {
+  if (otf->numberOfHMetrics == 0)
+    return (0);
   if (gid >= otf->numberOfHMetrics)
     return (__cfFontEmbedGetUShort(otf->hmtx +
 				   (otf->numberOfHMetrics - 1) * 4));
