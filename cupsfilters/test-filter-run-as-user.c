@@ -1,5 +1,5 @@
 //
-// Test for cfFilterStartProcess(): the wrapped filter function runs as
+// Test for cfFilterRunAsUser(): the wrapped filter function runs as
 // the requested user and group when we are root, its exit status is
 // passed on, and canceling the filter chain stops it.
 //
@@ -77,7 +77,7 @@ canceled_after_delay(void *data)
 }
 
 //
-// Run [cfFilterStartProcess(function)] via cfFilterChain(), put what
+// Run [cfFilterRunAsUser(function)] via cfFilterChain(), put what
 // the function wrote into buf and return the chain's status.
 //
 
@@ -85,12 +85,12 @@ static int
 run_chain(cf_filter_function_t function, int root, uid_t user, gid_t group,
           int cancel, char *buf, size_t bufsize)
 {
-  cf_filter_start_process_t params = { function, NULL, root, user, group };
-  cf_filter_filter_in_chain_t filter = { cfFilterStartProcess, &params,
-					 "start-process" };
+  cf_filter_run_as_user_t params = { function, NULL, root, user, group };
+  cf_filter_filter_in_chain_t filter = { cfFilterRunAsUser, &params,
+					 "run-as-user" };
   cf_filter_data_t data = { 0 };
   cups_array_t *chain = cupsArrayNew(NULL, NULL, NULL, 0, NULL, NULL);
-  char tmpl[] = "/tmp/test-filter-start-process.XXXXXX";
+  char tmpl[] = "/tmp/test-filter-run-as-user.XXXXXX";
   int inputfd, outputfd, readfd, result;
   ssize_t bytes;
 
@@ -177,6 +177,39 @@ check_cancel(uid_t user, gid_t group)
   return (1);
 }
 
+//
+// Our unflushed stdio buffers must not get written out a second time
+// by the sub-process.
+//
+
+static int
+check_flush(uid_t user, gid_t group)
+{
+  cf_filter_run_as_user_t params = { id_filter, NULL, 0, user, group };
+  cf_filter_data_t data = { 0 };
+  char tmpl[] = "/tmp/test-filter-run-as-user.XXXXXX", line[256];
+  int fd, lines = 0;
+  FILE *fp;
+
+  if ((fd = mkstemp(tmpl)) < 0 || !(fp = fdopen(fd, "w+")))
+    return (1);
+  unlink(tmpl);
+  fputs("buffered\n", fp);
+  cfFilterRunAsUser(open("/dev/null", O_RDONLY), open("/dev/null", O_WRONLY),
+		    0, &data, &params);
+  rewind(fp);
+  while (fgets(line, sizeof(line), fp))
+    lines ++;
+  fclose(fp);
+  if (lines != 1)
+  {
+    fprintf(stderr, "FAIL: flush: buffered line written %d times\n", lines);
+    return (1);
+  }
+  puts("flush: buffered line written once");
+  return (0);
+}
+
 int
 main(void)
 {
@@ -199,6 +232,17 @@ main(void)
     group = pw->pw_gid;
     failed |= check_id("switched", 0, user, group, user, group, 1);
     failed |= check_id("root", 1, user, group, 0, getgid(), 0);
+
+    if ((result = run_chain(id_filter, 0, 0, 0, 0, buf, sizeof(buf))) == 0 ||
+	buf[0])
+    {
+      fprintf(stderr, "FAIL: uid 0: status %d, output \"%s\"\n", result, buf);
+      failed = 1;
+    }
+    else
+      puts("uid 0: refused");
+
+    failed |= check_flush(user, group);
   }
   else
   {
@@ -219,6 +263,6 @@ main(void)
   failed |= check_cancel(user, group);
 
   if (!failed)
-    puts("PASS: cfFilterStartProcess()");
+    puts("PASS: cfFilterRunAsUser()");
   return (failed);
 }

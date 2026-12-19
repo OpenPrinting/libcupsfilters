@@ -1751,36 +1751,36 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 
 
 //
-// 'start_process_sigterm()' - Forward SIGTERM to the sub-process of
-//                             cfFilterStartProcess().
+// 'run_as_user_sigterm()' - Forward SIGTERM to the sub-process of
+//                           cfFilterRunAsUser().
 //
 
-static volatile pid_t start_process_pid = 0;
+static volatile pid_t run_as_user_pid = 0;
 
 static void
-start_process_sigterm(int sig)		// I - Signal number
+run_as_user_sigterm(int sig)		// I - Signal number
 {
-  if (start_process_pid > 0)
-    kill(start_process_pid, sig);
+  if (run_as_user_pid > 0)
+    kill(run_as_user_pid, sig);
 }
 
 
 //
-// 'cfFilterStartProcess()' - Filter function which runs another filter
-//                            function as a given user and group, like
-//                            cupsdStartProcess() of CUPS runs filters
-//                            and backends.
+// 'cfFilterRunAsUser()' - Filter function which runs another filter
+//                         function as a given user and group, like
+//                         cupsdStartProcess() of CUPS runs filters and
+//                         backends.
 //
 
-int                                   // O - Exit status
-cfFilterStartProcess(int inputfd,     // I - File descriptor input stream
-		     int outputfd,    // I - File descriptor output stream
-		     int inputseekable, // I - Is input stream seekable?
-		     cf_filter_data_t *data, // I - Job and printer data
-		     void *parameters) // I - Filter function and user/group
+int                                // O - Exit status
+cfFilterRunAsUser(int inputfd,     // I - File descriptor input stream
+		  int outputfd,    // I - File descriptor output stream
+		  int inputseekable, // I - Is input stream seekable?
+		  cf_filter_data_t *data, // I - Job and printer data
+		  void *parameters) // I - Filter function and user/group
 {
-  cf_filter_start_process_t *params =
-    (cf_filter_start_process_t *)parameters;
+  cf_filter_run_as_user_t *params =
+    (cf_filter_run_as_user_t *)parameters;
   cf_logfunc_t		log = data->logfunc;
   void			*ld = data->logdata;
   struct sigaction	action,		// SIGTERM forwarding action
@@ -1796,15 +1796,28 @@ cfFilterStartProcess(int inputfd,     // I - File descriptor input stream
   if (params->root || getuid() != 0)
   {
     if (log) log(ld, CF_LOGLEVEL_DEBUG,
-		 "cfFilterStartProcess: Running filter function as uid %d, gid %d.",
+		 "cfFilterRunAsUser: Running filter function as uid %d, gid %d.",
 		 (int)getuid(), (int)getgid());
     return ((params->function)(inputfd, outputfd, inputseekable, data,
 			       params->parameters));
   }
 
+  if (params->user == 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterRunAsUser: Will not run filter function as uid 0 without \"root\" set.");
+    close(inputfd);
+    close(outputfd);
+    return (1);
+  }
+
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
-	       "cfFilterStartProcess: Running filter function as uid %d, gid %d.",
+	       "cfFilterRunAsUser: Running filter function as uid %d, gid %d.",
 	       (int)params->user, (int)params->group);
+
+  // So that the sub-process does not write out a copy of our unflushed
+  // stdio buffers when it exits
+  fflush(NULL);
 
   // Block SIGTERM until the sub-process PID is known, so that a
   // cancel arriving in between is forwarded and not lost.
@@ -1814,14 +1827,13 @@ cfFilterStartProcess(int inputfd,     // I - File descriptor input stream
 
   memset(&action, 0, sizeof(action));
   sigemptyset(&action.sa_mask);
-  action.sa_handler = start_process_sigterm;
+  action.sa_handler = run_as_user_sigterm;
   sigaction(SIGTERM, &action, &oldaction);
 
   if ((pid = fork()) == 0)
   {
-    // The sub-process gets the caller's SIGTERM handling, as without
-    // this wrapper, so that, for example, the filter function's
-    // is-canceled function sees the cancel.
+    // Give the sub-process the caller's SIGTERM handler, so that the
+    // filter function's is-canceled function still sees the cancel
     sigaction(SIGTERM, &oldaction, NULL);
     sigprocmask(SIG_SETMASK, &oldmask, NULL);
 
@@ -1830,7 +1842,7 @@ cfFilterStartProcess(int inputfd,     // I - File descriptor input stream
 	setuid(params->user))
     {
       if (log) log(ld, CF_LOGLEVEL_ERROR,
-		   "cfFilterStartProcess: Unable to switch to uid %d, gid %d: %s",
+		   "cfFilterRunAsUser: Unable to switch to uid %d, gid %d: %s",
 		   (int)params->user, (int)params->group, strerror(errno));
       _exit(1);
     }
@@ -1848,25 +1860,25 @@ cfFilterStartProcess(int inputfd,     // I - File descriptor input stream
   if (pid < 0)
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
-		 "cfFilterStartProcess: Unable to fork process: %s",
+		 "cfFilterRunAsUser: Unable to fork process: %s",
 		 strerror(errno));
     sigaction(SIGTERM, &oldaction, NULL);
     sigprocmask(SIG_SETMASK, &oldmask, NULL);
     return (1);
   }
 
-  start_process_pid = pid;
+  run_as_user_pid = pid;
   sigprocmask(SIG_SETMASK, &oldmask, NULL);
 
   while ((wpid = waitpid(pid, &status, 0)) < 0 && errno == EINTR);
 
-  start_process_pid = 0;
+  run_as_user_pid = 0;
   sigaction(SIGTERM, &oldaction, NULL);
 
   if (wpid < 0)
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
-		 "cfFilterStartProcess: Unable to wait for PID %d: %s",
+		 "cfFilterRunAsUser: Unable to wait for PID %d: %s",
 		 (int)pid, strerror(errno));
     return (1);
   }
@@ -1876,7 +1888,7 @@ cfFilterStartProcess(int inputfd,     // I - File descriptor input stream
     // Not 256 * signal like cfFilterPClose(), as our caller usually
     // passes the return value to exit(), which keeps only the low 8 bits
     if (log) log(ld, CF_LOGLEVEL_ERROR,
-		 "cfFilterStartProcess: PID %d crashed on signal %d",
+		 "cfFilterRunAsUser: PID %d crashed on signal %d",
 		 (int)pid, WTERMSIG(status));
     return (1);
   }
