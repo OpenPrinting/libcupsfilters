@@ -309,7 +309,7 @@ AS_IF([test x"$with_tiff" != "xno"], [
 	AC_CHECK_HEADERS([tiff.h])
 	AC_SEARCH_LIBS([TIFFReadScanline],
 		[tiff],
-		LIBJPEG_LIBS="-ltiff",
+		LIBTIFF_LIBS="-ltiff",
 		AC_MSG_ERROR([tiff libraries not found.])
 	)
 	AC_SUBST(LIBTIFF_LIBS)
