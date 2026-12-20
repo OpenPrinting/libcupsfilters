@@ -13,6 +13,7 @@
 #include <cups/raster.h>
 #include <cupsfilters/filter.h>
 #include <cupsfilters/libcups2-private.h>
+#include <errno.h>
 #include <fcntl.h>
 #ifdef USE_LCMS1
 #include <lcms.h>
@@ -24,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 
@@ -393,7 +395,8 @@ test_pipe_streaming(const char *pwg_path, const char *pdf_path)
   static const cups_cspace_t pages[] = { CUPS_CSPACE_SRGB, CUPS_CSPACE_SRGB };
   cf_filter_data_t data;
   cf_filter_out_format_t outformat = CF_FILTER_OUT_FORMAT_PDF;
-  int pfd[2], infd, outfd;
+  int pfd[2], infd, outfd, status;
+  pid_t pid;
   char buf[4096];
   ssize_t n;
 
@@ -406,38 +409,50 @@ test_pipe_streaming(const char *pwg_path, const char *pdf_path)
     return 1;
   }
 
+  // Read the pipe in a child so that the filter never blocks on a full
+  // pipe buffer, whatever its size.  Reaching EOF verifies that
+  // cfFilterPWGToPDF() closed pfd[1] on exit.
+  if ((pid = fork()) < 0)
+  {
+    close(infd);
+    close(pfd[0]);
+    close(pfd[1]);
+    return 1;
+  }
+  else if (pid == 0)
+  {
+    close(infd);
+    close(pfd[1]);
+    if ((outfd = open(pdf_path, O_CREAT | O_TRUNC | O_WRONLY, 0644)) < 0)
+      _exit(1);
+    while ((n = read(pfd[0], buf, sizeof(buf))) > 0)
+      if (write(outfd, buf, (size_t)n) != n)
+        _exit(1);
+    _exit(n < 0 || close(outfd) != 0);
+  }
+
+  close(pfd[0]);
+
   memset(&data, 0, sizeof(data));
   data.content_type = (char *)"image/pwg-raster";
   data.final_content_type = (char *)"application/pdf";
 
-  // Two 8x8 pages produce ~2 KB of PDF, staying well below POSIX/BSD 16 KB
-  // pipe buffers so single-process write-then-read does not block.
   // cfFilterPWGToPDF() closes both infd and pfd[1] on exit.
   if (cfFilterPWGToPDF(infd, pfd[1], 0, &data, &outformat) != 0)
   {
     fprintf(stderr, "test_pipe_streaming: cfFilterPWGToPDF failed\n");
-    close(pfd[0]);
+    waitpid(pid, NULL, 0);
     return 1;
   }
 
-  // Reading pfd[0] to EOF verifies cfFilterPWGToPDF() closed pfd[1] on exit.
-  if ((outfd = open(pdf_path, O_CREAT | O_TRUNC | O_WRONLY, 0644)) < 0)
+  while (waitpid(pid, &status, 0) < 0)
+    if (errno != EINTR)
+      return 1;
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
   {
-    close(pfd[0]);
+    fprintf(stderr, "test_pipe_streaming: reader failed\n");
     return 1;
   }
-  while ((n = read(pfd[0], buf, sizeof(buf))) > 0)
-  {
-    if (write(outfd, buf, (size_t)n) != n)
-    {
-      n = -1;
-      break;
-    }
-  }
-  close(pfd[0]);
-  close(outfd);
-  if (n < 0)
-    return 1;
 
   return check_pdf("test_pipe_streaming", pdf_path, pages, 2, 3.0, "DeviceRGB");
 }
