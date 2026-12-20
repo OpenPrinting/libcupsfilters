@@ -94,6 +94,37 @@ static void write_form_pdf(const char *path) {
   fclose(f);
 }
 
+static void write_inline_img_pdf(const char *path) {
+  FILE *f = fopen(path, "wb");
+  const char *s1 = "BT /F1 12 Tf 72 720 Td (Page 1) Tj ET\n";
+  const char *s2 = "BT /F1 12 Tf 72 720 Td (Page 2) Tj ET\nBI\n/W 4 /H 1 /CS /RGB /BPC 8\nID\n /F1 /F1 /F1\nEI\n";
+  char obj4[512], obj6[512];
+  snprintf(obj4, sizeof(obj4), "4 0 obj\n<< /Length %zu >>\nstream\n%s\nendstream\nendobj\n", strlen(s1), s1);
+  snprintf(obj6, sizeof(obj6), "6 0 obj\n<< /Length %zu >>\nstream\n%s\nendstream\nendobj\n", strlen(s2), s2);
+  const char *objs[] = {
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [ 3 0 R 5 0 R ] /Count 2 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 612 792 ] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>\nendobj\n",
+    obj4,
+    "5 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 612 792 ] /Resources << /Font << /F1 8 0 R >> >> /Contents 6 0 R >>\nendobj\n",
+    obj6,
+    "7 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    "8 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n"
+  };
+  long offsets[8];
+  fprintf(f, "%%PDF-1.4\n");
+  for (int i = 0; i < 8; i++) {
+    offsets[i] = ftell(f);
+    fputs(objs[i], f);
+  }
+  long xref = ftell(f);
+  fprintf(f, "xref\n0 9\n0000000000 65535 f \n");
+  for (int i = 0; i < 8; i++)
+    fprintf(f, "%010ld 00000 n \n", offsets[i]);
+  fprintf(f, "trailer\n<< /Size 9 /Root 1 0 R >>\nstartxref\n%ld\n%%%%EOF\n", xref);
+  fclose(f);
+}
+
 int main(int argc, char **argv) {
   cf_filter_data_t data;
   int infd, outfd, ret;
@@ -101,7 +132,7 @@ int main(int argc, char **argv) {
   pdfio_obj_t *page;
   pdfio_dict_t *pdict, *res, *font;
 
-  if (argc != 3)
+  if (argc < 3)
     return 2;
 
   write_form_pdf(argv[1]);
@@ -141,6 +172,45 @@ int main(int argc, char **argv) {
   }
 
   pdfioFileClose(pdf);
+
+  /* Case 2 (#520): Inline image payload containing /F1 must not be rewritten
+   * during 2-up resource-name remapping.
+   */
+  if (argc >= 5) {
+    char content[8192];
+    size_t clen = 0;
+    write_inline_img_pdf(argv[3]);
+    infd = open(argv[3], O_RDONLY);
+    outfd = open(argv[4], O_CREAT | O_TRUNC | O_WRONLY, 0644);
+    if (infd < 0 || outfd < 0)
+      return 2;
+    memset(&data, 0, sizeof(data));
+    data.copies = 1;
+    data.num_options = cupsAddOption("number-up", "2", data.num_options, &data.options);
+    ret = cfFilterPDFToPDF(infd, outfd, 1, &data, NULL);
+    cupsFreeOptions(data.num_options, data.options);
+    if (ret != 0) {
+      fprintf(stderr, "cfFilterPDFToPDF(number-up=2) failed with %d\n", ret);
+      return 1;
+    }
+    pdf = pdfioFileOpen(argv[4], NULL, NULL, NULL, NULL);
+    if (!pdf)
+      return 1;
+    page = pdfioFileGetPage(pdf, 0);
+    for (size_t si = 0; si < pdfioPageGetNumStreams(page); si++) {
+      pdfio_stream_t *st = pdfioPageOpenStream(page, si, true);
+      ssize_t n;
+      while ((n = pdfioStreamRead(st, content + clen, sizeof(content) - 1 - clen)) > 0)
+        clen += (size_t)n;
+      pdfioStreamClose(st);
+    }
+    content[clen] = '\0';
+    pdfioFileClose(pdf);
+    if (!strstr(content, "ID\n /F1 /F1 /F1\nEI")) {
+      fprintf(stderr, "Inline image payload was corrupted during resource remapping:\n%s\n", content);
+      return 1;
+    }
+  }
   return 0;
 }
 EOF
@@ -155,7 +225,7 @@ EOF
 
 set +e
 ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0,abort_on_error=1}" \
-  "${LIBTOOL}" --mode=execute "${HARNESS_BIN}" "${INPUT_PDF}" "${OUTPUT_PDF}" \
+  "${LIBTOOL}" --mode=execute "${HARNESS_BIN}" "${INPUT_PDF}" "${OUTPUT_PDF}" "${WORKDIR}/inline_in.pdf" "${WORKDIR}/inline_out.pdf" \
   >"${RUN_LOG}" 2>&1
 STATUS=$?
 set -e
