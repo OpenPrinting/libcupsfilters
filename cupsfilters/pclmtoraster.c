@@ -611,6 +611,19 @@ gray_to_cmy_line(unsigned char *src,		// I - source path
 }
 
 static unsigned char*				  // O - output path
+gray_to_white_line(unsigned char *src,		// I - source path
+		   unsigned char *dst,		// I - output path(output of func)
+		   unsigned int row,		// I - row value
+		   unsigned int pixels,		// I - number of pixels
+		   pclmtoraster_data_t *data)	// I - conversion data
+{
+  if (data->header.cupsBitsPerColor != 1)
+    return (src);
+  cfOneBitLine(src, dst, data->header.cupsWidth, row, data->bi_level);
+  return (dst);
+}
+
+static unsigned char*				  // O - output path
 gray_to_black_line(unsigned char *src,		// I - source path
 		   unsigned char *dst,		// I - output path(output of func)
 		   unsigned int row,		// I - row value
@@ -806,6 +819,8 @@ select_convert_func(int			pgno,	 // I - Page number
 	  convert->convertcspace = rgb_to_white_line;
   	else if (strcmp(colorspace, "/DeviceCMYK") == 0)
 	  convert->convertcspace = cmyk_to_white_line;
+	else if (strcmp(colorspace, "/DeviceGray") == 0)
+	  convert->convertcspace = gray_to_white_line;
 	break;
     case CUPS_CSPACE_CMY:
   	if (strcmp(colorspace, "/DeviceRGB") == 0)
@@ -857,6 +872,7 @@ process_image(pdfio_dict_t *dict, 		// I - dictionary where images are there
 	      void *cb_data)			// I - conversion data
 {
   const char          *subtype;
+  const char          *cs;
   pclmtoraster_data_t *data;
   pdfio_obj_t         *image;
   pdfio_dict_t        *imgdict;
@@ -878,6 +894,10 @@ process_image(pdfio_dict_t *dict, 		// I - dictionary where images are there
 
   if ((imgdict = pdfioObjGetDict(image)) == NULL)
     return (true);
+
+  // The color space is a property of the image, not of the page
+  if ((cs = pdfioDictGetName(imgdict, "ColorSpace")) != NULL)
+    snprintf(data->colorspace, sizeof(data->colorspace), "/%s", cs);
 
   int width = (int)pdfioDictGetNumber(imgdict, "Width");
   int height = (int)pdfioDictGetNumber(imgdict, "Height");
@@ -953,7 +973,6 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
 			*lineBuf = NULL,
 			*line = NULL,
 			*dp = NULL;
-  pdfio_obj_t		*colorspace_obj;
 
 
   // Check if page is rotated.
@@ -1104,6 +1123,7 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
   data->pixel_count = 0;
   data->bitmap = NULL;
   data->image_error = 0;
+  data->colorspace[0] = '\0';
   pdfioDictIterateKeys(xobjects, process_image, data);
   if (data->image_error)
   {
@@ -1135,17 +1155,6 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
 		 "cfFilterPCLmToRaster: Can't write page %d header", pgno + 1);
     return (1);
   }
-
-  colorspace_obj = pdfioDictGetObj(pdfioObjGetDict(page), "ColorSpace");
-
-    if (colorspace_obj) {
-      if (strcmp(pdfioObjGetType(colorspace_obj), "Name") == 0)
-	strncpy(data->colorspace, pdfioDictGetName(pdfioObjGetDict(colorspace_obj), "Type"), sizeof(data->colorspace) - 1);
-      else
-	strncpy(data->colorspace, "DeviceRGB", sizeof(data->colorspace) - 1);
-      data->colorspace[sizeof(data->colorspace) - 1] = '\0';
-    }
-
 
   // Select convertline and convertscpace function
   select_convert_func(pgno, log, ld, data, convert);
