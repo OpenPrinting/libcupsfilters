@@ -719,6 +719,9 @@ cfRasterSetColorSpace(cups_page_header_t *h,   // I  - Raster header
   if (!h || !available || !cspace)
     return (-1);
 
+  if (!color_mode || !*color_mode)
+    color_mode = "auto";
+
   if (*cspace != -1 && *cspace != CUPS_CSPACE_SW &&
       *cspace != CUPS_CSPACE_SRGB && *cspace != CUPS_CSPACE_ADOBERGB &&
       *cspace != CUPS_CSPACE_W && *cspace != CUPS_CSPACE_K &&
