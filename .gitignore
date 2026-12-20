@@ -99,6 +99,7 @@ test-filter-allocation
 test-filter-chain-status
 test-ipp-media-sizes
 test-pclmtoraster-stream-errors
+test-pclmtoraster-colorspace
 test-pdf-widths
 test-pdftopdf-null-value
 test-pdftopdf-printer-defaults

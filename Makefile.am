@@ -173,6 +173,7 @@ check_PROGRAMS = \
 	test-filter-chain-status \
 	test-filter-run-as-user \
 	test-pclmtoraster-stream-errors \
+	test-pclmtoraster-colorspace \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
 	test-pdftopdf-job-matrix \
@@ -202,6 +203,7 @@ TESTS = \
 	test-filter-chain-status \
 	test-filter-run-as-user \
 	test-pclmtoraster-stream-errors \
+	test-pclmtoraster-colorspace \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
 	test-pdftopdf-job-matrix \
@@ -579,6 +581,15 @@ test_pclmtoraster_stream_errors_CFLAGS = \
 	-D_GNU_SOURCE -I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_pclmtoraster_stream_errors_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_pclmtoraster_colorspace_SOURCES = \
+	cupsfilters/test-pclmtoraster-colorspace.c
+test_pclmtoraster_colorspace_CFLAGS = \
+	-D_GNU_SOURCE -I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_pclmtoraster_colorspace_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
