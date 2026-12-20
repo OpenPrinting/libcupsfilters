@@ -9,5 +9,5 @@ Version: @VERSION@
 
 Requires: pdfio >= @PDFIO_MIN_VERSION@
 Libs: -L${libdir} -lcupsfilters
-Libs.private: @CUPS_LIBS@ @LIBJPEG_LIBS@ @LIBPNG_LIBS@ @LIBTIFF_LIBS@
+Libs.private: @CUPS_LIBS@ @LIBJPEG_LIBS@ @LIBJXL_LIBS@ @EXIF_LIBS@ @LCMS_LIBS@ @FONTCONFIG_LIBS@ @DBUS_LIBS@ @LIBPNG_LIBS@ @LIBTIFF_LIBS@ -lm
 Cflags: -I${includedir}/cupsfilters -I${includedir} @CUPS_CFLAGS@
