@@ -2247,6 +2247,41 @@ merge_resources(pdfio_file_t *pdf,        // I - Destination PDF file
   pdfioDictIterateKeys(source, merge_resources_cb, &ctx);
 }
 
+static void
+write_pdf_literal_string(pdfio_stream_t *st,	// I - Output PDF stream
+			 const char     *s)	// I - Unescaped string
+{
+  const char	*p;				// Pointer into string
+
+
+  pdfioStreamPuts(st, "(");
+  for (p = s; *p; p ++)
+  {
+    switch (*p)
+    {
+      case '\\':
+	  pdfioStreamPuts(st, "\\\\");
+	  break;
+      case '(':
+	  pdfioStreamPuts(st, "\\(");
+	  break;
+      case ')':
+	  pdfioStreamPuts(st, "\\)");
+	  break;
+      case '\r':
+	  pdfioStreamPuts(st, "\\r");
+	  break;
+      case '\n':
+	  pdfioStreamPuts(st, "\\n");
+	  break;
+      default:
+	  pdfioStreamWrite(st, p, 1);
+	  break;
+    }
+  }
+  pdfioStreamPuts(st, ")");
+}
+
 //
 // 'extractFontDetails()' - Extract the font key and size from a font description string.
 //
@@ -2729,7 +2764,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 		pdfioStreamPuts(dst_stream, "BT\n");
 		pdfioStreamPrintf(dst_stream, "%s\n", da_string);
 		pdfioStreamPrintf(dst_stream, "%.2f %.2f Td\n", x, y);
-		pdfioStreamPrintf(dst_stream, "(%s) Tj\n", field_value);
+		write_pdf_literal_string(dst_stream, field_value);
+		pdfioStreamPuts(dst_stream, " Tj\n");
 		pdfioStreamPuts(dst_stream, "ET\n");
 	      }
 	      pdfioStreamClose(dst_stream);
