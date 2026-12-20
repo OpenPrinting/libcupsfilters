@@ -3104,13 +3104,98 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
 
       if (outpage->resmap[layout])
       {
-        // Need to map resource names...
+        // Need to map resource names (while skipping literal strings and
+        // inline-image payloads between BI..ID..EI)...
+        bool in_inline_dict = false;
+        bool in_inline_data = false;
+        int  bi_match = 0;
+        int  id_match = 0;
+        int  ei_match = 0;
+        char prev_ch = ' ';
+
 	while ((bytes = pdfioStreamRead(st, buffer, sizeof(buffer))) > 0)
 	{
 	  for (bufptr = buffer, bufstart = buffer, bufend = buffer + bytes; bufptr < bufend;)
 	  {
+            unsigned char cur = (unsigned char)*bufptr;
+            bool is_delim = (cur == '\0' || strchr("<>(){}[]/% \t\n\r\f", cur) != NULL);
+            bool is_ws = (cur == ' ' || cur == '\t' || cur == '\n' || cur == '\r' || cur == '\f' || cur == '\0');
+            bool prev_delim = (prev_ch == '\0' || strchr("<>(){}[]/% \t\n\r\f", (unsigned char)prev_ch) != NULL);
+            bool prev_ws = (prev_ch == ' ' || prev_ch == '\t' || prev_ch == '\n' || prev_ch == '\r' || prev_ch == '\f' || prev_ch == '\0');
+
+            if (in_inline_data)
+            {
+              if (ei_match == 2)
+              {
+                if (is_delim)
+                {
+                  in_inline_data = false;
+                  ei_match = 0;
+                }
+                else
+                  ei_match = 0;
+              }
+              if (in_inline_data)
+              {
+                if (ei_match == 1)
+                {
+                  if (cur == 'I')
+                    ei_match = 2;
+                  else if (prev_ws && cur == 'E')
+                    ei_match = 1;
+                  else
+                    ei_match = 0;
+                }
+                else if (prev_ws && cur == 'E')
+                  ei_match = 1;
+
+                prev_ch = *bufptr++;
+                continue;
+              }
+            }
+
+            if (!in_inline_dict)
+            {
+              if (bi_match == 2)
+              {
+                if (is_delim)
+                  in_inline_dict = true;
+                bi_match = 0;
+              }
+              if (bi_match == 1 && cur == 'I')
+                bi_match = 2;
+              else if (!in_inline_dict && prev_delim && cur == 'B')
+                bi_match = 1;
+              else
+                bi_match = 0;
+            }
+            else
+            {
+              if (id_match == 2)
+              {
+                if (is_ws)
+                {
+                  in_inline_dict = false;
+                  in_inline_data = true;
+                  id_match = 0;
+                  ei_match = 0;
+                  prev_ch = *bufptr++;
+                  continue;
+                }
+                id_match = 0;
+              }
+              if (id_match == 1 && cur == 'D')
+                id_match = 2;
+              else if (prev_delim && cur == 'I')
+                id_match = 1;
+              else
+                id_match = 0;
+            }
+
 	    if (*bufptr == '/')
 	    {
+              bi_match = 0;
+              id_match = 0;
 	      // Start of name...
 	      bool done = false;		// Done with name?
 
@@ -3195,9 +3280,12 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
 		resname = name;
 
 	      pdfioStreamPuts(outpage->output, resname);
+              prev_ch = ' ';
 	    }
 	    else if (*bufptr == '(')
 	    {
+              bi_match = 0;
+              id_match = 0;
 	      // Skip string...
 	      bool	done = false;		// Are we done yet?
 	      int	parens = 0;		// Number of parenthesis
@@ -3265,11 +3353,12 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
 		}
 	      }
 	      while (!done);
+              prev_ch = ')';
 	    }
 	    else
 	    {
 	      // Skip one character...
-	      bufptr++;
+              prev_ch = *bufptr++;
 	    }
 	  }
 
