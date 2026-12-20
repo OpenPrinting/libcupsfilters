@@ -101,6 +101,7 @@ typedef struct pwgtoraster_doc_s      // Document information @private@
                         // Note: When CUPS_ORDER_BANDED,
                         // cupsBytesPerLine = bytesPerLine * cupsNumColors
   cms_profile_t color_profile;    // Color profile information for color management
+  int error;              // Non-zero if out_page() encountered a fatal error
 } pwgtoraster_doc_t;
 
 typedef unsigned char *(*convert_cspace_func)(unsigned char *src,
@@ -1916,6 +1917,8 @@ out_page(pwgtoraster_doc_t *doc,
     {
       if (log) log(ld, CF_LOGLEVEL_ERROR,
 		   "cfFilterPWGToRaster: Difference between input and output page dimensions too large, probably the input has a wrong page size");
+      doc->error = 1;
+      ret = false;
       goto out;
     }
 
@@ -2816,7 +2819,9 @@ cfFilterPWGToRaster(int inputfd,        // I - File descriptor input stream
   i = 0;
   while (out_page(&doc, i + 1, inras, outras, &convert))
     i ++;
-  if (i == 0)
+  if (doc.error)
+    ret = 1;
+  else if (i == 0)
     if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		 "cfFilterPWGToRaster: No page printed, outputting empty file.");
 
