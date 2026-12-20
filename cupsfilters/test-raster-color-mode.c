@@ -243,6 +243,31 @@ main(void)
       failed ++;
   }
 
+  //
+  // Regression test for issue #523: PCLm with cspace = -1 and NULL
+  // print-color-mode must not pass NULL to strcasecmp().
+  //
+
+  {
+    cf_filter_data_t	pclm_data;
+    cups_page_header_t	pclm_h;
+    cups_cspace_t	pclm_cspace = (cups_cspace_t)-1;
+    int			ret;
+
+    memset(&pclm_data, 0, sizeof(pclm_data));
+    memset(&pclm_h, 0, sizeof(pclm_h));
+    ret = cfRasterPrepareHeader(&pclm_h, &pclm_data,
+				CF_FILTER_OUT_FORMAT_PCLM,
+				CF_FILTER_OUT_FORMAT_PCLM, 0, &pclm_cspace);
+    if (ret != 0 || pclm_cspace != CUPS_CSPACE_SRGB)
+    {
+      fprintf(stderr,
+	      "FAIL: PCLm with NULL print-color-mode: ret=%d cspace=%d\n",
+	      ret, (int)pclm_cspace);
+      failed ++;
+    }
+  }
+
   if (failed)
     return (1);
 
