@@ -7,6 +7,10 @@
 // failure (1).  A chain stopped because the job got canceled must not
 // be reported as success.
 //
+// Also, the forked filter processes of cfFilterChain() and
+// cfFilterPOpen() must not write out the caller's unflushed stdio
+// buffers a second time.
+//
 // Licensed under Apache License v2.0. See the file "LICENSE" for more
 // information.
 //
@@ -16,6 +20,7 @@
 #include <cupsfilters/libcups2-private.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 static int
@@ -107,6 +112,52 @@ run_chain(int first_status, int last_status)
   return (result);
 }
 
+//
+// Return how often a line which the caller left in a stdio buffer
+// ends up in the file after running filters with cfFilterChain() or
+// cfFilterPOpen().
+//
+
+static int
+count_buffered_line(int use_popen)
+{
+  cups_array_t *chain = cupsArrayNew(NULL, NULL, NULL, 0, NULL, NULL);
+  int status = 0;
+  cf_filter_filter_in_chain_t filters[2] = {
+    { exit_filter, &status, "first" },
+    { exit_filter, &status, "last" }
+  };
+  cf_filter_data_t data = { 0 };
+  char tmpl[] = "/tmp/test-filter-chain-status.XXXXXX", line[256], buf[256];
+  int fd, pid, lines = 0;
+  FILE *fp;
+
+  if (!chain || (fd = mkstemp(tmpl)) < 0 || !(fp = fdopen(fd, "w+")))
+    return (-1);
+  unlink(tmpl);
+  cupsArrayAdd(chain, &filters[0]);
+  cupsArrayAdd(chain, &filters[1]);
+  fputs("buffered\n", fp);
+  if (use_popen)
+  {
+    if ((fd = cfFilterPOpen(exit_filter, open("/dev/null", O_RDONLY), -1, 0,
+			    &data, &status, &pid)) >= 0)
+    {
+      while (read(fd, buf, sizeof(buf)) > 0);
+      cfFilterPClose(fd, pid, &data);
+    }
+  }
+  else
+    cfFilterChain(open("/dev/null", O_RDONLY), open("/dev/null", O_WRONLY), 0,
+		  &data, chain);
+  cupsArrayDelete(chain);
+  rewind(fp);
+  while (fgets(line, sizeof(line), fp))
+    lines ++;
+  fclose(fp);
+  return (lines);
+}
+
 int
 main(void)
 {
@@ -141,6 +192,14 @@ main(void)
 	    result);
     failed = 1;
   }
+
+  for (i = 0; i < 2; i ++)
+    if ((result = count_buffered_line(i)) != 1)
+    {
+      fprintf(stderr, "FAIL: %s: buffered line written %d times\n",
+	      i ? "cfFilterPOpen()" : "cfFilterChain()", result);
+      failed = 1;
+    }
 
   if (!failed)
     puts("PASS: cfFilterChain() exit status");
