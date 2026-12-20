@@ -1858,13 +1858,36 @@ get_utf8(FILE *fp)	// I - File to read from
     else
       return ((ch << 6) | (next & 0x3f));
   }
+  else if ((ch & 0xf8) == 0xf0)
+  {
+    //
+    // Four byte character (emoji, ...)  The page buffer only holds 16-bit
+    // characters, so skip the character and print "?" instead of ending
+    // the job here and silently dropping the rest of the text...
+    //
+
+    int	i;			// Looping var
+
+    for (i = 0; i < 3; i ++)
+    {
+      if ((next = getc(fp)) == EOF)
+	return (EOF);
+      else if ((next & 0xc0) != 0x80)
+      {
+	ungetc(next, fp);
+	break;
+      }
+    }
+
+    return ('?');
+  }
   else
   {
     //
-    // More than three bytes...  We don't support that...
+    // 0xf8 to 0xff do not occur in UTF-8, treat them as a bad character
     //
 
-    return (EOF);
+    return ('?');
   }
 }
 
