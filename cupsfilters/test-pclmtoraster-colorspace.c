@@ -11,6 +11,7 @@
 
 #include <config.h>
 #include <cupsfilters/filter.h>
+#include <cupsfilters/libcups2-private.h>
 #include <cups/raster.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -80,7 +81,7 @@ run_case(const char *directory, const test_case_t *test)
   cf_filter_data_t data;
   cf_filter_out_format_t format = CF_FILTER_OUT_FORMAT_PWG_RASTER;
   cups_raster_t *ras;
-  cups_page_header2_t header;
+  cups_page_header_t header;
   unsigned char line[16];
   unsigned i;
   int inputfd, outputfd, status, failed = 1;
@@ -110,7 +111,7 @@ run_case(const char *directory, const test_case_t *test)
   if (status == 0 && (inputfd = open(output, O_RDONLY)) >= 0)
   {
     ras = cupsRasterOpen(inputfd, CUPS_RASTER_READ);
-    if (ras && cupsRasterReadHeader2(ras, &header) &&
+    if (ras && cupsRasterReadHeader(ras, &header) &&
 	header.cupsWidth == 2 && header.cupsHeight == 1 &&
 	header.cupsBytesPerLine == test->bytes &&
 	cupsRasterReadPixels(ras, line, header.cupsBytesPerLine) ==
