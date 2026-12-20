@@ -472,6 +472,10 @@ cfFilterPOpen(cf_filter_function_t filter_func,
     return (-1);
   }
 
+  // The child ends with exit(), which would write out a copy of our
+  // unflushed stdio buffers
+  fflush(NULL);
+
   if ((pid = fork()) == 0)
   {
     //
@@ -775,6 +779,10 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
       retval = 1;
       break;
     }
+
+    // The child ends with exit(), which would write out a copy of our
+    // unflushed stdio buffers
+    fflush(NULL);
 
     if ((pid = fork()) == 0)
     {
