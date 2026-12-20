@@ -149,6 +149,7 @@ check_SCRIPTS = \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
 	cupsfilters/test-texttopdf-invalid-utf8-title.sh \
+	cupsfilters/test-texttopdf-utf8-supplementary.sh \
 	cupsfilters/test-ghostscript-ocr.sh \
 	cupsfilters/test-image-tiff-scanline.sh \
 	cupsfilters/test-ghostscript-adobe-reader-ps.sh
@@ -263,6 +264,7 @@ TESTS = \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
 	cupsfilters/test-texttopdf-invalid-utf8-title.sh \
+	cupsfilters/test-texttopdf-utf8-supplementary.sh \
 	cupsfilters/test-ghostscript-ocr.sh \
 	cupsfilters/test-image-tiff-scanline.sh \
 	cupsfilters/test-ghostscript-adobe-reader-ps.sh
