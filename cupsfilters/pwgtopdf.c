@@ -1990,8 +1990,7 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
       "cfFilterPWGToPDF: PCLm output: No printer IPP attributes are supplied, PCLm output not possible.");
     if (inputfd >= 0)
       close(inputfd);
-    if (outputfd >= 0)
-      close(outputfd);
+    close(outputfd);
     return (1);
   }
 
