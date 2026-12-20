@@ -1389,6 +1389,15 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
   // as the pdf is temporary, we will treat tempfile as filename 
   filename = tempfile;
   pdf = pdfioFileOpen(filename, NULL, NULL, NULL, NULL);
+  if (!pdf)
+  {
+    if (log)
+      log(ld, CF_LOGLEVEL_ERROR,
+	  "cfFilterPCLmToRaster: Unable to open PDF file.");
+    close(outputfd);
+    unlink(tempfile);
+    return (1);
+  }
 
   init_pclmtoraster_data_t(&pclmtoraster_data);
 
