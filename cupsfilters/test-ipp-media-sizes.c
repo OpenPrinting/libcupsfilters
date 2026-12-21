@@ -227,6 +227,40 @@ check_fallback(void)
 }
 
 
+static int
+check_custom(int search_width, int search_length, int expect_width,
+             int expect_length)
+{
+  ipp_t *printer = make_printer("media-col-database", 0, 0, 0);
+  ipp_attribute_t *attr;
+  ipp_t *media = ippNew(), *size = ippNew();
+  char name[IPP_MAX_NAME] = "";
+  int width = search_width, length = search_length;
+  int left = 0, bottom = 0, right = 0, top = 0;
+  int failed;
+
+  // Custom range from 3x5in to 8.5x14in
+  ippAddRange(size, IPP_TAG_ZERO, "x-dimension", 7620, 21590);
+  ippAddRange(size, IPP_TAG_ZERO, "y-dimension", 12700, 35560);
+  ippAddCollection(media, IPP_TAG_ZERO, "media-size", size);
+  ippDelete(size);
+  attr = ippFindAttribute(printer, "media-col-database",
+                          IPP_TAG_BEGIN_COLLECTION);
+  ippSetCollection(printer, &attr, ippGetCount(attr), media);
+  ippDelete(media);
+
+  cfGenerateSizes(printer, CF_GEN_SIZES_SEARCH, NULL, NULL,
+                   &width, &length, &left, &bottom, &right, &top,
+                   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, name, NULL);
+  failed = (width != expect_width || length != expect_length);
+  printf("Custom size search %dx%d: got %dx%d, expected %dx%d: %s\n",
+         search_width, search_length, width, length, expect_width,
+         expect_length, failed ? "FAIL" : "PASS");
+  ippDelete(printer);
+  return (failed);
+}
+
+
 int
 main(void)
 {
@@ -248,5 +282,8 @@ main(void)
   }
 
   failed |= check_fallback();
+  failed |= check_custom(15000, 20000, 15000, 20000);
+  failed |= check_custom(7600, 20000, 7620, 20000);
+  failed |= check_custom(5000, 5000, 0, 0);
   return (failed);
 }
