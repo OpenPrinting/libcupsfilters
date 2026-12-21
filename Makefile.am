@@ -146,6 +146,7 @@ check_SCRIPTS = \
 	cupsfilters/test-pdftopdf-stream-error.sh \
 	cupsfilters/test-pdftopdf-page-box.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
+	cupsfilters/test-bannertopdf-long-line.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
 	cupsfilters/test-texttopdf-invalid-utf8-title.sh \
@@ -263,6 +264,7 @@ TESTS = \
 	cupsfilters/test-pdftopdf-stream-error.sh \
 	cupsfilters/test-pdftopdf-page-box.sh \
 	cupsfilters/test-bannertopdf-unicode.sh \
+	cupsfilters/test-bannertopdf-long-line.sh \
 	cupsfilters/test-bannertopdf-template-security.sh \
 	cupsfilters/test-texttopdf-font-coverage.sh \
 	cupsfilters/test-texttopdf-invalid-utf8-title.sh \

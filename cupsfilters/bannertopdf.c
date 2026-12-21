@@ -98,6 +98,8 @@ typedef struct banner_fonts_s	// @private@
   banner_font_t fonts[1];
 #endif
   size_t num_fonts;
+  float max_width;			// Room for one info line, in template
+					// units, 0 = unlimited
 } banner_fonts_t;
 
 static void
@@ -700,7 +702,7 @@ info_linef(FILE *s,
   va_list ap, ap_copy;
   char *line;
   size_t keylen;
-  int valuelen, current_font = -2;
+  int valuelen, current_font = -2, squeezed = 0;
   const unsigned char *p;
 
   va_start(ap, valuefmt);
@@ -720,6 +722,28 @@ info_linef(FILE *s,
   line[keylen + 1] = ' ';
   vsnprintf(line + keylen + 2, (size_t)valuelen + 1, valuefmt, ap);
   va_end(ap);
+
+  //
+  // Long lines (a driver name in "Make and Model", many job options) would
+  // run off the right edge of the page.  Squeeze them horizontally so that
+  // they fit, the number of lines stays the same.  A Courier character is
+  // 0.6 em wide, a fallback glyph at most 1 em.
+  //
+
+  if (font_context->max_width > 0.0)
+  {
+    float width = 0.0, scale;
+
+    for (p = (const unsigned char *)line; *p;)
+      width += (utf8_next(&p) < 0x80 ? 14.0 * 0.6 : 14.0);
+
+    if (width > font_context->max_width)
+    {
+      scale = 100.0 * font_context->max_width / width;
+      fprintf(s, "%.1f Tz\n", scale < 40.0 ? 40.0 : scale);
+      squeezed = 1;
+    }
+  }
 
   for (p = (const unsigned char *)line; *p;)
   {
@@ -783,6 +807,8 @@ info_linef(FILE *s,
   if (current_font != -1)
     fputs("/bannertopdf-font 14 Tf\n", s);
   fputs("T*\n", s);
+  if (squeezed)
+    fputs("100 Tz\n", s);
   free(line);
 }
 
@@ -1160,6 +1186,16 @@ generate_banner_pdf(banner_t *banner,
     cfPDFFree(input_doc);
     cfPDFFree(output_doc);
     return (1);
+  }
+
+  // Info lines start at x = 83.662 of the template and must end 6 pt before
+  // the right edge of the imageable area (or of the page, if unknown)
+  if (page_scale > 0.0)
+  {
+    float right = (media_limits[2] > 0.0 ? media_limits[2] : page_width);
+
+    if (right > 0.0)
+      font_context.max_width = right / page_scale - 6.0 - 83.662;
   }
 
   if (cfPDFAddType1Font1(output_doc, iterate_helper, 1, "Courier") != 0)
