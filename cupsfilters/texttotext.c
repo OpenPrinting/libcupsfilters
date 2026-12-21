@@ -846,10 +846,9 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
     goto error;
   }
 
-  // Create an array to hold the output pages for collated copies or
+  // Create an array to hold the output pages for multiple copies or
   // reverse output order (only when printing paginated)
-  if (pagination &&
-      ((num_copies != 1 && collate) || reverse_order))
+  if (pagination && (num_copies != 1 || reverse_order))
     // Create page array
     page_array = cupsArrayNew(NULL, NULL, NULL, 0, NULL, NULL);
 
@@ -1016,7 +1015,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	    }
 	    cupsFilePuts(outputfp, out_page);
 	  }
-	  else if ((num_copies == 1 || !collate) && !reverse_order)
+	  else if (num_copies == 1 && !reverse_order)
 	  {
 	    // Log the page output
 	    if (log) log(ld, CF_LOGLEVEL_CONTROL,
@@ -1156,8 +1155,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
     goto error;
 
   // Print out the page array if we created one
-  if (pagination &&
-      ((num_copies != 1 && collate) || reverse_order))
+  if (pagination && (num_copies != 1 || reverse_order))
   {
     // If we print collated copies, the outer loop (i) goes through the
     // copies, if we do not collate, the inner loop (j) goes through the
@@ -1171,7 +1169,8 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	if (log) log(ld, CF_LOGLEVEL_CONTROL,
 		     "PAGE: %d %d", page, (collate ? 1 : num_copies));
 	if (p)
-	  cupsFilePuts(outputfp, p);
+	  for (j = 0; j < (collate ? 1 : num_copies); j ++)
+	    cupsFilePuts(outputfp, p);
       }
     // Clean up
     for (page = 0; page < num_pages; page ++)
