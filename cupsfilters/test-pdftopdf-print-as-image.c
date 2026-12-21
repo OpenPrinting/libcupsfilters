@@ -214,6 +214,13 @@ main(int argc, char *argv[])
     data.num_options = cupsAddOption("print-as-image", "true",
 				     data.num_options, &data.options);
   }
+  else if (!strcmp(mode, "a4-media"))
+  {
+    data.num_options = cupsAddOption("print-as-image", "true",
+				     data.num_options, &data.options);
+    data.num_options = cupsAddOption("media", "iso_a4_210x297mm",
+				     data.num_options, &data.options);
+  }
   else if (!strcmp(mode, "env-res-default"))
   {
     setenv("IPP_PRINT_AS_IMAGE_RESOLUTION_DEFAULT", "150dpi", 1);

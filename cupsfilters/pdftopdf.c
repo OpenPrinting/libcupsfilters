@@ -4509,7 +4509,7 @@ rasterize_pdf_to_fd(
     cf_filter_out_format_t	pdf_fmt = CF_FILTER_OUT_FORMAT_PDF;
     cups_option_t		*raster_options = NULL;
     int				raster_num_options = 0;
-    ipp_t			*tmp_printer_attrs = NULL;
+    cups_page_header_t		sample_header;
     cups_array_t		*filter_chain = NULL;
     cf_filter_filter_in_chain_t	pdftoraster_filter = {
       cfFilterPDFToRaster, NULL, (char *)"pdftoraster"
@@ -4534,21 +4534,54 @@ rasterize_pdf_to_fd(
 					 raster_num_options, &raster_options);
     }
 
-    if (!data->printer_attrs)
-    {
-      tmp_printer_attrs = ippNew();
-      if (tmp_printer_attrs)
-      {
-	ippAddBoolean(tmp_printer_attrs, IPP_TAG_PRINTER, "color-supported", 1);
-	raster_data.printer_attrs = tmp_printer_attrs;
-      }
-    }
-
     raster_data.content_type = (char *)"application/pdf";
     raster_data.final_content_type = (char *)"image/pwg-raster";
     raster_data.job_attrs = NULL;
     raster_data.num_options = raster_num_options;
     raster_data.options = raster_options;
+
+    if (!data->printer_attrs && !data->header)
+    {
+      ipp_t *tmp_printer_attrs = ippNew();
+
+      if (tmp_printer_attrs)
+      {
+	cf_filter_data_t	hdr_data = raster_data;
+	cups_cspace_t		cspace = -1;
+
+	ippAddBoolean(tmp_printer_attrs, IPP_TAG_PRINTER, "color-supported", 1);
+	hdr_data.printer_attrs = tmp_printer_attrs;
+
+	// Resolve color/resolution defaults via cfRasterPrepareHeader() using
+	// the temporary color-supported attribute, then keep
+	// raster_data.printer_attrs = NULL so cfGenerateSizes() still honors
+	// media options and the PDF's own page size (e.g. A4).
+	if (cfRasterPrepareHeader(&sample_header, &hdr_data,
+				  CF_FILTER_OUT_FORMAT_PWG_RASTER,
+				  CF_FILTER_OUT_FORMAT_PWG_RASTER,
+				  0, &cspace) == 0)
+	{
+	  sample_header.cupsPageSize[0] = 0.0f;
+	  sample_header.cupsPageSize[1] = 0.0f;
+	  sample_header.PageSize[0] = 0;
+	  sample_header.PageSize[1] = 0;
+	  sample_header.cupsImagingBBox[0] = 0.0f;
+	  sample_header.cupsImagingBBox[1] = 0.0f;
+	  sample_header.cupsImagingBBox[2] = 0.0f;
+	  sample_header.cupsImagingBBox[3] = 0.0f;
+	  sample_header.ImagingBoundingBox[0] = 0;
+	  sample_header.ImagingBoundingBox[1] = 0;
+	  sample_header.ImagingBoundingBox[2] = 0;
+	  sample_header.ImagingBoundingBox[3] = 0;
+	  sample_header.cupsPageSizeName[0] = '\0';
+	  sample_header.cupsWidth = 0;
+	  sample_header.cupsHeight = 0;
+	  sample_header.cupsBytesPerLine = 0;
+	  raster_data.header = &sample_header;
+	}
+	ippDelete(tmp_printer_attrs);
+      }
+    }
 
     filter_chain = cupsArrayNew(NULL, NULL, NULL, 0, NULL, NULL);
     if (filter_chain &&
@@ -4565,7 +4598,6 @@ rasterize_pdf_to_fd(
 
     cupsArrayDelete(filter_chain);
     cupsFreeOptions(raster_num_options, raster_options);
-    ippDelete(tmp_printer_attrs);
   }
 #endif // HAVE_GHOSTSCRIPT
 

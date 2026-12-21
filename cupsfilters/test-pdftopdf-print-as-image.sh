@@ -7,6 +7,7 @@
 #
 
 set -euo pipefail
+export LC_ALL=C
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_ROOT="$(cd "${ROOT}/.." && pwd)"
@@ -257,6 +258,46 @@ if [[ "${HAVE_GS}" -eq 1 ]]; then
     { cat "${WORKDIR}/log10d" >&2; fail "gs-pdf-image-no-opt mode failed"; }
   assert_raster_pdf "${WORKDIR}/gs-no-opt.pdf" "${EXPECTED_PAGES}" "gray"
 fi
+
+A4_INPUT="${WORKDIR}/a4-in.pdf"
+o1="1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+o2="2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+o3="3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << >> /Contents 4 0 R >>\nendobj\n"
+o4="4 0 obj\n<< /Length 28 >>\nstream\n1 0 0 rg 72 72 200 200 re f\nendstream\nendobj\n"
+hdr="%PDF-1.4\n"
+p1=$(printf '%b' "${hdr}" | wc -c)
+p2=$((p1 + $(printf '%b' "${o1}" | wc -c)))
+p3=$((p2 + $(printf '%b' "${o2}" | wc -c)))
+p4=$((p3 + $(printf '%b' "${o3}" | wc -c)))
+xref=$((p4 + $(printf '%b' "${o4}" | wc -c)))
+printf '%b%b%b%b%bxref\n0 5\n0000000000 65535 f \n%010d 00000 n \n%010d 00000 n \n%010d 00000 n \n%010d 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' \
+  "${hdr}" "${o1}" "${o2}" "${o3}" "${o4}" "${p1}" "${p2}" "${p3}" "${p4}" "${xref}" > "${A4_INPUT}"
+
+echo "10c. A4 PDF with media=iso_a4_210x297mm keeps A4 page size when printer_attrs is NULL"
+run_harness a4-media "${A4_INPUT}" "${WORKDIR}/a4-media.pdf" 2>"${WORKDIR}/log10e" ||
+  { cat "${WORKDIR}/log10e" >&2; fail "a4-media mode failed"; }
+assert_raster_pdf "${WORKDIR}/a4-media.pdf" 1 "${COLOR_CS}"
+a4_size="$(pdfinfo "${WORKDIR}/a4-media.pdf" | awk '/^Page size:/ {printf "%d %d", $3 + 0.5, $5 + 0.5}')"
+[[ "${a4_size}" == "595 842" ]] ||
+  fail "a4-media.pdf: expected A4 page size (595 842 pts), got (${a4_size})"
+if [[ "${HAVE_GS}" -eq 0 ]]; then
+  LETTER_INPUT="${WORKDIR}/letter-in.pdf"
+  sed 's/595.28 841.89/612.00 792.00/' "${A4_INPUT}" > "${LETTER_INPUT}"
+  run_harness a4-media "${LETTER_INPUT}" "${WORKDIR}/letter-to-a4.pdf" 2>"${WORKDIR}/log10g" ||
+    { cat "${WORKDIR}/log10g" >&2; fail "a4-media on Letter PDF failed"; }
+  assert_raster_pdf "${WORKDIR}/letter-to-a4.pdf" 1 "${COLOR_CS}"
+  letter_to_a4_size="$(pdfinfo "${WORKDIR}/letter-to-a4.pdf" | awk '/^Page size:/ {printf "%d %d", $3 + 0.5, $5 + 0.5}')"
+  [[ "${letter_to_a4_size}" == "595 842" ]] ||
+    fail "letter-to-a4.pdf: expected A4 page size (595 842 pts), got (${letter_to_a4_size})"
+fi
+
+echo "10d. A4 PDF without explicit media keeps A4 page size when printer_attrs is NULL"
+run_harness image "${A4_INPUT}" "${WORKDIR}/a4-auto.pdf" 2>"${WORKDIR}/log10f" ||
+  { cat "${WORKDIR}/log10f" >&2; fail "a4-auto mode failed"; }
+assert_raster_pdf "${WORKDIR}/a4-auto.pdf" 1 "${COLOR_CS}"
+a4_auto_size="$(pdfinfo "${WORKDIR}/a4-auto.pdf" | awk '/^Page size:/ {printf "%d %d", $3 + 0.5, $5 + 0.5}')"
+[[ "${a4_auto_size}" == "595 842" ]] ||
+  fail "a4-auto.pdf: expected A4 page size (595 842 pts), got (${a4_auto_size})"
 
 echo "11. Invalid PDF with print-as-image=true fails cleanly without emitting fallback PDF"
 printf 'not a valid pdf\n' > "${WORKDIR}/bad.pdf"
