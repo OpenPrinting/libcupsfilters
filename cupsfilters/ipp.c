@@ -2120,10 +2120,10 @@ cfGenerateSizes(ipp_t *response,        // I - Printer attributes
   {
     if (min_width == NULL)
       min_width = &local_min_width;
-    *min_width = 0;
+    *min_width = INT_MAX;
     if (min_length == NULL)
       min_length = &local_min_length;
-    *min_length = 0;
+    *min_length = INT_MAX;
     if (max_width == NULL)
       max_width = &local_max_width;
     *max_width = 0;
