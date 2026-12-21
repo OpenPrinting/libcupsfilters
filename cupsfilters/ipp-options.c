@@ -959,13 +959,15 @@ _cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
 
   if (data && data->printer_attrs)
   {
+    // A requested size the printer does not support (-1) still counts as
+    // requested, the job then gets the printer's default size...
     ippo->pagesize_requested =
         (cfGetPageDimensions(data->printer_attrs, data->job_attrs,
                              (int)num_options, options, NULL, 0,
                              &ippo->page_width_pt, &ippo->page_height_pt,
                              &ippo->page_left_pt, &ippo->page_bottom_pt,
                              &ippo->page_right_pt, &ippo->page_top_pt,
-                             NULL, NULL) == 1);
+                             NULL, NULL) != 0);
     cfSetPageDimensionsToDefault(&ippo->page_width_pt, &ippo->page_height_pt,
                                  &ippo->page_left_pt, &ippo->page_bottom_pt,
                                  &ippo->page_right_pt, &ippo->page_top_pt,
@@ -980,13 +982,19 @@ _cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
       ippo->page_right_pt = atof(value) * 72.0 / 2540.0;
     if ((value = cupsGetOption("media-top-margin", num_options, options)) != NULL)
       ippo->page_top_pt = atof(value) * 72.0 / 2540.0;
+
+    // Margins are set for the default page size, so keep using it...
+    if (cupsGetOption("media-left-margin", num_options, options) ||
+        cupsGetOption("media-bottom-margin", num_options, options) ||
+        cupsGetOption("media-right-margin", num_options, options) ||
+        cupsGetOption("media-top-margin", num_options, options))
+      ippo->pagesize_requested = true;
   }
 
   if ((!data || !data->printer_attrs) && !ippo->pagesize_requested &&
       ippo->booklet == CF_PDFTOPDF_BOOKLET_OFF && ippo->number_up == 1)
     ippo->print_scaling = CF_FILTER_SCALING_NONE;
-  else if (ippo->print_scaling != CF_FILTER_SCALING_NONE ||
-           ippo->booklet != CF_PDFTOPDF_BOOKLET_OFF ||
+  else if (ippo->booklet != CF_PDFTOPDF_BOOKLET_OFF ||
            ippo->number_up > 1)
     ippo->pagesize_requested = true;
 

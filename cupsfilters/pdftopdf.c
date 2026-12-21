@@ -10,6 +10,7 @@
 
 #include <stdio.h>
 #include <float.h>
+#include <limits.h>
 #include <ctype.h>
 #include <cupsfilters/debug-internal.h>
 #include <cupsfilters/raster.h>
@@ -421,6 +422,86 @@ page_larger_than_media(
 
   return ((w > (media->x2 - media->x1) || h > (media->y2 - media->y1)) &&
 	  (h > (media->x2 - media->x1) || w > (media->y2 - media->y1)));
+}
+
+
+//
+// 'page_media_for_printer()' - Pick the output media for a page when no
+//                              page size is requested: the page's own
+//                              size if the printer supports it, otherwise
+//                              the closest size the printer lists, in the
+//                              orientation of the page.
+//
+
+static bool				// O - `true` if the media got replaced
+page_media_for_printer(
+    ipp_t        *printer_attrs,	// I  - Printer attributes or NULL
+    pdfio_rect_t *media)		// IO - Page size in, output media out
+{
+  bool		landscape;		// Landscape page?
+  int		width,			// Page width, short side, 1/2540"
+		length,			// Page length, long side, 1/2540"
+		found_width,		// Supported size found by search
+		found_length,
+		size_width,		// Size from the printer's list
+		size_length,
+		dist,			// Distance to the page size
+		best_dist = INT_MAX,	// Distance of the closest size
+		best_width = 0,		// Closest size
+		best_length = 0;
+  cups_array_t	*sizes = NULL;		// Sizes the printer lists
+  cf_size_t	*size;			// Current size
+
+
+  if (!printer_attrs)
+    return (false);
+
+  landscape = (media->x2 - media->x1) > (media->y2 - media->y1);
+  width     = (int)((landscape ? media->y2 - media->y1 : media->x2 - media->x1) * 2540.0 / 72.0 + 0.5);
+  length    = (int)((landscape ? media->x2 - media->x1 : media->y2 - media->y1) * 2540.0 / 72.0 + 0.5);
+
+  found_width  = width;
+  found_length = length;
+  cfGenerateSizes(printer_attrs, CF_GEN_SIZES_SEARCH, NULL, NULL,
+		  &found_width, &found_length, NULL, NULL, NULL, NULL,
+		  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+  if (found_width > 0 && found_length > 0)
+    return (false);
+
+  cfGenerateSizes(printer_attrs, CF_GEN_SIZES_DEFAULT, &sizes, NULL,
+		  NULL, NULL, NULL, NULL, NULL, NULL,
+		  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+  for (size = (cf_size_t *)cupsArrayGetFirst(sizes); size; size = (cf_size_t *)cupsArrayGetNext(sizes))
+  {
+    size_width  = size->width < size->length ? size->width : size->length;
+    size_length = size->width < size->length ? size->length : size->width;
+    if (size_width <= 0)
+      continue;
+
+    dist = abs(size_width - width) + abs(size_length - length);
+    if (dist < best_dist)
+    {
+      best_dist   = dist;
+      best_width  = size_width;
+      best_length = size_length;
+    }
+  }
+
+  cupsArrayDelete(sizes);
+
+  // The search above does not look at "media-supported", so a page within
+  // 2pt of a listed size is supported, too...
+  if (best_dist == INT_MAX ||
+      (abs(best_width - width) < 70 && abs(best_length - length) < 70))
+    return (false);
+
+  media->x1 = 0.0;
+  media->y1 = 0.0;
+  media->x2 = (landscape ? best_length : best_width) * 72.0 / 2540.0;
+  media->y2 = (landscape ? best_width : best_length) * 72.0 / 2540.0;
+
+  return (true);
 }
 
 
@@ -4083,6 +4164,10 @@ prepare_documents(
 	  outpage->media.y1 = 0.0;
 	  outpage->media.x2 = input_media.x2 - input_media.x1;
 	  outpage->media.y2 = input_media.y2 - input_media.y1;
+
+	  if (page_media_for_printer(data->printer_attrs, &outpage->media) &&
+	      p->logfunc)
+	    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Page size %.0fx%.0f not supported by the printer, using %.0fx%.0f.", input_media.x2 - input_media.x1, input_media.y2 - input_media.y1, outpage->media.x2, outpage->media.y2);
 	}
 
 	outpage->pagedict = pdfioDictCreate(p->pdf);

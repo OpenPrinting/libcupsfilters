@@ -73,4 +73,19 @@
 
 #  endif // HAVE_LIBCUPS2
 
+typedef struct cf_size_s		// Media Size (cups_size_t of libcups2) @private@
+{
+  char		media[128];		// Media name to use
+  int		width,			// Width in hundredths of millimeters
+		length,			// Length in hundredths of
+					// millimeters
+		bottom,			// Bottom margin in hundredths of
+					// millimeters
+		left,			// Left margin in hundredths of
+					// millimeters
+		right,			// Right margin in hundredths of
+					// millimeters
+		top;			// Top margin in hundredths of millimeters
+} cf_size_t;
+
 #endif // !_LIBCUPS2_PRIVATE_H_
