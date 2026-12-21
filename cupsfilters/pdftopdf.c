@@ -1989,18 +1989,11 @@ special_pdfio_annotation_get_content(pdfio_obj_t  *annot,     // I - PDF annotat
     return NULL;
   }
 
-  pdfio_rect_t *rect = (pdfio_rect_t *)malloc(sizeof(pdfio_rect_t));
-  if (!rect)
-  {
-    if (log)
-      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Unable to allocate annotation rect");
-    return NULL;
-  }
-  if(!pdfioDictGetRect(annot_dict, "Rect", rect))
+  pdfio_rect_t rect;
+  if(!pdfioDictGetRect(annot_dict, "Rect", &rect))
   {
     if (log)
       log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Annotation dict doesn't have a rect");
-    free(rect);
     return NULL;
   }
 
@@ -2023,8 +2016,8 @@ special_pdfio_annotation_get_content(pdfio_obj_t  *annot,     // I - PDF annotat
   pdfio_rect_t BBox;
   BBox.x1 = 0;
   BBox.y1 = 0;
-  BBox.x2 = rect->x2 - rect->x1;
-  BBox.y2 = rect->y2 - rect->y1;
+  BBox.x2 = rect.x2 - rect.x1;
+  BBox.y2 = rect.y2 - rect.y1;
   
   pdfio_matrix_t M = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
   
@@ -2033,20 +2026,20 @@ special_pdfio_annotation_get_content(pdfio_obj_t  *annot,     // I - PDF annotat
   if (Tw == 0.0 || Th == 0.0) 
     return NULL;
 
-  double rw = rect->x2 - rect->x1, rh = rect->y2 - rect->y1;
+  double rw = rect.x2 - rect.x1, rh = rect.y2 - rect.y1;
 
   pdfio_matrix_t AA = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
   pdfio_matrix_t t = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
   pdfio_matrix_t s = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
   
-  matrix_translate(t, rect->x1, rect->y1);
-  matrix_concat(AA, t, AA);
+  matrix_translate(t, rect.x1, rect.y1);
+  matrix_concat(AA, AA, t);
 
   matrix_scale(s, rw / Tw, rh / Th);
-  matrix_concat(AA, s, AA);
+  matrix_concat(AA, AA, s);
 
   matrix_translate(t, -T.x1, -T.y1);
-  matrix_concat(AA, t, AA);
+  matrix_concat(AA, AA, t);
 
   char *AA_s = matrix_unparse(AA);
   if (!AA_s) 
@@ -2096,18 +2089,11 @@ pdfio_annotation_get_content(pdfio_obj_t  *annot,       // I - PDF annotation ob
     return NULL;
   }
 
-  pdfio_rect_t *rect = (pdfio_rect_t *)malloc(sizeof(pdfio_rect_t));
-  if (!rect)
-  {
-    if (log)
-      log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Unable to allocate annotation rect");
-    return NULL;
-  }
-  if(!pdfioDictGetRect(annot_dict, "Rect", rect))
+  pdfio_rect_t rect;
+  if(!pdfioDictGetRect(annot_dict, "Rect", &rect))
   {
     if (log)
       log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Annotation dict doesn't have a rect");
-    free(rect);
     return NULL;
   }
 
@@ -2136,8 +2122,8 @@ pdfio_annotation_get_content(pdfio_obj_t  *annot,       // I - PDF annotation ob
   {
     BBox.x1 = 0;
     BBox.y1 = 0;
-    BBox.x2 = rect->x2 - rect->x1;
-    BBox.y2 = rect->y2 - rect->y1;
+    BBox.x2 = rect.x2 - rect.x1;
+    BBox.y2 = rect.y2 - rect.y1;
   }
   
   pdfio_matrix_t M = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
@@ -2156,27 +2142,27 @@ pdfio_annotation_get_content(pdfio_obj_t  *annot,       // I - PDF annotation ob
     matrix_concat(MR, R, M);
     matrix_copy(M, MR);
 
-    double rw = rect->x2 - rect->x1, rh = rect->y2 - rect->y1;
-    pdfio_rect_t *r2 = rect;
+    double rw = rect.x2 - rect.x1, rh = rect.y2 - rect.y1;
+    pdfio_rect_t r2 = rect;
     switch (((page_rotate % 360) + 360) % 360) 
     {
       case 90:
-        r2->x1 = rect->x1;       
-	r2->y1 = rect->y2;
-        r2->x2 = rect->x1 + rh;  
-	r2->y2 = rect->y2 + rw;
+        r2.x1 = rect.x1;       
+	r2.y1 = rect.y2;
+        r2.x2 = rect.x1 + rh;  
+	r2.y2 = rect.y2 + rw;
         break;
       case 180:
-        r2->x1 = rect->x1 - rw;  
-	r2->y1 = rect->y2;
-        r2->x2 = rect->x1;       
-	r2->y2 = rect->y2 + rh;
+        r2.x1 = rect.x1 - rw;  
+	r2.y1 = rect.y2;
+        r2.x2 = rect.x1;       
+	r2.y2 = rect.y2 + rh;
         break;
       case 270:
-        r2->x1 = rect->x1 - rh;  
-	r2->y1 = rect->y2 - rw;
-        r2->x2 = rect->x1;       
-	r2->y2 = rect->y2;
+        r2.x1 = rect.x1 - rh;  
+	r2.y1 = rect.y2 - rw;
+        r2.x2 = rect.x1;       
+	r2.y2 = rect.y2;
         break;
       default:
         break;
@@ -2189,26 +2175,26 @@ pdfio_annotation_get_content(pdfio_obj_t  *annot,       // I - PDF annotation ob
   if (Tw == 0.0 || Th == 0.0) 
     return NULL;
 
-  double rw = rect->x2 - rect->x1, rh = rect->y2 - rect->y1;
+  double rw = rect.x2 - rect.x1, rh = rect.y2 - rect.y1;
 
   pdfio_matrix_t AA = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
   pdfio_matrix_t t = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
   pdfio_matrix_t s = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
   
-  matrix_translate(t, rect->x1, rect->y1);
-  matrix_concat(AA, t, AA);
+  matrix_translate(t, rect.x1, rect.y1);
+  matrix_concat(AA, AA, t);
 
   matrix_scale(s, rw / Tw, rh / Th);
-  matrix_concat(AA, s, AA);
+  matrix_concat(AA, AA, s);
 
   matrix_translate(t, -T.x1, -T.y1);
-  matrix_concat(AA, t, AA);
+  matrix_concat(AA, AA, t);
 
   if (do_rotate) 
   {
     pdfio_matrix_t R = { { 1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, 0.0 } };
     matrix_rotatex90(R, page_rotate);
-    matrix_concat(AA, R, AA);
+    matrix_concat(AA, AA, R);
   }
 
   char *AA_s = matrix_unparse(AA);
