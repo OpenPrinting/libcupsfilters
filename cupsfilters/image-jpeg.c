@@ -21,6 +21,9 @@
 #ifdef HAVE_LIBJPEG
 #  include <jpeglib.h> // JPEG/JFIF image definitions
 #  include <setjmp.h>
+#  ifdef HAVE_EXIF
+#    include <libexif/exif-utils.h>
+#  endif // HAVE_EXIF
 
 #define JPEG_APP0 0xE0 // APP0 marker code
 
@@ -53,6 +56,99 @@ cf_image_jpeg_error_callback(j_common_ptr cinfo)
 }
 
 
+#ifdef HAVE_EXIF
+//
+// 'cf_image_jpeg_orientation()' - Get the Exif Orientation (1-8) from the
+//                                 data of an APP1 marker, or 0.
+//
+
+static int				// O - Orientation or 0
+cf_image_jpeg_orientation(
+    const JOCTET *data,			// I - Marker data
+    unsigned int length)		// I - Length of the data
+{
+  ExifData	*ed;			// Exif data
+  ExifEntry	*entry;			// Orientation entry
+  int		orientation = 0;	// Orientation
+
+
+  if (length < 6 || memcmp(data, "Exif\0\0", 6) ||
+      (ed = exif_data_new_from_data(data, length)) == NULL)
+    return (0);
+
+  if ((entry = exif_content_get_entry(ed->ifd[EXIF_IFD_0],
+				      EXIF_TAG_ORIENTATION)) != NULL &&
+      entry->format == EXIF_FORMAT_SHORT && entry->components == 1 &&
+      entry->data && entry->size >= 2)
+    orientation = exif_get_short(entry->data, exif_data_get_byte_order(ed));
+
+  exif_data_unref(ed);
+
+  return (orientation >= 1 && orientation <= 8 ? orientation : 0);
+}
+#endif // HAVE_EXIF
+
+
+//
+// 'cf_image_jpeg_put()' - Put a decoded row of the JPEG image where its Exif
+//                         orientation puts it in the image.
+//
+// For orientations 5 to 8 the rows of the JPEG image are the columns of the
+// image.
+//
+
+static void
+cf_image_jpeg_put(cf_image_t *img,	// I - Image
+                  int        orientation,// I - Exif orientation or 0
+                  int        y,		// I - Row in the JPEG image
+                  cf_ib_t    *row)	// I - Decoded row
+{
+  int		width,			// Width of the JPEG image
+		height,			// Height of the JPEG image
+		bpp = cfImageGetDepth(img);	// Bytes per pixel
+  cf_ib_t	*left, *right,		// Pixels to swap
+		temp;			// Swapped byte
+  int		i;			// Looping var
+
+
+  width  = orientation >= 5 ? img->ysize : img->xsize;
+  height = orientation >= 5 ? img->xsize : img->ysize;
+
+  if (orientation == 2 || orientation == 3 || orientation == 7 ||
+      orientation == 8)
+  {
+    // The row runs from right to left...
+    for (left = row, right = row + (width - 1) * bpp; left < right;
+	 right -= 2 * bpp)
+      for (i = 0; i < bpp; i ++, left ++, right ++)
+      {
+        temp   = *left;
+        *left  = *right;
+        *right = temp;
+      }
+  }
+
+  switch (orientation)
+  {
+    case 3 :
+    case 4 :
+        _cfImagePutRow(img, 0, height - 1 - y, width, row);
+	break;
+    case 5 :
+    case 8 :
+        _cfImagePutCol(img, y, 0, width, row);
+	break;
+    case 6 :
+    case 7 :
+        _cfImagePutCol(img, height - 1 - y, 0, width, row);
+	break;
+    default :
+        _cfImagePutRow(img, 0, y, width, row);
+	break;
+  }
+}
+
+
 //
 // '_cfImageReadJPEG()' - Read a JPEG image file.
 //
@@ -74,6 +170,8 @@ _cfImageReadJPEG(
 			*volatile out = NULL;	// Output pixels
   jpeg_saved_marker_ptr	marker;		// Pointer to marker data
   int			psjpeg = 0;	// Non-zero if Photoshop CMYK JPEG
+  int			orientation = 0;// Exif orientation or 0
+  int			width;		// Width of a decoded row
   static const char	*cspaces[] =
 			{		// JPEG colorspaces...
 			  "JCS_UNKNOWN",
@@ -117,6 +215,9 @@ _cfImageReadJPEG(
   //
 
   jpeg_save_markers(&cinfo, JPEG_APP0 + 14, 0xffff); // Adobe JPEG
+#ifdef HAVE_EXIF
+  jpeg_save_markers(&cinfo, JPEG_APP0 + 1, 0xffff); // Exif
+#endif // HAVE_EXIF
   jpeg_stdio_src(&cinfo, fp);
   jpeg_read_header(&cinfo, 1);
 
@@ -133,6 +234,11 @@ _cfImageReadJPEG(
       DEBUG_puts("DEBUG: Adobe CMYK JPEG detected (inverting color values)\n");
       psjpeg = 1;
     }
+#ifdef HAVE_EXIF
+    else if (marker->marker == (JPEG_APP0 + 1) && !orientation)
+      orientation = cf_image_jpeg_orientation(marker->data,
+					      marker->data_length);
+#endif // HAVE_EXIF
 
   cinfo.quantize_colors = 0;
 
@@ -223,13 +329,31 @@ _cfImageReadJPEG(
     }
   }
 
-  DEBUG_printf(("DEBUG: JPEG image %dx%dx%d, %dx%d PPI\n",
+  //
+  // Orientations 5 to 8 store the image transposed: its rows are our columns.
+  //
+
+  width = img->xsize;
+
+  if (orientation >= 5)
+  {
+    int t;				// Swapped value
+
+    img->xsize = cinfo.output_height;
+    img->ysize = cinfo.output_width;
+
+    t          = img->xppi;
+    img->xppi  = img->yppi;
+    img->yppi  = t;
+  }
+
+  DEBUG_printf(("DEBUG: JPEG image %dx%dx%d, %dx%d PPI, Exif orientation %d\n",
 		img->xsize, img->ysize, cinfo.output_components,
-		img->xppi, img->yppi));
+		img->xppi, img->yppi, orientation));
 
   cfImageSetMaxTiles(img, 0);
 
-  if ((in  = (cf_ib_t*)calloc(img->xsize * cinfo.output_components, sizeof(cf_ib_t))) == NULL)
+  if ((in  = (cf_ib_t*)calloc((size_t)width * cinfo.output_components, sizeof(cf_ib_t))) == NULL)
   {
     DEBUG_printf("DEBUG: Not enough memory.");
 
@@ -239,7 +363,7 @@ _cfImageReadJPEG(
     return (1);
   }
 
-  if ((out = (cf_ib_t*)calloc(img->xsize * cfImageGetDepth(img), sizeof(cf_ib_t))) == NULL)
+  if ((out = (cf_ib_t*)calloc((size_t)width * cfImageGetDepth(img), sizeof(cf_ib_t))) == NULL)
   {
     DEBUG_printf("DEBUG: Not enough memory.");
 
@@ -266,12 +390,12 @@ _cfImageReadJPEG(
       int	i;	// Looping var
 
 
-      for (ptr = in, i = img->xsize * 4; i > 0; i --, ptr ++)
+      for (ptr = in, i = width * 4; i > 0; i --, ptr ++)
         *ptr = 255 - *ptr;
     }
 
     if ((saturation != 100 || hue != 0) && cinfo.output_components == 3)
-      cfImageRGBAdjust(in, img->xsize, saturation, hue);
+      cfImageRGBAdjust(in, width, saturation, hue);
 
     if ((img->colorspace == CF_IMAGE_WHITE && cinfo.out_color_space == JCS_GRAYSCALE) ||
 	(img->colorspace == CF_IMAGE_CMYK && cinfo.out_color_space == JCS_CMYK))
@@ -285,7 +409,7 @@ _cfImageReadJPEG(
 
       DEBUG_puts("DEBUG:");
 
-      for (i = 0, ptr = in; i < img->xsize; i ++)
+      for (i = 0, ptr = in; i < width; i ++)
       {
         DEBUG_puts(" ");
 	for (j = 0; j < cinfo.output_components; j ++, ptr ++)
@@ -296,9 +420,9 @@ _cfImageReadJPEG(
 #endif // DEBUG
 
       if (lut)
-        cfImageLut(in, img->xsize * cfImageGetDepth(img), lut);
+        cfImageLut(in, width * cfImageGetDepth(img), lut);
 
-      _cfImagePutRow(img, 0, cinfo.output_scanline - 1, img->xsize, in);
+      cf_image_jpeg_put(img, orientation, cinfo.output_scanline - 1, in);
     }
     else if (cinfo.out_color_space == JCS_GRAYSCALE)
     {
@@ -308,23 +432,23 @@ _cfImageReadJPEG(
 	    break;
 
         case CF_IMAGE_BLACK :
-            cfImageWhiteToBlack(in, out, img->xsize);
+            cfImageWhiteToBlack(in, out, width);
             break;
         case CF_IMAGE_RGB :
-            cfImageWhiteToRGB(in, out, img->xsize);
+            cfImageWhiteToRGB(in, out, width);
             break;
         case CF_IMAGE_CMY :
-            cfImageWhiteToCMY(in, out, img->xsize);
+            cfImageWhiteToCMY(in, out, width);
             break;
         case CF_IMAGE_CMYK :
-            cfImageWhiteToCMYK(in, out, img->xsize);
+            cfImageWhiteToCMYK(in, out, width);
             break;
       }
 
       if (lut)
-        cfImageLut(out, img->xsize * cfImageGetDepth(img), lut);
+        cfImageLut(out, width * cfImageGetDepth(img), lut);
 
-      _cfImagePutRow(img, 0, cinfo.output_scanline - 1, img->xsize, out);
+      cf_image_jpeg_put(img, orientation, cinfo.output_scanline - 1, out);
     }
     else if (cinfo.out_color_space == JCS_RGB)
     {
@@ -334,26 +458,26 @@ _cfImageReadJPEG(
 	    break;
 
         case CF_IMAGE_RGB :
-            cfImageRGBToRGB(in, out, img->xsize);
+            cfImageRGBToRGB(in, out, width);
 	    break;
         case CF_IMAGE_WHITE :
-            cfImageRGBToWhite(in, out, img->xsize);
+            cfImageRGBToWhite(in, out, width);
             break;
         case CF_IMAGE_BLACK :
-            cfImageRGBToBlack(in, out, img->xsize);
+            cfImageRGBToBlack(in, out, width);
             break;
         case CF_IMAGE_CMY :
-            cfImageRGBToCMY(in, out, img->xsize);
+            cfImageRGBToCMY(in, out, width);
             break;
         case CF_IMAGE_CMYK :
-            cfImageRGBToCMYK(in, out, img->xsize);
+            cfImageRGBToCMYK(in, out, width);
             break;
       }
 
       if (lut)
-        cfImageLut(out, img->xsize * cfImageGetDepth(img), lut);
+        cfImageLut(out, width * cfImageGetDepth(img), lut);
 
-      _cfImagePutRow(img, 0, cinfo.output_scanline - 1, img->xsize, out);
+      cf_image_jpeg_put(img, orientation, cinfo.output_scanline - 1, out);
     }
     else // JCS_CMYK
     {
@@ -365,23 +489,23 @@ _cfImageReadJPEG(
 	    break;
 
         case CF_IMAGE_WHITE :
-            cfImageCMYKToWhite(in, out, img->xsize);
+            cfImageCMYKToWhite(in, out, width);
             break;
         case CF_IMAGE_BLACK :
-            cfImageCMYKToBlack(in, out, img->xsize);
+            cfImageCMYKToBlack(in, out, width);
             break;
         case CF_IMAGE_CMY :
-            cfImageCMYKToCMY(in, out, img->xsize);
+            cfImageCMYKToCMY(in, out, width);
             break;
         case CF_IMAGE_RGB :
-            cfImageCMYKToRGB(in, out, img->xsize);
+            cfImageCMYKToRGB(in, out, width);
             break;
       }
 
       if (lut)
-        cfImageLut(out, img->xsize * cfImageGetDepth(img), lut);
+        cfImageLut(out, width * cfImageGetDepth(img), lut);
 
-      _cfImagePutRow(img, 0, cinfo.output_scanline - 1, img->xsize, out);
+      cf_image_jpeg_put(img, orientation, cinfo.output_scanline - 1, out);
     }
   }
 

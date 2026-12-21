@@ -152,6 +152,7 @@ check_SCRIPTS = \
 	cupsfilters/test-texttopdf-utf8-supplementary.sh \
 	cupsfilters/test-ghostscript-ocr.sh \
 	cupsfilters/test-image-tiff-scanline.sh \
+	cupsfilters/test-image-jpeg-exif-orientation.sh \
 	cupsfilters/test-ghostscript-adobe-reader-ps.sh
 
 check_PROGRAMS = \
@@ -267,6 +268,7 @@ TESTS = \
 	cupsfilters/test-texttopdf-utf8-supplementary.sh \
 	cupsfilters/test-ghostscript-ocr.sh \
 	cupsfilters/test-image-tiff-scanline.sh \
+	cupsfilters/test-image-jpeg-exif-orientation.sh \
 	cupsfilters/test-ghostscript-adobe-reader-ps.sh
 
 #	testcmyk # fails as it opens some image.ppm which is nowerhe to be found.
@@ -720,6 +722,7 @@ EXTRA_DIST += cupsfilters/test-pdftopdf-split-content-streams.c
 EXTRA_DIST += cupsfilters/test-bannertopdf-unicode.c
 EXTRA_DIST += cupsfilters/test-ghostscript-ocr.c
 EXTRA_DIST += cupsfilters/test-image-tiff-scanline.c
+EXTRA_DIST += cupsfilters/test-image-jpeg-exif-orientation.c
 # Generated deterministic lorem text for texttopdf tests.  Only needed by
 # "make check"; gen-lorem-text cannot be run on the build host when cross
 # compiling.
