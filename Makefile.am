@@ -153,6 +153,7 @@ check_SCRIPTS = \
 	cupsfilters/test-ghostscript-ocr.sh \
 	cupsfilters/test-image-tiff-scanline.sh \
 	cupsfilters/test-image-jpeg-exif-orientation.sh \
+	cupsfilters/test-texttotext-copies.sh \
 	cupsfilters/test-ghostscript-adobe-reader-ps.sh
 
 check_PROGRAMS = \
@@ -269,6 +270,7 @@ TESTS = \
 	cupsfilters/test-ghostscript-ocr.sh \
 	cupsfilters/test-image-tiff-scanline.sh \
 	cupsfilters/test-image-jpeg-exif-orientation.sh \
+	cupsfilters/test-texttotext-copies.sh \
 	cupsfilters/test-ghostscript-adobe-reader-ps.sh
 
 #	testcmyk # fails as it opens some image.ppm which is nowerhe to be found.
