@@ -1850,7 +1850,10 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
     char c;
     int allow_pclm = (!data->final_content_type ||
 		      (!strcasestr(data->final_content_type, "/pdf") &&
-		       !strcasestr(data->final_content_type, "/vnd.cups-pdf")));
+		       !strcasestr(data->final_content_type, "/vnd.cups-pdf") &&
+		       !strcasestr(data->final_content_type, "/postscript") &&
+		       !strcasestr(data->final_content_type,
+				   "/vnd.cups-postscript")));
 
     ipp_attr = NULL;
     if (outformat != CF_FILTER_OUT_FORMAT_PDF_OCR && // Never PCLm for OCR
