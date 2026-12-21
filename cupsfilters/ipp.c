@@ -1567,18 +1567,33 @@ cfGetPageDimensions(ipp_t *printer_attrs,   // I - Printer attributes
     if (*attr_name == 'J' ||
 	(transverse_fit && *attr_name == 'j')) // Job attribute/option
     {
+      if ((attr = ippFindAttribute(job_attrs, attr_name + 1,
+				   IPP_TAG_ZERO)) != NULL)
+      {
+	// String from IPP attribute
+	ippAttributeString(attr, valstr, sizeof(valstr));
+	value = valstr;
+      }
+      else if ((value = cupsGetOption(attr_name + 1, num_options,
+				      options)) == NULL)
+	continue;
+    }
+    else if (*attr_name == 'D') // Printer default or raster header
+    {
       if (*(attr_name + 1) == '\0')
       {
-	if (header)
+	if (header &&
+	    (header->cupsPageSize[0] > 0.0 || header->PageSize[0] > 0) &&
+	    (header->cupsPageSize[1] > 0.0 || header->PageSize[1] > 0))
 	{
 	  // Raster header
 	  if (header->cupsPageSize[0] > 0.0)
 	    ipp_width = (int)(header->cupsPageSize[0] * 2540.0 / 72.0);
-	  else if (header->PageSize[0] > 0)
+	  else
 	    ipp_width = (int)(header->PageSize[0] * 2540 / 72);
 	  if (header->cupsPageSize[1] > 0.0)
 	    ipp_height = (int)(header->cupsPageSize[1] * 2540.0 / 72.0);
-	  else if (header->PageSize[1] > 0)
+	  else
 	    ipp_height = (int)(header->PageSize[1] * 2540 / 72);
 	  if (header->ImagingBoundingBox[3] > 0)
 	  {
@@ -1592,13 +1607,13 @@ cfGetPageDimensions(ipp_t *printer_attrs,   // I - Printer attributes
 	      ipp_bottom = (int)(header->ImagingBoundingBox[1] * 2540 / 72);
 	    if (header->cupsImagingBBox[2] > 0.0)
 	      ipp_right = ipp_width -
-	      (int)(header->cupsImagingBBox[2] * 2540.0 / 72.0);
+		(int)(header->cupsImagingBBox[2] * 2540.0 / 72.0);
 	    else if (header->ImagingBoundingBox[2] > 0)
 	      ipp_right = ipp_width -
 		(int)(header->ImagingBoundingBox[2] * 2540 / 72);
 	    if (header->cupsImagingBBox[3] > 0.0)
-	    ipp_top = ipp_height -
-	      (int)(header->cupsImagingBBox[3] * 2540.0 / 72.0);
+	      ipp_top = ipp_height -
+		(int)(header->cupsImagingBBox[3] * 2540.0 / 72.0);
 	    else if (header->ImagingBoundingBox[3] > 0)
 	      ipp_top = ipp_height -
 		(int)(header->ImagingBoundingBox[3] * 2540 / 72);
@@ -1609,31 +1624,13 @@ cfGetPageDimensions(ipp_t *printer_attrs,   // I - Printer attributes
 	else
 	  continue;
       }
-      else if ((attr = ippFindAttribute(job_attrs, attr_name + 1,
+      else if (printer_attrs &&
+	       (attr = ippFindAttribute(printer_attrs, attr_name + 1,
 					IPP_TAG_ZERO)) != NULL)
       {
 	// String from IPP attribute
 	ippAttributeString(attr, valstr, sizeof(valstr));
 	value = valstr;
-      }
-      else if ((value = cupsGetOption(attr_name + 1, num_options,
-				      options)) == NULL)
-	continue;
-    }
-    else if (*attr_name == 'D') // Printer default
-    {
-      if (*(attr_name + 1))
-      {
-	if (printer_attrs &&
-	    (attr = ippFindAttribute(printer_attrs, attr_name + 1,
-				     IPP_TAG_ZERO)) != NULL)
-        {
-	  // String from IPP attribute
-	  ippAttributeString(attr, valstr, sizeof(valstr));
-	  value = valstr;
-	}
-	else
-	  continue;
       }
       else
 	continue;
@@ -1886,8 +1883,11 @@ dimensions_for_name(char *size_name,
 		 strcasestr(size_name, ".FB")) ? 1 : 0;
   if (size_name != size_name_buf)
     strlcpy(size_name_buf, size_name, IPP_MAX_NAME);
-  if ((ptr = strchr(size_name_buf, '.')) != NULL &&
-      strncasecmp(size_name_buf, "Custom.", 7) != 0)
+  while ((ptr = strrchr(size_name_buf, '.')) != NULL &&
+	 (!strcasecmp(ptr, ".Transverse") ||
+	  !strcasecmp(ptr, ".Fullbleed") ||
+	  !strcasecmp(ptr, ".Borderless") ||
+	  !strcasecmp(ptr, ".FB")))
     *ptr = '\0';
   if ((search = pwgMediaForPWG(size_name_buf)) == NULL)
     if ((search = pwgMediaForPPD(size_name_buf)) == NULL)

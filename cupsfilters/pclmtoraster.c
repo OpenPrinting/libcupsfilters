@@ -1015,16 +1015,28 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
     if (l < 0)
       l = -l;
     if (rotate == 90 || rotate == 270)
+    {
+      data->header.cupsPageSize[1] = (float)l;
       data->header.PageSize[1] = (unsigned)l;
+    }
     else
+    {
+      data->header.cupsPageSize[0] = (float)l;
       data->header.PageSize[0] = (unsigned)l;
+    }
     l = mediaBox[3] - mediaBox[1];
     if (l < 0)
       l = -l;
     if (rotate == 90 || rotate == 270)
+    {
+      data->header.cupsPageSize[0] = (float)l;
       data->header.PageSize[0] = (unsigned)l;
+    }
     else
+    {
+      data->header.cupsPageSize[1] = (float)l;
       data->header.PageSize[1] = (unsigned)l;
+    }
   }
 
   memset(paperdimensions, 0, sizeof(paperdimensions));
