@@ -633,6 +633,60 @@ compare_filter_pids(filter_function_pid_t *a,	// I - First filter
 //                     filter functions can do alone.
 //
 
+static void
+cf_kill_and_reap_filters(cups_array_t *pids)
+{
+  filter_function_pid_t *pid_entry;
+  int status;
+
+  if (!pids || cupsArrayGetCount(pids) == 0)
+    return;
+
+  for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
+       pid_entry;
+       pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
+    kill(pid_entry->pid, SIGTERM);
+
+  // Give filters a brief grace period to handle SIGTERM before escalating to SIGKILL
+  for (int attempt = 0; attempt < 50 && cupsArrayGetCount(pids) > 0; attempt ++)
+  {
+    for (int idx = 0; idx < cupsArrayGetCount(pids); )
+    {
+      pid_entry = (filter_function_pid_t *)cupsArrayGetElement(pids, idx);
+      if (!pid_entry)
+        break;
+      pid_t pid = waitpid(pid_entry->pid, &status, WNOHANG);
+      if (pid == 0)
+      {
+        idx ++;
+      }
+      else if (pid < 0 && errno == EINTR)
+      {
+        continue;
+      }
+      else
+      {
+        cupsArrayRemove(pids, pid_entry);
+        free(pid_entry);
+      }
+    }
+    if (cupsArrayGetCount(pids) > 0)
+      usleep(10000);
+  }
+
+  while (cupsArrayGetCount(pids) > 0)
+  {
+    pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
+    if (!pid_entry)
+      break;
+    kill(pid_entry->pid, SIGKILL);
+    while (waitpid(pid_entry->pid, &status, 0) < 0 && errno == EINTR);
+    cupsArrayRemove(pids, pid_entry);
+    free(pid_entry);
+  }
+}
+
+
 int                                // O - 0 on success, -1 on error
 cfFilterChain(int inputfd,         // I - File descriptor input stream
 	      int outputfd,        // I - File descriptor output stream
@@ -886,13 +940,7 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
     {
       if (log) log(ld, CF_LOGLEVEL_DEBUG,
                    "cfFilterChain: Job canceled, killing filters ...");
-      for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
-           pid_entry;
-           pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
-      {
-        kill(pid_entry->pid, SIGTERM);
-        free(pid_entry);
-      }
+      cf_kill_and_reap_filters(pids);
       retval = 1;
       break;
     }
@@ -916,13 +964,7 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
           {
             if (log) log(ld, CF_LOGLEVEL_DEBUG,
                          "cfFilterChain: Job canceled, killing filters ...");
-            for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
-                 pid_entry;
-                 pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
-            {
-              kill(pid_entry->pid, SIGTERM);
-              free(pid_entry);
-            }
+            cf_kill_and_reap_filters(pids);
             retval = 1;
             canceled = 1;
             break;
@@ -978,13 +1020,8 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
       {
         if (log) log(ld, CF_LOGLEVEL_ERROR,
                      "cfFilterChain: Timeout expired, killing hanging filters ...");
-        for (pid_entry = (filter_function_pid_t *)cupsArrayGetFirst(pids);
-             pid_entry;
-             pid_entry = (filter_function_pid_t *)cupsArrayGetNext(pids))
-        {
-          kill(pid_entry->pid, SIGTERM);
-          free(pid_entry);
-        }
+        cf_kill_and_reap_filters(pids);
+        retval = 1;
         break;
       }
       usleep(10000);
