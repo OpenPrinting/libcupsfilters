@@ -1194,6 +1194,15 @@ cfCMYKSetCurve(cf_cmyk_t    *cmyk,	// I - CMYK color separation
       num_xypoints < 1 || xypoints == NULL)
     return;
 
+  for (i = 0; i < num_xypoints * 2; i ++)
+    if (xypoints[i] < 0.0 || xypoints[i] > 1.0)
+      return;
+
+  if (log) log(ld, CF_LOGLEVEL_DEBUG,
+	       "cupsCMYKSetXY(cmyk, channel=%d, num_xypoints=%d, "
+	       "xypoints=[%.3f %.3f ...])", channel,
+	       num_xypoints, xypoints[0], xypoints[1]);
+
   //
   // Initialize the lookup table for the specified channel...
   //
@@ -1217,12 +1226,6 @@ cfCMYKSetCurve(cf_cmyk_t    *cmyk,	// I - CMYK color separation
 
   for (i = xend; i < 256; i ++)
     cmyk->channels[channel][i] = yend;
-
-  if (log) log(ld, CF_LOGLEVEL_DEBUG,
-	       "cupsCMYKSetXY(cmyk, channel=%d, num_xypoints=%d, "
-	       "xypoints=[%.3f %.3f %.3f %.3f ...])", channel,
-	       num_xypoints, xypoints[0], xypoints[1], xypoints[2],
-	       xypoints[3]);
 
   if (log)
     for (i = 0; i < 256; i += 17)
