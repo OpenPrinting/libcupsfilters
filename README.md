@@ -155,6 +155,69 @@ did not always give the expected result with Ghostscript 10.02 in our
 tests, so prefer the main language of the document. Recognition is
 done at the rendering resolution, 300 dpi is a good value for OCR.
 
+## TEST PAGES
+
+The test page that print dialogs and `lp -d PRINTER /usr/share/cups/data/testprint`
+print is made by `cfFilterBannerToPDF()` ("bannertopdf") from two files in `data/`:
+
+- a banner file, `data/testprint`, which says which template to use and which job and
+  printer information to add:
+
+      #PDF-BANNER
+      Template default-testpage.pdf
+      Show printer-name printer-make-and-model ... time-at-processing rulers
+
+  (`Show` takes the names listed in `cupsfilters/bannertopdf.c`; `Header`, `Footer` and
+  `Font` are also accepted);
+- a template, `data/default-testpage.pdf`, a one-page PDF with the test patterns.
+  bannertopdf scales it to the paper, writes the job and printer information into it and
+  draws cm and inch rulers in real size along the imageable area.
+
+`data/testprint-mono` and `data/mono-testpage.pdf` are the same for a page drawn in
+DeviceGray only, for advanced tests of the gray path. It is not selected
+automatically; print it with `lp -d PRINTER /usr/share/cups/data/testprint-mono`.
+
+### How the templates are made
+
+Each PDF is generated from the PostScript program next to it
+(`data/default-testpage.ps`, `data/mono-testpage.ps`). Everything on the page is drawn
+by that program, as vector graphics with the standard 14 fonts and no images, so it
+scales to any paper size and contains nothing copied from elsewhere. Make the PDF with
+Ghostscript:
+
+    cd data
+    ps2pdf12 default-testpage.ps default-testpage.pdf
+    ps2pdf12 mono-testpage.ps mono-testpage.pdf
+
+Commit the `.ps` and the `.pdf` together. The PDF is not byte-identical from run to run
+(it has a creation date and an ID), but it renders identically; to check that a
+committed PDF matches its source:
+
+    ps2pdf12 default-testpage.ps /tmp/check.pdf
+    for f in default-testpage.pdf /tmp/check.pdf; do
+        gs -q -o - -sDEVICE=png16m -r72 "$f" | sha256sum
+    done
+
+### Modifying them
+
+The comment at the top of each `.ps` file describes the layout. Keep empty:
+
+- y = 188 to 352 pt: bannertopdf writes the job and printer information there, in
+  Courier 14 pt starting at x = 83.662, y = 335, 17 pt per line, at most 9 lines;
+- x < 80 and y < 80 pt: the rulers.
+
+For the monochrome page use only gray operators (`setgray`), never color ones;
+`gs -q -o - -sDEVICE=inkcov mono-testpage.pdf` must report 0 for C, M and Y.
+
+To see the whole page as it is printed, with the job information and the rulers, but
+without printing, install the library (`make install`) and run the banner through CUPS
+with any PPD:
+
+    cupsfilter -p PRINTER.ppd -m application/pdf /usr/share/cups/data/testprint > testpage.pdf
+
+A long "Make and Model" (some drivers have more than 80 characters) is a good case to
+try, as it is the longest information line.
+
 ## DEVELOPMENT AND CI/CD
 
 ### CodeQL Static Analysis Configuration
