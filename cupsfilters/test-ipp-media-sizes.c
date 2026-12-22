@@ -261,6 +261,83 @@ check_custom(int search_width, int search_length, int expect_width,
 }
 
 
+static int
+check_header_default(void)
+{
+  cups_page_header_t header;
+  cups_option_t *opts = NULL;
+  ipp_t *printer = make_printer("media-col-database", 0, 1, 0);
+  float w = 0.0f, h = 0.0f, l = -1.0f, b = -1.0f, r = -1.0f, t = -1.0f;
+  int rc, num_opts, failed = 0;
+
+  // 1. cupsPageSize with printer_attrs == NULL
+  memset(&header, 0, sizeof(header));
+  header.cupsPageSize[0] = 595.28f;
+  header.cupsPageSize[1] = 841.89f;
+  rc = cfGetPageDimensions(NULL, NULL, 0, NULL, &header, 0,
+                           &w, &h, &l, &b, &r, &t, NULL, NULL);
+  if (rc != 0 || w < 594.0f || w > 596.0f || h < 840.0f || h > 843.0f)
+  {
+    fprintf(stderr, "Header cupsPageSize fallback: rc=%d %.2fx%.2f\n", rc, w, h);
+    failed = 1;
+  }
+
+  // 2. Integer PageSize when cupsPageSize is zero
+  memset(&header, 0, sizeof(header));
+  header.PageSize[0] = 595;
+  header.PageSize[1] = 842;
+  w = h = 0.0f;
+  rc = cfGetPageDimensions(NULL, NULL, 0, NULL, &header, 0,
+                           &w, &h, &l, &b, &r, &t, NULL, NULL);
+  if (rc != 0 || w < 594.0f || w > 596.0f || h < 840.0f || h > 843.0f)
+  {
+    fprintf(stderr, "Header PageSize fallback: rc=%d %.2fx%.2f\n", rc, w, h);
+    failed = 1;
+  }
+
+  // 3. Zero dimensions in header are ignored
+  memset(&header, 0, sizeof(header));
+  w = h = 0.0f;
+  rc = cfGetPageDimensions(NULL, NULL, 0, NULL, &header, 0,
+                           &w, &h, &l, &b, &r, &t, NULL, NULL);
+  if (rc != 0 || w != 0.0f || h != 0.0f)
+  {
+    fprintf(stderr, "Header zero dims: rc=%d %.2fx%.2f\n", rc, w, h);
+    failed = 1;
+  }
+
+  // 4. Explicit media= option overrides header dimensions
+  header.cupsPageSize[0] = 595.28f;
+  header.cupsPageSize[1] = 841.89f;
+  num_opts = cupsAddOption("media", "na_letter_8.5x11in", 0, &opts);
+  w = h = 0.0f;
+  rc = cfGetPageDimensions(NULL, NULL, num_opts, opts, &header, 0,
+                           &w, &h, &l, &b, &r, &t, NULL, NULL);
+  cupsFreeOptions(num_opts, opts);
+  if (rc != 1 || w < 611.0f || w > 613.0f || h < 791.0f || h > 793.0f)
+  {
+    fprintf(stderr, "Header overridden by media=: rc=%d %.2fx%.2f\n", rc, w, h);
+    failed = 1;
+  }
+
+  // 5. Supported header size beats printer media-default
+  ippAddString(printer, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+               "media-default", NULL, "na_letter_8.5x11in");
+  w = h = 0.0f;
+  rc = cfGetPageDimensions(printer, NULL, 0, NULL, &header, 0,
+                           &w, &h, &l, &b, &r, &t, NULL, NULL);
+  if (rc != 0 || w < 594.0f || w > 596.0f || h < 840.0f || h > 843.0f)
+  {
+    fprintf(stderr, "Header vs media-default: rc=%d %.2fx%.2f\n", rc, w, h);
+    failed = 1;
+  }
+
+  ippDelete(printer);
+  printf("Header default dimensions check: %s\n", failed ? "FAIL" : "PASS");
+  return (failed);
+}
+
+
 int
 main(void)
 {
@@ -285,5 +362,6 @@ main(void)
   failed |= check_custom(15000, 20000, 15000, 20000);
   failed |= check_custom(7600, 20000, 7620, 20000);
   failed |= check_custom(5000, 5000, 0, 0);
+  failed |= check_header_default();
   return (failed);
 }

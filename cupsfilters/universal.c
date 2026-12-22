@@ -15,6 +15,7 @@
 
 #include <cupsfilters/filter.h>
 #include <cupsfilters/libcups2-private.h>
+#include "ipp-options-private.h"
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -275,7 +276,15 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
       !strcasecmp(input_type, "urf") ||
       !strcasecmp(input_type, "pwg-raster"))
   {
-    if (strcasecmp(output_type, "pdf"))
+    int is_pdf_out = !strcasecmp(output_type, "pdf");
+    bool print_as_image = (is_pdf_out &&
+			   !(universal_parameters &&
+			     universal_parameters->actual_output_type) &&
+			   _cfFilterOptionsIsPrintAsImage(
+			       (size_t)data->num_options, data->options,
+			       data->job_attrs));
+
+    if (!is_pdf_out || print_as_image)
     {
       if (strcasecmp(input_type, "vnd.cups-pdf") &&
 	  (strcasecmp(input_super, "image") ||
@@ -290,6 +299,8 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
 		     "cfFilterUniversal: Adding %s to chain", filter->name);
       }
 
+      if (!is_pdf_out)
+      {
 #if defined(HAVE_GHOSTSCRIPT)
       if (!strcasecmp(output_type, "vnd.cups-pdf-ocr"))
       {
@@ -357,6 +368,7 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
 	}
       }
 #endif // HAVE_GHOSTSCRIPT
+      }
     }
   }
 
