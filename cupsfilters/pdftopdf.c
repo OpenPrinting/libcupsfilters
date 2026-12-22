@@ -2370,6 +2370,7 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   pdfio_stream_t *st;			// Input page stream
   char		buffer[65536];		// Copy buffer
   ssize_t	bytes;			// Bytes read
+  bool		ok = true;		// Return value
   int		next_fx=1,		// Image number for converted Annot Objects
 		rotate_val=0,		// Page Rotate value
 		noAppearanceobjectCount;// Number of Annot objects with no Appearance(e.g. Btn with state /off)
@@ -2782,6 +2783,7 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       pdfioStreamClose(N_stream);
   } 
   p->num_annotations = count-noAppearanceobjectCount;
+  free(noAppearanceobjectIndex);
  
   // Start output page content.  No back side transform here: this is an
   // intermediate document of input pages, not of output sheet sides.
@@ -2789,7 +2791,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   {
     if (p->logfunc)
       p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: not able to create output page stream");
-    return (false);
+    ok = false;
+    goto done;
   }
   pdfioContentSave(outpage->output);
 
@@ -2817,10 +2820,16 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       pdfioStreamClose(st);
 
       if (bytes < 0)
-        return (false);
+      {
+        ok = false;
+        goto done;
+      }
     }
     else
-      return (false);
+    {
+      ok = false;
+      goto done;
+    }
   }
 
 
@@ -2842,7 +2851,15 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
   pdfioStreamPuts(outpage->output, "\n");
   pdfioContentRestore(outpage->output);
 
-  return (true);
+  done:
+
+  for (i = 0; i < p->num_annotations; i++)
+    free(p->annotation_contents[i]);
+  free(p->annotation_contents);
+  p->annotation_contents = NULL;
+  p->num_annotations = 0;
+
+  return (ok);
 }
 
   
