@@ -4519,8 +4519,19 @@ rasterize_pdf_to_fd(
     };
 
     for (int i = 0; i < num_options; i ++)
+    {
+      // Match cfFilterPDFToPDF() / Ghostscript when printer_attrs is NULL:
+      // keep the input page size instead of letting pdftoraster resize it.
+      if (!data->printer_attrs &&
+	  (!strcasecmp(options[i].name, "media") ||
+	   !strcasecmp(options[i].name, "media-col") ||
+	   !strcasecmp(options[i].name, "media-size") ||
+	   !strcasecmp(options[i].name, "PageSize") ||
+	   !strcasecmp(options[i].name, "MediaSize")))
+	continue;
       raster_num_options = cupsAddOption(options[i].name, options[i].value,
 					 raster_num_options, &raster_options);
+    }
 
     if (filter_options->print_as_image_resolution[0] > 0 &&
 	filter_options->print_as_image_resolution[1] > 0)
@@ -4554,8 +4565,8 @@ rasterize_pdf_to_fd(
 
 	// Resolve color/resolution defaults via cfRasterPrepareHeader() using
 	// the temporary color-supported attribute, then keep
-	// raster_data.printer_attrs = NULL so cfGenerateSizes() still honors
-	// media options and the PDF's own page size (e.g. A4).
+	// raster_data.printer_attrs = NULL so cfFilterPDFToRaster() keeps the
+	// prepared PDF's own page size (e.g. A4, A4 landscape, or Letter).
 	if (cfRasterPrepareHeader(&sample_header, &hdr_data,
 				  CF_FILTER_OUT_FORMAT_PWG_RASTER,
 				  CF_FILTER_OUT_FORMAT_PWG_RASTER,

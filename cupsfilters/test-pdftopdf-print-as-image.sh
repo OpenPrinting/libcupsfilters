@@ -273,23 +273,38 @@ xref=$((p4 + $(printf '%b' "${o4}" | wc -c)))
 printf '%b%b%b%b%bxref\n0 5\n0000000000 65535 f \n%010d 00000 n \n%010d 00000 n \n%010d 00000 n \n%010d 00000 n \ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' \
   "${hdr}" "${o1}" "${o2}" "${o3}" "${o4}" "${p1}" "${p2}" "${p3}" "${p4}" "${xref}" > "${A4_INPUT}"
 
-echo "10c. A4 PDF with media=iso_a4_210x297mm keeps A4 page size when printer_attrs is NULL"
+echo "10c. Mismatched media= options keep input page geometry when printer_attrs is NULL"
 run_harness a4-media "${A4_INPUT}" "${WORKDIR}/a4-media.pdf" 2>"${WORKDIR}/log10e" ||
   { cat "${WORKDIR}/log10e" >&2; fail "a4-media mode failed"; }
 assert_raster_pdf "${WORKDIR}/a4-media.pdf" 1 "${COLOR_CS}"
 a4_size="$(pdfinfo "${WORKDIR}/a4-media.pdf" | awk '/^Page size:/ {printf "%d %d", $3 + 0.5, $5 + 0.5}')"
 [[ "${a4_size}" == "595 842" ]] ||
   fail "a4-media.pdf: expected A4 page size (595 842 pts), got (${a4_size})"
-if [[ "${HAVE_GS}" -eq 0 ]]; then
-  LETTER_INPUT="${WORKDIR}/letter-in.pdf"
-  sed 's/595.28 841.89/612.00 792.00/' "${A4_INPUT}" > "${LETTER_INPUT}"
-  run_harness a4-media "${LETTER_INPUT}" "${WORKDIR}/letter-to-a4.pdf" 2>"${WORKDIR}/log10g" ||
-    { cat "${WORKDIR}/log10g" >&2; fail "a4-media on Letter PDF failed"; }
-  assert_raster_pdf "${WORKDIR}/letter-to-a4.pdf" 1 "${COLOR_CS}"
-  letter_to_a4_size="$(pdfinfo "${WORKDIR}/letter-to-a4.pdf" | awk '/^Page size:/ {printf "%d %d", $3 + 0.5, $5 + 0.5}')"
-  [[ "${letter_to_a4_size}" == "595 842" ]] ||
-    fail "letter-to-a4.pdf: expected A4 page size (595 842 pts), got (${letter_to_a4_size})"
-fi
+
+run_harness letter-media "${A4_INPUT}" "${WORKDIR}/a4-letter-opt.pdf" 2>"${WORKDIR}/log10g" ||
+  { cat "${WORKDIR}/log10g" >&2; fail "letter-media on A4 PDF failed"; }
+assert_raster_pdf "${WORKDIR}/a4-letter-opt.pdf" 1 "${COLOR_CS}"
+a4_letter_size="$(pdfinfo "${WORKDIR}/a4-letter-opt.pdf" | awk '/^Page size:/ {printf "%d %d", $3 + 0.5, $5 + 0.5}')"
+[[ "${a4_letter_size}" == "595 842" ]] ||
+  fail "a4-letter-opt.pdf: expected A4 page size (595 842 pts), got (${a4_letter_size})"
+
+LETTER_INPUT="${WORKDIR}/letter-in.pdf"
+sed 's/595.28 841.89/612.00 792.00/' "${A4_INPUT}" > "${LETTER_INPUT}"
+run_harness a4-media "${LETTER_INPUT}" "${WORKDIR}/letter-a4-opt.pdf" 2>"${WORKDIR}/log10h" ||
+  { cat "${WORKDIR}/log10h" >&2; fail "a4-media on Letter PDF failed"; }
+assert_raster_pdf "${WORKDIR}/letter-a4-opt.pdf" 1 "${COLOR_CS}"
+letter_a4_size="$(pdfinfo "${WORKDIR}/letter-a4-opt.pdf" | awk '/^Page size:/ {printf "%d %d", $3 + 0.5, $5 + 0.5}')"
+[[ "${letter_a4_size}" == "612 792" ]] ||
+  fail "letter-a4-opt.pdf: expected Letter page size (612 792 pts), got (${letter_a4_size})"
+
+A4_LAND_INPUT="${WORKDIR}/a4-land-in.pdf"
+sed 's/595.28 841.89/841.89 595.28/' "${A4_INPUT}" > "${A4_LAND_INPUT}"
+run_harness a4-media "${A4_LAND_INPUT}" "${WORKDIR}/a4-land-opt.pdf" 2>"${WORKDIR}/log10i" ||
+  { cat "${WORKDIR}/log10i" >&2; fail "a4-media on A4 landscape PDF failed"; }
+assert_raster_pdf "${WORKDIR}/a4-land-opt.pdf" 1 "${COLOR_CS}"
+a4_land_size="$(pdfinfo "${WORKDIR}/a4-land-opt.pdf" | awk '/^Page size:/ {printf "%d %d", $3 + 0.5, $5 + 0.5}')"
+[[ "${a4_land_size}" == "842 595" ]] ||
+  fail "a4-land-opt.pdf: expected A4 landscape page size (842 595 pts), got (${a4_land_size})"
 
 echo "10d. A4 PDF without explicit media keeps A4 page size when printer_attrs is NULL"
 run_harness image "${A4_INPUT}" "${WORKDIR}/a4-auto.pdf" 2>"${WORKDIR}/log10f" ||
