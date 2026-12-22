@@ -1839,6 +1839,11 @@ get_utf8(FILE *fp)	// I - File to read from
 
     if ((next = getc(fp)) == EOF)
       return (EOF);
+    else if ((next & 0xc0) != 0x80)
+    {
+      ungetc(next, fp);
+      return ('?');
+    }
     else
       return (((ch & 0x1f) << 6) | (next & 0x3f));
   }
@@ -1850,11 +1855,21 @@ get_utf8(FILE *fp)	// I - File to read from
 
     if ((next = getc(fp)) == EOF)
       return (EOF);
+    else if ((next & 0xc0) != 0x80)
+    {
+      ungetc(next, fp);
+      return ('?');
+    }
 
     ch = ((ch & 0x0f) << 6) | (next & 0x3f);
 
     if ((next = getc(fp)) == EOF)
       return (EOF);
+    else if ((next & 0xc0) != 0x80)
+    {
+      ungetc(next, fp);
+      return ('?');
+    }
     else
       return ((ch << 6) | (next & 0x3f));
   }
