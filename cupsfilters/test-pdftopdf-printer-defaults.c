@@ -14,8 +14,8 @@
 // in the output, with 0 standing for a blank page inserted by pdftopdf.
 //
 // The media tests run a mixed-size document (A4, A3, A4, A4 landscape)
-// on a printer with US Letter as default and Letter and A4 in its
-// "media-col-database".  Without a requested page size every page keeps
+// on printers with Letter+A4, A4+A3 or Letter+Ledger in their
+// "media-col-database", the first size being the default.  Without a requested page size every page keeps
 // its own size if the printer supports it, otherwise it goes on the
 // closest size the printer lists, in the orientation of the page.
 //
@@ -392,33 +392,44 @@ media_col(const char *name,		// I - Size name
 
 //
 // 'media_printer_attributes()' - Create the printer attributes for the
-//                                media tests: US Letter default, Letter
-//                                and A4 supported, no A3.
+//                                media tests: two supported sizes, the
+//                                first one is the default.
 //
 
 static ipp_t *				// O - Printer attributes
-media_printer_attributes(void)
+media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Letter+Ledger
 {
   ipp_t			*attrs = ippNew(),
 					// Printer attributes
 			*col;		// "media-col" value
   ipp_attribute_t	*db;		// "media-col-database"
-  static const char * const media[] =	// "media-supported" values
+  static const struct
   {
-    "na_letter_8.5x11in",
-    "iso_a4_210x297mm"
+    const char	*name;			// Size name
+    int		width,			// Width in 1/2540"
+		length;			// Length in 1/2540"
+  }			sizes[3][2] =	// Supported sizes per printer
+  {
+    { { "na_letter_8.5x11in", 21590, 27940 }, { "iso_a4_210x297mm", 21000, 29700 } },
+    { { "iso_a4_210x297mm", 21000, 29700 }, { "iso_a3_297x420mm", 29700, 42000 } },
+    { { "na_letter_8.5x11in", 21590, 27940 }, { "na_ledger_11x17in", 27940, 43180 } }
   };
+  const char		*media[2];	// "media-supported" values
 
+
+  printer --;
+  media[0] = sizes[printer][0].name;
+  media[1] = sizes[printer][1].name;
 
   ippAddString(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-default", NULL, media[0]);
   ippAddStrings(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-supported", 2, NULL, media);
 
-  col = media_col(media[0], 21590, 27940);
+  col = media_col(media[0], sizes[printer][0].width, sizes[printer][0].length);
   ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-default", col);
   db = ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-database", col);
   ippDelete(col);
 
-  col = media_col(media[1], 21000, 29700);
+  col = media_col(media[1], sizes[printer][1].width, sizes[printer][1].length);
   ippSetCollection(attrs, &db, 1, col);
   ippDelete(col);
 
@@ -433,7 +444,7 @@ media_printer_attributes(void)
 
 static int				// O - 1 if passed, 0 if failed
 run_media_test(const char *name,	// I - Description
-               int        printer,	// I - Use printer attributes?
+               int        printer,	// I - Printer (0 = no attributes, see media_printer_attributes())
                const char *option,	// I - Job option ("name=value") or NULL
                const char *expected,	// I - Expected page sizes in points
                const char *input,	// I - Input document
@@ -458,7 +469,7 @@ run_media_test(const char *name,	// I - Description
   data.copies             = 1;
   data.content_type       = (char *)"application/pdf";
   data.final_content_type = (char *)"image/urf";
-  data.printer_attrs      = printer ? media_printer_attributes() : NULL;
+  data.printer_attrs      = printer ? media_printer_attributes(printer) : NULL;
   data.back_pipe[0]       = data.back_pipe[1] = -1;
   data.side_pipe[0]       = data.side_pipe[1] = -1;
 
@@ -606,6 +617,10 @@ main(void)
     if (!run_media_test("mixed sizes, Letter+A4 printer, media=na_letter_8.5x11in", 1, "media=na_letter_8.5x11in", "612x792,612x792,612x792,612x792", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, no printer attributes, no media", 0, NULL, "595x842,842x1191,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, no media", 2, NULL, "595x842,842x1191,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, Letter+Ledger printer, no media", 3, NULL, "612x792,792x1224,612x792,792x612", input, output))
       failed ++;
   }
 
