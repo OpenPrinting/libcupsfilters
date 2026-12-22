@@ -40,6 +40,7 @@ EXTRA_DIST += \
 	data/classified.ps \
 	data/confidential.ps \
 	data/default-testpage.ps \
+	data/mono-testpage.ps \
 	data/secret.ps \
 	data/standard.ps \
 	data/topsecret.ps \
@@ -807,6 +808,8 @@ pkgcupsdata_DATA = \
 	data/form_russian_in.odt \
 	data/default-testpage.pdf \
 	data/testprint \
+	data/mono-testpage.pdf \
+	data/testprint-mono \
 	data/classified.pdf \
 	data/confidential.pdf \
 	data/secret.pdf \

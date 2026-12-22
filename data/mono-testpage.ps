@@ -1,0 +1,248 @@
+%!PS-Adobe-3.0
+%%Title: Printer Test Page (Monochrome)
+%%BoundingBox: 0 0 596 842
+%%Pages: 1
+%%EndComments
+%
+% Licensed under Apache License v2.0.  See the file "LICENSE" for more
+% information.
+%
+% Template for the test page of monochrome printers, which bannertopdf
+% prints (see data/testprint-mono).  Make the PDF with
+% "ps2pdf12 mono-testpage.ps mono-testpage.pdf".
+%
+% Everything is vector graphics in DeviceGray, so the page scales to any
+% paper size without losing quality.  The cm and inch rulers are not part
+% of this template, bannertopdf draws them in real size for the actual
+% paper.
+%
+% Reserved areas, keep them empty:
+%  - y = 188 to 352: bannertopdf writes the job and printer information
+%    there, in Courier 14 pt starting at x = 83.662, y = 335, 17 pt per
+%    line, at most 9 lines;
+%  - x < 80 and y < 80: the cm and inch rulers along the left and bottom
+%    edges of the imageable area.
+%
+% Above the job information: gray steps (including the light and dark
+% ends, where dot gain and gamma show first), line widths and resolution
+% gratings in both directions, text and patterns for sharpness and fine
+% detail.  Below it: large solid areas, which show banding and streaks.
+%
+
+<< /PageSize [595.276 841.89] >> setpagedevice
+
+/buf 8 string def
+/F { /Helvetica findfont exch scalefont setfont } def		% size F -
+/FF { findfont exch scalefont setfont } def			% size /font FF -
+/cshow { dup stringwidth pop 2 div neg 0 rmoveto show } def	% (s) cshow -
+/rect {								% x y w h rect -
+  4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath
+} def
+/mm { 72 mul 25.4 div } def					% n mm pt
+
+% Left edge and width of the test patterns
+/x0 90 def
+/W 450 def
+
+0 setgray
+0.4 setlinewidth
+26 F 315 776 moveto (Printer Test Page) cshow
+10 F 315 762 moveto (Monochrome) cshow
+
+%
+% Gray steps from 0% to 100% black, and a smooth gray ramp below them
+%
+
+7 F
+x0 744 moveto (Gray, % black) show
+6 F
+/steps {							% y h [values] steps -
+  /vals exch def /h exch def /y exch def
+  /cw W vals length div def
+  0 1 vals length 1 sub {
+    /i exch def
+    1 vals i get 100 div sub setgray
+    x0 i cw mul add y cw h rect fill
+    0 setgray
+    x0 i cw mul add cw 2 div add y 7 sub moveto vals i get buf cvs cshow
+  } for
+  newpath x0 y W h rect stroke
+} def
+714 24 [ 0 10 20 30 40 50 60 70 80 90 100 ] steps
+
+/ramp {								% y h ramp -
+  /h exch def /y exch def
+  0 1 255 {
+    /i exch def
+    1 i 255 div sub setgray
+    x0 i W 256 div mul add y W 256 div 0.3 add h rect fill
+  } for
+  0 setgray
+  newpath x0 y W h rect stroke
+} def
+688 12 ramp
+
+7 F
+x0 676 moveto (Light and dark ends, % black: each patch must differ from its neighbours) show
+6 F
+654 18 [ 0 1 2 3 5 7 10 90 93 95 97 98 99 100 ] steps
+
+%
+% Line widths, horizontal and vertical
+%
+
+0 setgray
+7 F
+x0 630 moveto (Line widths, horizontal and vertical) show
+6 F
+/y 620 def
+[ 0.1 0.25 0.5 1 2 3 ] {
+  /lw exch def
+  lw setlinewidth
+  newpath x0 y moveto 150 0 rlineto stroke
+  x0 155 add y 2 sub moveto lw buf cvs show
+  /y y 8 sub def
+} forall
+/x 280 def
+[ 0.1 0.25 0.5 1 2 3 ] {
+  /lw exch def
+  lw setlinewidth
+  newpath x 575 moveto 0 47 rlineto stroke
+  x 2 sub 566 moveto lw buf cvs cshow
+  /x x 14 add def
+} forall
+
+%
+% Resolution gratings: equal black and white lines, horizontal and
+% vertical, 1 to 4 line pairs per mm
+%
+
+7 F
+370 630 moveto (Line pairs per mm) show
+6 F
+/x 370 def
+[ 1 2 3 4 ] {
+  /lp exch def
+  /p 1 lp div mm def						% pitch
+  0.5 p mul setlinewidth
+  0 1 34 p div cvi {						% vertical lines
+    p mul x add 0.25 p mul add /lx exch def
+    newpath lx 594 moveto 0 28 rlineto stroke
+  } for
+  0 1 28 p div cvi {						% horizontal lines
+    p mul 562 add 0.25 p mul add /ly exch def
+    newpath x ly moveto 34 0 rlineto stroke
+  } for
+  x 17 add 554 moveto lp buf cvs cshow
+  /x x 43 add def
+} forall
+
+%
+% Text sizes, font families, and white text on black
+%
+
+0 setgray
+7 F
+x0 540 moveto (Text sizes and fonts) show
+/y 538 def
+[ 12 10 8 6 5 4 ] {
+  /sz exch def
+  /y y sz 2 add sub def
+  sz F
+  x0 y moveto (Aa Bb Cc 0123 - ) show sz buf cvs show ( pt) show
+} forall
+/y 524 def
+[ /Times-Roman /Courier /Helvetica-Oblique ] {
+  /fn exch def
+  8 fn FF 250 y moveto (The quick brown fox 0123) show
+  /y y 11 sub def
+} forall
+0 setgray 400 476 140 60 rect fill
+1 setgray
+/y 524 def
+[ 10 8 6 5 4 ] {
+  /sz exch def
+  sz F 406 y moveto (White on black - ) show sz buf cvs show ( pt) show
+  /y y sz 3.5 add sub def
+} forall
+
+%
+% Sharpness and fine detail, five 64 pt squares
+%
+
+0 setgray
+7 F
+x0 444 moveto (Sharpness, geometry and fine detail) show
+/R 32 def
+/cy 404 def
+/gap W 5 R 2 mul mul sub 4 div def
+/cx { R 2 mul gap add mul x0 add R add } def			% i cx x
+
+% Siemens star with 36 spokes, its center shows the resolution
+0 1 35 {
+  10 mul /a exch def
+  newpath 0 cx cy moveto 0 cx cy R a a 5 add arc closepath fill
+} for
+
+% Concentric rings of 0.3, 0.7 and 1.1 pt, they must stay round and even
+0 1 9 {
+  /i exch def
+  i 3 mod 0.4 mul 0.3 add setlinewidth
+  newpath 1 cx cy R i 3 mul sub 0.6 sub 0 360 arc stroke
+} for
+
+% Geometry: a square with both diagonals and an inscribed circle, the
+% circle must stay round and the square square (aspect ratio and skew)
+0 setgray 0.5 setlinewidth
+newpath 2 cx R sub cy R sub R 2 mul dup rect stroke
+newpath 2 cx R sub cy R sub moveto R 2 mul dup rlineto stroke
+newpath 2 cx R sub cy R add moveto R 2 mul R -2 mul rlineto stroke
+newpath 2 cx cy R 1 sub 0 360 arc stroke
+newpath 2 cx cy R 2 div 0 360 arc stroke
+
+% Checkerboard of 2 pt squares
+3 cx R sub /bx exch def
+cy R sub /by exch def
+0 1 31 {
+  /r exch def
+  0 1 31 {
+    /c exch def
+    r c add 2 mod 0 eq { bx c 2 mul add by r 2 mul add 2 2 rect fill } if
+  } for
+} for
+
+% Cross hatching, 0.4 pt lines every 3 pt in both diagonals
+gsave
+newpath 4 cx R sub cy R sub R 2 mul dup rect clip
+0.4 setlinewidth
+R -2 mul 3 R 2 mul {
+  /d exch def
+  newpath 4 cx d add R sub cy R sub moveto R 2 mul dup rlineto stroke
+  newpath 4 cx d add R add cy R sub moveto R -2 mul R 2 mul rlineto stroke
+} for
+grestore
+
+%
+% Below the job information: large solid areas
+%
+
+0 setgray
+7 F
+x0 176 moveto (Solid areas, check for light bands and streaks) show
+/bw W 2 sub 3 div def
+0 setgray x0 118 bw 50 rect fill
+0.5 setgray x0 bw add 1 add 118 bw 50 rect fill
+0.75 setgray x0 bw 2 mul add 2 add 118 bw 50 rect fill
+1 setgray 8 F
+x0 bw 2 div add 140 moveto (100% black) cshow
+x0 bw 1.5 mul add 1 add 140 moveto (50% black) cshow
+0 setgray
+x0 bw 2.5 mul add 2 add 140 moveto (25% black) cshow
+
+0 setgray 6 F
+x0 106 moveto (All steps distinct, lines even in both directions, gratings resolved, circle round, 4 pt text readable,) show
+x0 98 moveto (rulers in real size. Light streaks along the paper path: low toner or a dirty drum (laser). Light bands) show
+x0 90 moveto (across it: clogged nozzles or paper feed problems (inkjet). Gray background in white areas: toner or drum.) show
+
+showpage
+%%EOF

@@ -14,14 +14,24 @@
 % without losing quality.  The cm and inch rulers are not part of this
 % template, bannertopdf draws them in real size for the actual paper.
 %
-% Keep the area below y = 350 empty, bannertopdf writes the job and
-% printer information there, starting at x = 83.662, y = 335.
+% Reserved areas, keep them empty:
+%  - y = 188 to 352: bannertopdf writes the job and printer information
+%    there, in Courier 14 pt starting at x = 83.662, y = 335, 17 pt per
+%    line, at most 9 lines;
+%  - x < 80 and y < 80: the cm and inch rulers along the left and bottom
+%    edges of the imageable area.
+%
+% Above the job information: gray, color and line samples for color and
+% gamma correctness, and patterns for sharpness, color registration and
+% fine detail (missing lines there usually mean clogged inkjet nozzles).
+% Below it: large solid areas, which show horizontal banding.
 %
 
 << /PageSize [595.276 841.89] >> setpagedevice
 
 /buf 8 string def
 /F { /Helvetica findfont exch scalefont setfont } def		% size F -
+/FF { findfont exch scalefont setfont } def			% size /font FF -
 /cshow { dup stringwidth pop 2 div neg 0 rmoveto show } def	% (s) cshow -
 /rect {								% x y w h rect -
   4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath
@@ -33,24 +43,24 @@
 
 0 setgray
 0.4 setlinewidth
-28 F 297.638 770 moveto (Printer Test Page) cshow
+26 F 315 776 moveto (Printer Test Page) cshow
 
 %
 % Gray steps from 0% to 100% black, and a smooth gray ramp below them
 %
 
 7 F
-x0 720 moveto (Gray, % black) show
+x0 748 moveto (Gray, % black) show
 6 F
 /cw W 11 div def
 0 1 10 {
   /i exch def
   1 i 10 div sub setgray
-  x0 i cw mul add 680 cw 32 rect fill
+  x0 i cw mul add 718 cw 24 rect fill
   0 setgray
-  x0 i cw mul add cw 2 div add 672 moveto i 10 mul buf cvs cshow
+  x0 i cw mul add cw 2 div add 711 moveto i 10 mul buf cvs cshow
 } for
-newpath x0 680 W 32 rect stroke
+newpath x0 718 W 24 rect stroke
 
 /ramp {								% y h proc ramp -
   /proc exch def /h exch def /y exch def
@@ -63,14 +73,14 @@ newpath x0 680 W 32 rect stroke
   newpath x0 y W h rect stroke
 } def
 
-648 16 { 1 exch sub setgray } ramp
+692 12 { 1 exch sub setgray } ramp
 
 %
 % Solid process and RGB colors
 %
 
 7 F
-x0 631 moveto (Solid colors) show
+x0 680 moveto (Solid colors) show
 6 F
 /cw W 7 div def
 /j 0 def
@@ -82,50 +92,162 @@ x0 631 moveto (Solid colors) show
   [ { 0 1 0 setrgbcolor } (Green) ]
   [ { 0 0 1 setrgbcolor } (Blue) ] ] {
   aload pop /lbl exch def exec
-  x0 j cw mul add 592 cw 32 rect fill
+  x0 j cw mul add 654 cw 22 rect fill
   0 setgray
-  x0 j cw mul add cw 2 div add 583 moveto lbl cshow
+  x0 j cw mul add cw 2 div add 647 moveto lbl cshow
   /j j 1 add def
 } forall
 
 %
-% Color ramps, all hues and then cyan, magenta and yellow from 0% to 100%
+% Color ramps, all hues and then cyan, magenta, yellow and black from
+% 0% to 100%
 %
 
-558 16 { 1 1 sethsbcolor } ramp
-x0 W add 5 add 563 moveto (Hue) show
-542 10 { 0 0 0 setcmykcolor } ramp
-x0 W add 5 add 544 moveto (Cyan) show
-529 10 { 0 exch 0 0 setcmykcolor } ramp
-x0 W add 5 add 531 moveto (Magenta) show
-516 10 { 0 exch 0 exch 0 setcmykcolor } ramp
-x0 W add 5 add 518 moveto (Yellow) show
+627 12 { 1 1 sethsbcolor } ramp
+x0 W add 5 add 630 moveto (Hue) show
+613 10 { 0 0 0 setcmykcolor } ramp
+x0 W add 5 add 615 moveto (Cyan) show
+600 10 { 0 exch 0 0 setcmykcolor } ramp
+x0 W add 5 add 602 moveto (Magenta) show
+587 10 { 0 exch 0 exch 0 setcmykcolor } ramp
+x0 W add 5 add 589 moveto (Yellow) show
+574 10 { 0 0 0 4 -1 roll setcmykcolor } ramp
+x0 W add 5 add 576 moveto (Black) show
 
 %
-% Line widths and text sizes
+% CMYK patches: every mix of 0, 50 and 100% cyan, magenta and yellow,
+% then black from 10% to 100%
 %
 
 7 F
-x0 498 moveto (Line widths) show
+x0 563 moveto (CMYK mixes) show
+/cw W 36 div def
+/j 0 def
+/patch { x0 j cw mul add 545 cw 0.8 sub 14 rect fill /j j 1 add def } def
+[ 0 0.5 1 ] { /c exch def
+  [ 0 0.5 1 ] { /m exch def
+    [ 0 0.5 1 ] { /yy exch def
+      c m add yy add 0 gt { c m yy 0 setcmykcolor patch } if
+    } forall
+  } forall
+} forall
+1 1 10 { 10 div 0 0 0 4 -1 roll setcmykcolor patch } for
+
+%
+% Line widths, text sizes and font families
+%
+
+0 setgray
+7 F
+x0 533 moveto (Line widths) show
 6 F
-/y 486 def
-[ 0.25 0.5 1 2 ] {
+/y 523 def
+[ 0.1 0.25 0.5 1 2 3 ] {
   /lw exch def
   lw setlinewidth
   newpath x0 y moveto 180 0 rlineto stroke
   x0 185 add y 2 sub moveto lw buf cvs show ( pt) show
-  /y y 9 sub def
+  /y y 8 sub def
 } forall
 
 7 F
-320 498 moveto (Text sizes) show
-/y 484 def
-[ 12 10 8 6 ] {
+320 533 moveto (Text sizes and fonts) show
+/y 531 def
+[ 12 10 8 6 5 4 ] {
   /sz exch def
+  /y y sz 2 add sub def
   sz F
   320 y moveto (Aa Bb Cc 0123 - ) show sz buf cvs show ( pt) show
-  /y y sz 2 add sub def
 } forall
+/y y 9 sub def
+7 /Times-Roman FF 320 y moveto (Times: Aa Bb Cc 0123) show
+7 /Courier FF 430 y moveto (Courier: Aa Bb 0123) show
+
+%
+% Sharpness, color registration and fine detail, five 64 pt squares
+%
+
+0 setgray
+7 F
+x0 444 moveto (Sharpness, color registration and fine detail) show
+/R 32 def
+/cy 404 def
+/gap W 5 R 2 mul mul sub 4 div def
+/cx { R 2 mul gap add mul x0 add R add } def			% i cx x
+
+% Siemens star with 36 black spokes, its center shows the resolution
+0 1 35 {
+  10 mul /a exch def
+  newpath 0 cx cy moveto 0 cx cy R a a 5 add arc closepath fill
+} for
+
+% Concentric rings in black, cyan, magenta and yellow, they only stay
+% concentric if the colors are registered
+0 1 9 {
+  /i exch def
+  [ { 0 0 0 1 } { 1 0 0 0 } { 0 1 0 0 } { 0 0 1 0 } ] i 4 mod get exec setcmykcolor
+  i 3 mod 0.4 mul 0.3 add setlinewidth
+  newpath 1 cx cy R i 3 mul sub 0.6 sub 0 360 arc stroke
+} for
+
+% Hue wheel with a black star in the center
+0 1 71 {
+  /i exch def
+  i 72 div 1 1 sethsbcolor
+  newpath 2 cx cy moveto 2 cx cy R i 5 mul i 5 mul 5.5 add arc closepath fill
+} for
+0 setgray newpath
+0 1 13 {
+  /i exch def
+  i 2 mod 0 eq { R 0.45 mul } { R 0.2 mul } ifelse /r exch def
+  90 i 360 mul 14 div add /a exch def
+  2 cx a cos r mul add cy a sin r mul add
+  i 0 eq { moveto } { lineto } ifelse
+} for
+closepath fill
+
+% Checkerboard of 2 pt black squares
+3 cx R sub /bx exch def
+cy R sub /by exch def
+0 1 31 {
+  /r exch def
+  0 1 31 {
+    /c exch def
+    r c add 2 mod 0 eq { bx c 2 mul add by r 2 mul add 2 2 rect fill } if
+  } for
+} for
+
+% Magenta hatching, 0.4 pt lines every 3 pt
+gsave
+newpath 4 cx R sub cy R sub R 2 mul dup rect clip
+0 1 0 0 setcmykcolor 0.4 setlinewidth
+R -2 mul 3 R 2 mul {
+  /d exch def
+  newpath 4 cx d add R sub cy R sub moveto R 2 mul dup rlineto stroke
+} for
+grestore
+
+%
+% Below the job information: large solid areas, light horizontal bands
+% in them mean clogged nozzles or paper feed problems
+%
+
+0 setgray
+7 F
+x0 176 moveto (Solid areas, check for light horizontal bands) show
+/bw W 2 sub 3 div def
+0 0 0 1 setcmykcolor x0 118 bw 50 rect fill
+1 1 1 0 setcmykcolor x0 bw add 1 add 118 bw 50 rect fill
+0 0 0 0.5 setcmykcolor x0 bw 2 mul add 2 add 118 bw 50 rect fill
+1 setgray 8 F
+x0 bw 2 div add 140 moveto (100% black) cshow
+x0 bw 1.5 mul add 1 add 140 moveto (C+M+Y) cshow
+x0 bw 2.5 mul add 2 add 140 moveto (50% black) cshow
+
+0 setgray 6 F
+x0 106 moveto (All lines and patches complete, colors in the right order, no bands in ramps or solid areas,) show
+x0 98 moveto (sharp center of the star, rings concentric in every color, 4 pt text readable, rulers in real size.) show
+x0 90 moveto (Faint or missing lines in the checkerboard or hatching usually mean clogged inkjet nozzles.) show
 
 showpage
 %%EOF
