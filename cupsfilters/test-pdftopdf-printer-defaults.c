@@ -13,6 +13,12 @@
 // "/CFPage3" through cfFilterPDFToPDF() and checks the order of the pages
 // in the output, with 0 standing for a blank page inserted by pdftopdf.
 //
+// The media tests run a mixed-size document (A4, A3, A4, A4 landscape)
+// on printers with Letter+A4, A4+A3 or Letter+Ledger in their
+// "media-col-database", the first size being the default.  Without a requested page size every page keeps
+// its own size if the printer supports it, otherwise it goes on the
+// closest size the printer lists, in the orientation of the page.
+//
 // Copyright © 2026 by OpenPrinting.
 //
 // Licensed under Apache License v2.0.  See the file "LICENSE" for more
@@ -310,6 +316,246 @@ run_test(const test_case_t *test,	// I - Test case
 
 
 //
+// 'make_mixed_input()' - Create the mixed-size test document.
+//
+
+static int				// O - 1 on success, 0 on failure
+make_mixed_input(const char *filename)	// I - Output filename
+{
+  static const double sizes[4][2] =	// Page sizes: A4, A3, A4, A4 landscape
+  {
+    { 595.28, 841.89 },
+    { 841.89, 1190.55 },
+    { 595.28, 841.89 },
+    { 841.89, 595.28 }
+  };
+  pdfio_rect_t	media = { 0.0, 0.0, 595.28, 841.89 };
+					// Page rectangle
+  pdfio_file_t	*pdf;			// Output file
+  int		i;			// Looping var
+
+
+  if ((pdf = pdfioFileCreate(filename, "1.7", &media, &media, NULL, NULL)) == NULL)
+    return (0);
+
+  for (i = 0; i < 4; i ++)
+  {
+    pdfio_dict_t	*dict = pdfioDictCreate(pdf);
+					// Page dictionary
+    pdfio_stream_t	*st;		// Page content
+
+    media.x2 = sizes[i][0];
+    media.y2 = sizes[i][1];
+    pdfioDictSetRect(dict, "MediaBox", &media);
+    pdfioDictSetRect(dict, "CropBox", &media);
+
+    if ((st = pdfioFileCreatePage(pdf, dict)) == NULL)
+    {
+      pdfioFileClose(pdf);
+      return (0);
+    }
+
+    pdfioStreamPuts(st, "0 0 0 RG 2 w 100 100 200 200 re S\n");
+    pdfioStreamClose(st);
+  }
+
+  return (pdfioFileClose(pdf));
+}
+
+
+//
+// 'media_col()' - Create a "media-col" value.
+//
+
+static ipp_t *				// O - "media-col" collection
+media_col(const char *name,		// I - Size name
+          int        width,		// I - Width in 1/2540"
+          int        length)		// I - Length in 1/2540"
+{
+  ipp_t	*col = ippNew(),		// "media-col" collection
+	*size = ippNew();		// "media-size" collection
+
+
+  ippAddInteger(size, IPP_TAG_ZERO, IPP_TAG_INTEGER, "x-dimension", width);
+  ippAddInteger(size, IPP_TAG_ZERO, IPP_TAG_INTEGER, "y-dimension", length);
+  ippAddCollection(col, IPP_TAG_ZERO, "media-size", size);
+  ippAddString(col, IPP_TAG_ZERO, IPP_TAG_KEYWORD, "media-size-name", NULL, name);
+  ippAddInteger(col, IPP_TAG_ZERO, IPP_TAG_INTEGER, "media-left-margin", 423);
+  ippAddInteger(col, IPP_TAG_ZERO, IPP_TAG_INTEGER, "media-right-margin", 423);
+  ippAddInteger(col, IPP_TAG_ZERO, IPP_TAG_INTEGER, "media-top-margin", 423);
+  ippAddInteger(col, IPP_TAG_ZERO, IPP_TAG_INTEGER, "media-bottom-margin", 423);
+  ippDelete(size);
+
+  return (col);
+}
+
+
+//
+// 'media_printer_attributes()' - Create the printer attributes for the
+//                                media tests: two supported sizes, the
+//                                first one is the default.
+//
+
+static ipp_t *				// O - Printer attributes
+media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Letter+Ledger,
+					//     4 = A4+A3 with A4 in "media-col-ready",
+					//     5 = A4+A3 with A4 in "media-ready",
+					//     6 = A4+A3 with both in "media-col-ready"
+{
+  ipp_t			*attrs = ippNew(),
+					// Printer attributes
+			*col;		// "media-col" value
+  ipp_attribute_t	*db;		// "media-col-database"
+  static const struct
+  {
+    const char	*name;			// Size name
+    int		width,			// Width in 1/2540"
+		length;			// Length in 1/2540"
+  }			sizes[3][2] =	// Supported sizes per printer
+  {
+    { { "na_letter_8.5x11in", 21590, 27940 }, { "iso_a4_210x297mm", 21000, 29700 } },
+    { { "iso_a4_210x297mm", 21000, 29700 }, { "iso_a3_297x420mm", 29700, 42000 } },
+    { { "na_letter_8.5x11in", 21590, 27940 }, { "na_ledger_11x17in", 27940, 43180 } }
+  };
+  const char		*media[2];	// "media-supported" values
+  int			loaded = printer >= 4 ? printer : 0;
+					// Loaded paper case
+
+
+  if (loaded)
+    printer = 2;
+
+  printer --;
+  media[0] = sizes[printer][0].name;
+  media[1] = sizes[printer][1].name;
+
+  ippAddString(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-default", NULL, media[0]);
+  ippAddStrings(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-supported", 2, NULL, media);
+
+  col = media_col(media[0], sizes[printer][0].width, sizes[printer][0].length);
+  ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-default", col);
+  db = ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-database", col);
+  ippDelete(col);
+
+  col = media_col(media[1], sizes[printer][1].width, sizes[printer][1].length);
+  ippSetCollection(attrs, &db, 1, col);
+  ippDelete(col);
+
+  if (loaded == 5)
+  {
+    ippAddString(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-ready", NULL, media[0]);
+  }
+  else if (loaded)
+  {
+    col = media_col(media[0], sizes[printer][0].width, sizes[printer][0].length);
+    db  = ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-ready", col);
+    ippDelete(col);
+
+    if (loaded == 6)
+    {
+      col = media_col(media[1], sizes[printer][1].width, sizes[printer][1].length);
+      ippSetCollection(attrs, &db, 1, col);
+      ippDelete(col);
+    }
+  }
+
+  return (attrs);
+}
+
+
+//
+// 'run_media_test()' - Run cfFilterPDFToPDF() on the mixed-size document
+//                      and check the output page sizes.
+//
+
+static int				// O - 1 if passed, 0 if failed
+run_media_test(const char *name,	// I - Description
+               int        printer,	// I - Printer (0 = no attributes, see media_printer_attributes())
+               const char *option,	// I - Job option ("name=value") or NULL
+               const char *expected,	// I - Expected page sizes in points
+               const char *input,	// I - Input document
+               const char *output)	// I - Output document
+{
+  cf_filter_data_t	data;		// Filter data
+  int			infd,		// Input file
+			outfd,		// Output file
+			ret;		// Filter status
+  pdfio_file_t		*pdf;		// Output document
+  pdfio_rect_t		box;		// Output page media box
+  size_t		i;		// Looping var
+  char			got[256] = "";	// Page sizes in output order
+
+
+  memset(&data, 0, sizeof(data));
+
+  data.printer            = (char *)"test";
+  data.job_id             = 1;
+  data.job_user           = (char *)"user";
+  data.job_title          = (char *)"title";
+  data.copies             = 1;
+  data.content_type       = (char *)"application/pdf";
+  data.final_content_type = (char *)"image/urf";
+  data.printer_attrs      = printer ? media_printer_attributes(printer) : NULL;
+  data.back_pipe[0]       = data.back_pipe[1] = -1;
+  data.side_pipe[0]       = data.side_pipe[1] = -1;
+
+  if (option)
+  {
+    char	optname[256],		// Option name
+		*value;			// Option value
+
+    snprintf(optname, sizeof(optname), "%s", option);
+    if ((value = strchr(optname, '=')) != NULL)
+    {
+      *value++ = '\0';
+      data.num_options = cupsAddOption(optname, value, data.num_options, &data.options);
+    }
+  }
+
+  infd  = open(input, O_RDONLY);
+  outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+  ret = cfFilterPDFToPDF(infd, outfd, 1, &data, NULL);
+
+  close(infd);
+  close(outfd);
+  cupsFreeOptions(data.num_options, data.options);
+  ippDelete(data.printer_attrs);
+
+  if (ret)
+  {
+    printf("FAIL: %s: cfFilterPDFToPDF() returned %d\n", name, ret);
+    return (0);
+  }
+
+  if ((pdf = pdfioFileOpen(output, NULL, NULL, NULL, NULL)) == NULL)
+  {
+    printf("FAIL: %s: unable to open output\n", name);
+    return (0);
+  }
+
+  for (i = 0; i < pdfioFileGetNumPages(pdf); i ++)
+  {
+    if (!pdfioDictGetRect(pdfioObjGetDict(pdfioFileGetPage(pdf, i)), "MediaBox", &box))
+      memset(&box, 0, sizeof(box));
+
+    snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%.0fx%.0f", i ? "," : "", box.x2 - box.x1, box.y2 - box.y1);
+  }
+
+  pdfioFileClose(pdf);
+
+  if (strcmp(got, expected))
+  {
+    printf("FAIL: %s: expected page sizes %s, got %s\n", name, expected, got);
+    return (0);
+  }
+
+  printf("PASS: %s\n", name);
+  return (1);
+}
+
+
+//
 // 'main()' - Run the tests.
 //
 
@@ -380,6 +626,34 @@ main(void)
       if (!run_test(tests + i, input, output))
         failed ++;
     }
+  }
+
+  // Mixed page sizes: A4, A3, A4, A4 landscape...
+  if (!make_mixed_input(input))
+  {
+    puts("FAIL: unable to create the mixed-size test document");
+    failed ++;
+  }
+  else
+  {
+    if (!run_media_test("mixed sizes, Letter+A4 printer, no media", 1, NULL, "595x842,595x842,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, Letter+A4 printer, print-scaling=fit", 1, "print-scaling=fit", "595x842,595x842,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, Letter+A4 printer, media=na_letter_8.5x11in", 1, "media=na_letter_8.5x11in", "612x792,612x792,612x792,612x792", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, no printer attributes, no media", 0, NULL, "595x842,842x1191,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, no media", 2, NULL, "595x842,842x1191,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, Letter+Ledger printer, no media", 3, NULL, "612x792,792x1224,612x792,792x612", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 in media-col-ready", 4, NULL, "595x842,595x842,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 in media-ready", 5, NULL, "595x842,595x842,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 and A3 in media-col-ready", 6, NULL, "595x842,842x1191,595x842,842x595", input, output))
+      failed ++;
   }
 
   unlink(input);

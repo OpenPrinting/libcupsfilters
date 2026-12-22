@@ -34,22 +34,6 @@
 #include <cupsfilters/libcups2-private.h>
 
 
-typedef struct cf_size_s		// Media Size (cups_size_t of libcups2) @private@
-{
-  char		media[128];		// Media name to use
-  int		width,			// Width in hundredths of millimeters
-		length,			// Length in hundredths of
-					// millimeters
-		bottom,			// Bottom margin in hundredths of
-					// millimeters
-		left,			// Left margin in hundredths of
-					// millimeters
-		right,			// Right margin in hundredths of
-					// millimeters
-		top;			// Top margin in hundredths of millimeters
-} cf_size_t;
-
-
 char cf_get_printer_attributes_log[CF_GET_PRINTER_ATTRIBUTES_LOGSIZE];
 
 static void
