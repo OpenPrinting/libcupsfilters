@@ -426,11 +426,50 @@ page_larger_than_media(
 
 
 //
+// 'closer_size()' - Remember a size if it is closer to the page size than
+//                   the closest one so far.
+//
+
+static void
+closer_size(int size_width,		// I  - Size width, 1/2540"
+            int size_length,		// I  - Size length, 1/2540"
+            int width,			// I  - Page width, short side
+            int length,			// I  - Page length, long side
+            int *best_dist,		// IO - Distance of the closest size
+            int *best_width,		// IO - Closest size, short side
+            int *best_length)		// IO - Closest size, long side
+{
+  int	dist;				// Distance to the page size
+
+
+  if (size_width > size_length)
+  {
+    dist        = size_width;
+    size_width  = size_length;
+    size_length = dist;
+  }
+
+  if (size_width <= 0)
+    return;
+
+  dist = abs(size_width - width) + abs(size_length - length);
+  if (dist < *best_dist)
+  {
+    *best_dist   = dist;
+    *best_width  = size_width;
+    *best_length = size_length;
+  }
+}
+
+
+//
 // 'page_media_for_printer()' - Pick the output media for a page when no
 //                              page size is requested: the page's own
-//                              size if the printer supports it, otherwise
-//                              the closest size the printer lists, in the
-//                              orientation of the page.
+//                              size if the printer has it, otherwise the
+//                              closest size it has, in the orientation of
+//                              the page.  The paper loaded in the printer
+//                              counts, the supported sizes only if the
+//                              printer does not report its loaded paper.
 //
 
 static bool				// O - `true` if the media got replaced
@@ -443,12 +482,16 @@ page_media_for_printer(
 		length,			// Page length, long side, 1/2540"
 		found_width,		// Supported size found by search
 		found_length,
-		size_width,		// Size from the printer's list
-		size_length,
-		dist,			// Distance to the page size
 		best_dist = INT_MAX,	// Distance of the closest size
 		best_width = 0,		// Closest size
 		best_length = 0;
+  int		i,			// Looping var
+		count;			// Number of values
+  ipp_attribute_t *attr,		// "media-col-ready"/"media-ready"
+		*x_dim,			// "x-dimension"
+		*y_dim;			// "y-dimension"
+  ipp_t		*media_size;		// "media-size" collection
+  pwg_media_t	*pwg;			// PWG media size
   cups_array_t	*sizes = NULL;		// Sizes the printer lists
   cf_size_t	*size;			// Current size
 
@@ -460,38 +503,47 @@ page_media_for_printer(
   width     = (int)((landscape ? media->y2 - media->y1 : media->x2 - media->x1) * 2540.0 / 72.0 + 0.5);
   length    = (int)((landscape ? media->x2 - media->x1 : media->y2 - media->y1) * 2540.0 / 72.0 + 0.5);
 
-  found_width  = width;
-  found_length = length;
-  cfGenerateSizes(printer_attrs, CF_GEN_SIZES_SEARCH, NULL, NULL,
-		  &found_width, &found_length, NULL, NULL, NULL, NULL,
-		  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-  if (found_width > 0 && found_length > 0)
-    return (false);
-
-  cfGenerateSizes(printer_attrs, CF_GEN_SIZES_DEFAULT, &sizes, NULL,
-		  NULL, NULL, NULL, NULL, NULL, NULL,
-		  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-
-  for (size = (cf_size_t *)cupsArrayGetFirst(sizes); size; size = (cf_size_t *)cupsArrayGetNext(sizes))
+  if ((attr = ippFindAttribute(printer_attrs, "media-col-ready", IPP_TAG_BEGIN_COLLECTION)) != NULL)
   {
-    size_width  = size->width < size->length ? size->width : size->length;
-    size_length = size->width < size->length ? size->length : size->width;
-    if (size_width <= 0)
-      continue;
-
-    dist = abs(size_width - width) + abs(size_length - length);
-    if (dist < best_dist)
+    for (i = 0, count = ippGetCount(attr); i < count; i ++)
     {
-      best_dist   = dist;
-      best_width  = size_width;
-      best_length = size_length;
+      media_size = ippGetCollection(ippFindAttribute(ippGetCollection(attr, i), "media-size", IPP_TAG_BEGIN_COLLECTION), 0);
+      x_dim      = ippFindAttribute(media_size, "x-dimension", IPP_TAG_INTEGER);
+      y_dim      = ippFindAttribute(media_size, "y-dimension", IPP_TAG_INTEGER);
+      if (x_dim && y_dim)
+	closer_size(ippGetInteger(x_dim, 0), ippGetInteger(y_dim, 0), width, length, &best_dist, &best_width, &best_length);
     }
   }
 
-  cupsArrayDelete(sizes);
+  if ((attr = ippFindAttribute(printer_attrs, "media-ready", IPP_TAG_ZERO)) != NULL)
+  {
+    for (i = 0, count = ippGetCount(attr); i < count; i ++)
+      if ((pwg = pwgMediaForPWG(ippGetString(attr, i, NULL))) != NULL)
+	closer_size(pwg->width, pwg->length, width, length, &best_dist, &best_width, &best_length);
+  }
 
-  // The search above does not look at "media-supported", so a page within
-  // 2pt of a listed size is supported, too...
+  if (best_dist == INT_MAX)
+  {
+    found_width  = width;
+    found_length = length;
+    cfGenerateSizes(printer_attrs, CF_GEN_SIZES_SEARCH, NULL, NULL,
+		    &found_width, &found_length, NULL, NULL, NULL, NULL,
+		    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    if (found_width > 0 && found_length > 0)
+      return (false);
+
+    cfGenerateSizes(printer_attrs, CF_GEN_SIZES_DEFAULT, &sizes, NULL,
+		    NULL, NULL, NULL, NULL, NULL, NULL,
+		    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+    for (size = (cf_size_t *)cupsArrayGetFirst(sizes); size; size = (cf_size_t *)cupsArrayGetNext(sizes))
+      closer_size(size->width, size->length, width, length, &best_dist, &best_width, &best_length);
+
+    cupsArrayDelete(sizes);
+  }
+
+  // A page within 2pt of a size counts as that size (the search above does
+  // not look at "media-supported")...
   if (best_dist == INT_MAX ||
       (abs(best_width - width) < 70 && abs(best_length - length) < 70))
     return (false);
