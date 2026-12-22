@@ -121,6 +121,7 @@ check_SCRIPTS = \
 	cupsfilters/test-fontembed.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-image-png-alpha.sh \
+	cupsfilters/test-image-jxl-icc.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
 	cupsfilters/test-pdftopdf-print-scaling-auto.sh \
@@ -241,6 +242,7 @@ TESTS = \
 	cupsfilters/test-fontembed.sh \
 	cupsfilters/test-image-jpeg-no-app-marker.sh \
 	cupsfilters/test-image-png-alpha.sh \
+	cupsfilters/test-image-jxl-icc.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none.sh \
 	cupsfilters/test-pdftopdf-print-scaling-none-landscape.sh \
 	cupsfilters/test-pdftopdf-print-scaling-auto.sh \
@@ -741,6 +743,7 @@ EXTRA_DIST += cupsfilters/test-pdftopdf-split-content-streams.c
 EXTRA_DIST += cupsfilters/test-bannertopdf-unicode.c
 EXTRA_DIST += cupsfilters/test-ghostscript-ocr.c
 EXTRA_DIST += cupsfilters/test-image-tiff-scanline.c
+EXTRA_DIST += cupsfilters/test-image-jxl-icc.c
 EXTRA_DIST += cupsfilters/test-image-jpeg-exif-orientation.c
 # Generated deterministic lorem text for texttopdf tests.  Only needed by
 # "make check"; gen-lorem-text cannot be run on the build host when cross

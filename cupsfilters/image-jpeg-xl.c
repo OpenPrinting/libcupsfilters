@@ -25,6 +25,8 @@
 #include "image-jpeg-xl-private.h"
 #include <jxl/decode.h>
 #include <jxl/types.h>
+#include <jxl/encode.h>
+#include <jxl/version.h>
 #include <stdlib.h>
 #include <string.h>
 #include <inttypes.h>  // For PRIu64 
@@ -100,7 +102,8 @@ _cfImageReadJPEGXL( cf_image_t      *img,
     return 1;
   }
 
-  status = JxlDecoderSubscribeEvents(dec, JXL_DEC_BASIC_INFO | JXL_DEC_FULL_IMAGE);
+  status = JxlDecoderSubscribeEvents(dec, JXL_DEC_BASIC_INFO |
+				     JXL_DEC_COLOR_ENCODING | JXL_DEC_FULL_IMAGE);
   if (status != JXL_DEC_SUCCESS)
   {
     JxlDecoderDestroy(dec);
@@ -218,6 +221,22 @@ _cfImageReadJPEGXL( cf_image_t      *img,
   //
   
   status = JxlDecoderProcessInput(dec);
+  if (status == JXL_DEC_COLOR_ENCODING)
+  {
+    //
+    // Without this libjxl hands out linear sRGB for an image with an ICC
+    // profile it cannot describe natively (AdobeRGB for example), which
+    // is taken as gamma encoded here and comes out far too dark.
+    //
+    JxlColorEncoding srgb;
+    JxlColorEncodingSetToSRGB(&srgb, info.num_color_channels == 1);
+#if JPEGXL_MAJOR_VERSION > 0 || JPEGXL_MINOR_VERSION >= 9
+    JxlDecoderSetOutputColorProfile(dec, &srgb, NULL, 0);
+#else
+    JxlDecoderSetPreferredColorProfile(dec, &srgb);
+#endif
+    status = JxlDecoderProcessInput(dec);
+  }
   if (status != JXL_DEC_FULL_IMAGE)
   {
     free(pixels);
