@@ -397,7 +397,10 @@ media_col(const char *name,		// I - Size name
 //
 
 static ipp_t *				// O - Printer attributes
-media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Letter+Ledger
+media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Letter+Ledger,
+					//     4 = A4+A3 with A4 in "media-col-ready",
+					//     5 = A4+A3 with A4 in "media-ready",
+					//     6 = A4+A3 with both in "media-col-ready"
 {
   ipp_t			*attrs = ippNew(),
 					// Printer attributes
@@ -415,7 +418,12 @@ media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Lette
     { { "na_letter_8.5x11in", 21590, 27940 }, { "na_ledger_11x17in", 27940, 43180 } }
   };
   const char		*media[2];	// "media-supported" values
+  int			loaded = printer >= 4 ? printer : 0;
+					// Loaded paper case
 
+
+  if (loaded)
+    printer = 2;
 
   printer --;
   media[0] = sizes[printer][0].name;
@@ -432,6 +440,24 @@ media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Lette
   col = media_col(media[1], sizes[printer][1].width, sizes[printer][1].length);
   ippSetCollection(attrs, &db, 1, col);
   ippDelete(col);
+
+  if (loaded == 5)
+  {
+    ippAddString(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-ready", NULL, media[0]);
+  }
+  else if (loaded)
+  {
+    col = media_col(media[0], sizes[printer][0].width, sizes[printer][0].length);
+    db  = ippAddCollection(attrs, IPP_TAG_PRINTER, "media-col-ready", col);
+    ippDelete(col);
+
+    if (loaded == 6)
+    {
+      col = media_col(media[1], sizes[printer][1].width, sizes[printer][1].length);
+      ippSetCollection(attrs, &db, 1, col);
+      ippDelete(col);
+    }
+  }
 
   return (attrs);
 }
@@ -621,6 +647,12 @@ main(void)
     if (!run_media_test("mixed sizes, A4+A3 printer, no media", 2, NULL, "595x842,842x1191,595x842,842x595", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, Letter+Ledger printer, no media", 3, NULL, "612x792,792x1224,612x792,792x612", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 in media-col-ready", 4, NULL, "595x842,595x842,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 in media-ready", 5, NULL, "595x842,595x842,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 and A3 in media-col-ready", 6, NULL, "595x842,842x1191,595x842,842x595", input, output))
       failed ++;
   }
 
