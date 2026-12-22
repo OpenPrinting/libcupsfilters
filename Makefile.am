@@ -174,6 +174,7 @@ check_PROGRAMS = \
 	test-ieee1284-normalize \
 	test-raster-color-mode \
 	test-rgb-separation \
+	test-image-rgbadjust \
 	test-cmyk-api \
 	test-ipp-media-sizes \
 	test-filter-allocation \
@@ -206,6 +207,7 @@ TESTS = \
 	test-ieee1284-normalize \
 	test-raster-color-mode \
 	test-rgb-separation \
+	test-image-rgbadjust \
 	test-cmyk-api \
 	test-ipp-media-sizes \
 	test-filter-allocation \
@@ -467,6 +469,15 @@ test_raster_color_mode_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_raster_color_mode_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_image_rgbadjust_SOURCES = \
+	cupsfilters/test-image-rgbadjust.c
+test_image_rgbadjust_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_image_rgbadjust_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 

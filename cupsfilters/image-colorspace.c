@@ -495,6 +495,7 @@ cfImageRGBAdjust(cf_ib_t   *pixels,	// IO - Input/output pixels
 		 int       hue)		// I - Color hue (degrees)
 {
   int			i, j, k;	// Looping vars
+  int			r, g, b;	// Original pixel values
   float			mat[3][3];	// Color adjustment matrix
   static int		last_sat = 100,	// Last saturation used
 			last_hue = 0;	// Last hue used
@@ -544,9 +545,13 @@ cfImageRGBAdjust(cf_ib_t   *pixels,	// IO - Input/output pixels
 
   while (count > 0)
   {
-    i = lut[0][0][pixels[0]] +
-        lut[1][0][pixels[1]] +
-        lut[2][0][pixels[2]];
+    r = pixels[0];
+    g = pixels[1];
+    b = pixels[2];
+
+    i = lut[0][0][r] +
+        lut[1][0][g] +
+        lut[2][0][b];
     if (i < 0)
       pixels[0] = 0;
     else if (i > 255)
@@ -554,9 +559,9 @@ cfImageRGBAdjust(cf_ib_t   *pixels,	// IO - Input/output pixels
     else
       pixels[0] = i;
 
-    i = lut[0][1][pixels[0]] +
-        lut[1][1][pixels[1]] +
-        lut[2][1][pixels[2]];
+    i = lut[0][1][r] +
+        lut[1][1][g] +
+        lut[2][1][b];
     if (i < 0)
       pixels[1] = 0;
     else if (i > 255)
@@ -564,9 +569,9 @@ cfImageRGBAdjust(cf_ib_t   *pixels,	// IO - Input/output pixels
     else
       pixels[1] = i;
 
-    i = lut[0][2][pixels[0]] +
-        lut[1][2][pixels[1]] +
-        lut[2][2][pixels[2]];
+    i = lut[0][2][r] +
+        lut[1][2][g] +
+        lut[2][2][b];
     if (i < 0)
       pixels[2] = 0;
     else if (i > 255)
