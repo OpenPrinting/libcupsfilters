@@ -1820,7 +1820,7 @@ copy_image_rows(cups_raster_t *raster,           // I - CUPS raster output
 // 'write_page_image()' - bridge between PDF rendering tool and CUPS raster Output
 //
 
-static void			
+static int						// O - 0 on success, 1 on error
 write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
                  pdftoraster_doc_t *doc,		// I - Document about attributes
                  int pageNo,				// I - page Number to Output
@@ -1848,11 +1848,11 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
                                    "pdftoraster: Unable to create temporary file: %s",
                                    strerror(errno));
-    return;
+    return (1);
   }
   close(fd_img); // We just need the filename
  
-  int ret = 0;		// exit status
+  int ret = 65536;	// exit status, default to error
   pid_t pid = fork();	// child process
 
   if (pid == -1)	// fork failed
@@ -1860,7 +1860,7 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
                                    "Failed to fork process for pdftoppm");
     unlink(img_path);
-    return;
+    return (1);
   }
 
   if (pid == 0)
@@ -1930,8 +1930,6 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     int wstatus;
     pid_t wpid;
 
-    int ret = 65536; // Default to error
-
     while (pid > 0)
     {
       if ((wpid = wait(&wstatus)) < 0)
@@ -1975,7 +1973,8 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
   if (ret != 0)
   {
     unlink(img_path);
-    return;
+    // A canceled job is not an error
+    return (iscanceled && iscanceled(icd) ? 0 : 1);
   }
 
   // Read image file
@@ -1985,7 +1984,7 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
                                    "Failed to open image file: %s", img_path);
     unlink(img_path);
-    return;
+    return (1);
   }
 
   unsigned int width, height, maxval;
@@ -1998,7 +1997,7 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
                                    "Invalid PNM header in %s", img_path);
     fclose(img);
     unlink(img_path);
-    return;
+    return (1);
   }
 
   // Verify dimensions match expected
@@ -2034,7 +2033,7 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
   {
     if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
                                    "Failed to read image data from %s", img_path);
-    return;
+    return (1);
   }
 
   // PBM sets a bit for black, PGM/PPM use 255 for white
@@ -2059,7 +2058,7 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
       if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
                                      "Failed to allocate padded image buffer");
       free(colordata);
-      return;
+      return (1);
     }
     memset(padded, white, (size_t)rowsize * height);
     for (unsigned int y = 0; y < height; y ++)
@@ -2077,7 +2076,7 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
                                    "Failed to allocate blank row");
     free(colordata);
-    return;
+    return (1);
   }
 
   // Allocate line buffer if needed
@@ -2090,7 +2089,7 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
                                      "Failed to allocate line buffer");
       free(colordata);
       free(blank);
-      return;
+      return (1);
     }
   }
 
@@ -2107,6 +2106,8 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
   free(blank);
   if (lineBuf) 
     free(lineBuf);
+
+  return (0);
 }
 
 //
@@ -2393,9 +2394,8 @@ out_page(pdftoraster_doc_t *doc,		// I - conversion attributes
   }
 
   // write page image
-  write_page_image(raster, doc, pageNo, convert, overspray_factor,
-                   iscanceled, icd);
-  return (0);
+  return (write_page_image(raster, doc, pageNo, convert, overspray_factor,
+                           iscanceled, icd));
 }
 
 static int
