@@ -51,17 +51,18 @@ CHECKER="${WORKDIR}/check"
 "${CHECKER}" make "${WORKDIR}/normal.pdf" 0 0 842 595
 "${CHECKER}" make "${WORKDIR}/swapped.pdf" 842 595 0 0
 "${CHECKER}" make "${WORKDIR}/empty.pdf" 0 0 0 595
+"${CHECKER}" make "${WORKDIR}/offset.pdf" 100 200 942 795
 
 CASES="${WORKDIR}/cases.txt"
 : > "${CASES}"
-for kind in normal swapped empty; do
+for kind in normal swapped empty offset; do
   printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tpage-box-user\t%s\t1\tmedia-size=letter print-scaling=auto\tpdftopdf\n' \
     "${WORKDIR}/${kind}.pdf" "${WORKDIR}/${kind}.out.pdf" "${kind}" >> "${CASES}"
 done
 
 "${TESTFILTERS}" "${CASES}"
 
-for kind in normal swapped empty; do
+for kind in normal swapped empty offset; do
   if [[ ! -s "${WORKDIR}/${kind}.out.pdf" ]]; then
     echo "${kind}: pdftopdf produced no output" >&2
     exit 1
@@ -71,10 +72,12 @@ done
 normal="$("${CHECKER}" box "${WORKDIR}/normal.out.pdf" 842 595)"
 swapped="$("${CHECKER}" box "${WORKDIR}/swapped.out.pdf" 842 595)"
 empty="$("${CHECKER}" box "${WORKDIR}/empty.out.pdf" 612 792)"
+offset="$("${CHECKER}" box "${WORKDIR}/offset.out.pdf" 842 595 100 200)"
 
 echo "normal page placed on:  ${normal}"
 echo "swapped page placed on: ${swapped}"
 echo "empty page placed on:   ${empty}"
+echo "offset page placed on:  ${offset}"
 
 # The swapped page must land on the same rectangle as the normal one, to
 # within half a point.
@@ -83,6 +86,15 @@ awk -v p="${normal}" -v s="${swapped}" 'BEGIN {
   for (i = 1; i <= 4; i ++) {
     d = a[i] - b[i]; if (d < 0) d = -d;
     if (d > 0.5) { print "page with swapped MediaBox corners is not placed like the normal page" > "/dev/stderr"; exit 1 }
+  }
+}'
+
+# So must the page whose boxes do not start at (0,0).
+awk -v p="${normal}" -v o="${offset}" 'BEGIN {
+  split(p, a, " "); split(o, b, " ");
+  for (i = 1; i <= 4; i ++) {
+    d = a[i] - b[i]; if (d < 0) d = -d;
+    if (d > 0.5) { print "page with a MediaBox away from the origin is not placed like the normal page" > "/dev/stderr"; exit 1 }
   }
 }'
 

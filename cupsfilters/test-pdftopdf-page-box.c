@@ -11,12 +11,13 @@
 //       top-left corner of that box.  The content itself contains no "cm"
 //       operator.
 //
-//   test-pdftopdf-page-box box OUTPUT.pdf WIDTH HEIGHT
+//   test-pdftopdf-page-box box OUTPUT.pdf WIDTH HEIGHT [X Y]
 //       Print the rectangle "x0 y0 x1 y1" that pdftopdf's OUTPUT.pdf places
 //       a WIDTH x HEIGHT input page on: the corners of the input page
 //       mapped through the "cm" operators that are in effect where the
 //       input page's content starts on the first output page (the first
-//       "BT" or "Do" operator).
+//       "BT" or "Do" operator).  X and Y give the lower-left corner of
+//       the input page, (0,0) by default.
 //
 // Copyright © 2026 by OpenPrinting
 //
@@ -133,7 +134,9 @@ concat(double       ctm[6],		// IO - Current transformation matrix
 static int				// O - Exit status
 print_box(const char *filename,		// I - pdftopdf output
           double     width,		// I - Input page width
-          double     height)		// I - Input page height
+          double     height,		// I - Input page height
+          double     left,		// I - Input page left
+          double     bottom)		// I - Input page bottom
 {
   pdfio_file_t	*pdf;			// Output file
   pdfio_obj_t	*page;			// First page
@@ -264,10 +267,10 @@ print_box(const char *filename,		// I - pdftopdf output
     return (1);
   }
 
-  corners[0][0] = 0.0;   corners[0][1] = 0.0;
-  corners[1][0] = width; corners[1][1] = 0.0;
-  corners[2][0] = 0.0;   corners[2][1] = height;
-  corners[3][0] = width; corners[3][1] = height;
+  corners[0][0] = left;         corners[0][1] = bottom;
+  corners[1][0] = left + width; corners[1][1] = bottom;
+  corners[2][0] = left;         corners[2][1] = bottom + height;
+  corners[3][0] = left + width; corners[3][1] = bottom + height;
 
   x0 = y0 = 1.0e9;
   x1 = y1 = -1.0e9;
@@ -303,10 +306,12 @@ main(int  argc,				// I - Number of command-line args
 {
   if (argc == 7 && !strcmp(argv[1], "make"))
     return (make_input(argv[2], atof(argv[3]), atof(argv[4]), atof(argv[5]), atof(argv[6])));
-  else if (argc == 5 && !strcmp(argv[1], "box"))
-    return (print_box(argv[2], atof(argv[3]), atof(argv[4])));
+  else if ((argc == 5 || argc == 7) && !strcmp(argv[1], "box"))
+    return (print_box(argv[2], atof(argv[3]), atof(argv[4]),
+                      argc == 7 ? atof(argv[5]) : 0.0,
+                      argc == 7 ? atof(argv[6]) : 0.0));
 
   fprintf(stderr, "Usage: %s make INPUT.pdf X1 Y1 X2 Y2\n"
-                  "       %s box OUTPUT.pdf WIDTH HEIGHT\n", argv[0], argv[0]);
+                  "       %s box OUTPUT.pdf WIDTH HEIGHT [X Y]\n", argv[0], argv[0]);
   return (1);
 }
