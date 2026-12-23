@@ -126,7 +126,9 @@ write_pwg(const char          *path,
 static int
 run_pwgtopdf(const char *pwg_path,
              const char *pdf_path,
-             const char *profile_path)
+             const char *profile_path,
+             const char *intent,
+             ipp_t      *printer_attrs)
 {
   cf_filter_data_t data;
   cf_filter_out_format_t outformat = CF_FILTER_OUT_FORMAT_PDF;
@@ -148,12 +150,16 @@ run_pwgtopdf(const char *pwg_path,
 
   if (profile_path)
     num_options = cupsAddOption("profile", profile_path, num_options, &options);
+  if (intent)
+    num_options = cupsAddOption("print-rendering-intent", intent, num_options,
+                                &options);
 
   memset(&data, 0, sizeof(data));
   data.content_type = (char *)"image/pwg-raster";
   data.final_content_type = (char *)"application/pdf";
   data.num_options = num_options;
   data.options = options;
+  data.printer_attrs = printer_attrs;
 
   // cfFilterPWGToPDF() closes both infd and outfd on exit.
   status = cfFilterPWGToPDF(infd, outfd, 1, &data, &outformat);
@@ -379,7 +385,7 @@ test_pdf_case(const char          *name,
               const char          *expected_alt)
 {
   if (write_pwg(pwg_path, pages, npages, size, size) != 0 ||
-      run_pwgtopdf(pwg_path, pdf_path, profile_path) != 0)
+      run_pwgtopdf(pwg_path, pdf_path, profile_path, NULL, NULL) != 0)
   {
     fprintf(stderr, "%s: cfFilterPWGToPDF failed\n", name);
     return 1;
@@ -464,7 +470,7 @@ test_empty_input(const char *pwg_path, const char *pdf_path)
   struct stat st;
 
   if (write_pwg(pwg_path, NULL, 0, 0, 0) != 0 ||
-      run_pwgtopdf(pwg_path, pdf_path, NULL) != 0 ||
+      run_pwgtopdf(pwg_path, pdf_path, NULL, NULL, NULL) != 0 ||
       stat(pdf_path, &st) != 0 || st.st_size != 0)
   {
     fprintf(stderr, "test_empty_input: expected 0 status and 0-byte PDF\n");
@@ -472,6 +478,67 @@ test_empty_input(const char *pwg_path, const char *pdf_path)
   }
 
   return 0;
+}
+
+
+static int
+test_render_intent(const char *pwg_path,
+                   const char *pdf_path,
+                   const char *requested,
+                   const char *printer_default,
+                   const char *expected)
+{
+  // "relative" is left out so that the "Relative" intent of the input
+  // raster header is not supported and the printer default is used.
+  static const char * const supported[] = {
+    "auto", "perceptual", "relative-bpc", "saturation"
+  };
+  static const cups_cspace_t pages[] = { CUPS_CSPACE_SRGB };
+  ipp_t *attrs = ippNew();
+  pdfio_file_t *pdf = NULL;
+  pdfio_obj_t *page, *img;
+  pdfio_dict_t *pdict, *res, *xobj, *idict;
+  const char *intent = NULL;
+  int pdf_errors = 0;
+  int rc = 1;
+
+  ippAddStrings(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+                "print-rendering-intent-supported",
+                (int)(sizeof(supported) / sizeof(supported[0])), NULL,
+                supported);
+  ippAddString(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+               "print-rendering-intent-default", NULL, printer_default);
+
+  if (write_pwg(pwg_path, pages, 1, 8, 8) != 0 ||
+      run_pwgtopdf(pwg_path, pdf_path, NULL, requested, attrs) != 0)
+  {
+    fprintf(stderr, "render_intent: cfFilterPWGToPDF failed\n");
+    goto done;
+  }
+
+  if ((pdf = pdfioFileOpen(pdf_path, NULL, NULL, pdf_error_cb,
+                           &pdf_errors)) != NULL &&
+      (page = pdfioFileGetPage(pdf, 0)) != NULL &&
+      (pdict = pdfioObjGetDict(page)) != NULL &&
+      (res = pdfioDictGetDict(pdict, "Resources")) != NULL &&
+      (xobj = pdfioDictGetDict(res, "XObject")) != NULL &&
+      (img = pdfioDictGetObj(xobj, "I")) != NULL &&
+      (idict = pdfioObjGetDict(img)) != NULL)
+    intent = pdfioDictGetName(idict, "Intent");
+
+  if (intent && !strcmp(intent, expected))
+    rc = 0;
+  else
+    fprintf(stderr, "render_intent: requested %s, printer default %s, "
+            "expected /Intent /%s, got %s\n",
+            requested ? requested : "(none)", printer_default, expected,
+            intent ? intent : "(none)");
+
+done:
+  if (pdf)
+    pdfioFileClose(pdf);
+  ippDelete(attrs);
+  return rc;
 }
 
 
@@ -515,6 +582,12 @@ main(void)
                           mixed3, 3, 32, NULL, 3.0, "DeviceRGB");
   status |= test_pipe_streaming(pwg_path, pdf_path);
   status |= test_empty_input(pwg_path, pdf_path);
+  status |= test_render_intent(pwg_path, pdf_path, "relative-bpc",
+                               "perceptual", "RelativeColorimetric");
+  status |= test_render_intent(pwg_path, pdf_path, NULL, "saturation",
+                               "Saturation");
+  status |= test_render_intent(pwg_path, pdf_path, NULL, "relative-bpc",
+                               "RelativeColorimetric");
 
   if (save_icc_profile(icc_path, cmsCreate_sRGBProfile()) != 0 ||
       test_pdf_case("explicit_srgb_profile", pwg_path, pdf_path,
@@ -533,7 +606,7 @@ main(void)
 
   if (save_icc_profile(icc_path, cmsCreateLab4Profile(NULL)) != 0 ||
       write_pwg(pwg_path, srgb3, 1, 8, 8) != 0 ||
-      run_pwgtopdf(pwg_path, pdf_path, icc_path) == 0)
+      run_pwgtopdf(pwg_path, pdf_path, icc_path, NULL, NULL) == 0)
   {
     fprintf(stderr, "unsupported_profile_cleanup: expected error for Lab profile\n");
     status = 1;
