@@ -935,6 +935,47 @@ cfGetBackSideOrientation(cf_filter_data_t *data) // I - Filter data
 }
 
 //
+// Rendering intents as IPP "print-rendering-intent" keywords and as
+// cupsRenderingIntent raster header names.
+//
+
+typedef struct cf_ri_name_s
+{
+  const char *keyword,                    // IPP keyword
+	     *name;                       // Raster header name
+} cf_ri_name_t;
+
+static const cf_ri_name_t ri_names[] =
+{
+  { "absolute",     "Absolute" },
+  { "auto",         "Automatic" },
+  { "perceptual",   "Perceptual" },
+  { "relative",     "Relative" },
+  { "relative-bpc", "RelativeBpc" },
+  { "saturation",   "Saturation" }
+};
+
+
+//
+// 'ri_lookup()' - Find a rendering intent by IPP keyword or header name.
+//
+
+static const cf_ri_name_t *               // O - Table entry or NULL
+ri_lookup(const char *val)                // I - Keyword or header name
+{
+  size_t i;
+
+
+  for (i = 0; i < sizeof(ri_names) / sizeof(ri_names[0]); i ++)
+    if (!strcasecmp(val, ri_names[i].keyword) ||
+	!strcasecmp(val, ri_names[i].name))
+      return (&ri_names[i]);
+
+  return (NULL);
+}
+
+
+//
 // 'cfGetPrintRenderIntent()' - Get the print rendering intent from job attributes and printer attributes. 
 //
 
@@ -948,6 +989,7 @@ cfGetPrintRenderIntent(cf_filter_data_t *data,    // I - Filter data
   cups_option_t 	*options = NULL;
   ipp_t 		*printer_attrs = data->printer_attrs;
   ipp_attribute_t 	*ipp_attr;
+  const cf_ri_name_t	*entry;
   cf_logfunc_t 	        log = data->logfunc;
   void                  *ld = data->logdata;
   int 			i;
@@ -962,19 +1004,8 @@ cfGetPrintRenderIntent(cf_filter_data_t *data,    // I - Filter data
       (val = cupsGetOption("RenderingIntent", num_options,
 			   options)) != NULL)
   {
-    if (!strcasecmp(val, "absolute"))
-      snprintf(ri, ri_len, "%s", "Absolute");
-    else if (!strcasecmp(val, "auto") || !strcasecmp(val, "automatic"))
-      snprintf(ri, ri_len, "%s", "Automatic");
-    else if (!strcasecmp(val, "perceptual"))
-      snprintf(ri, ri_len, "%s", "Perceptual");
-    else if (!strcasecmp(val, "relative"))
-      snprintf(ri, ri_len, "%s", "Relative");
-    else if (!strcasecmp(val, "relative-bpc") ||
-	     !strcasecmp(val, "relativebpc"))
-      snprintf(ri, ri_len, "%s", "RelativeBpc");
-    else if (!strcasecmp(val, "saturation"))
-      snprintf(ri, ri_len, "%s", "Saturation");
+    if ((entry = ri_lookup(val)) != NULL)
+      snprintf(ri, ri_len, "%s", entry->name);
   }
 
   if ((ipp_attr = ippFindAttribute(printer_attrs,
@@ -984,6 +1015,9 @@ cfGetPrintRenderIntent(cf_filter_data_t *data,    // I - Filter data
     int autoRender = 0;
     int count;
 
+    // The printer lists IPP keywords, but ri holds a header name
+    entry = ri[0] != '\0' ? ri_lookup(ri) : NULL;
+
     if ((count = ippGetCount(ipp_attr)) > 0)
     {
       for (i = 0; i < count; i ++)
@@ -992,9 +1026,9 @@ cfGetPrintRenderIntent(cf_filter_data_t *data,    // I - Filter data
 	if (!temp)
 	  continue;
 	if (!strcasecmp(temp, "auto")) autoRender = 1;
-	if (ri[0] != '\0')
+	if (entry)
 	  // User has supplied a setting
-	  if (!strcasecmp(ri, temp))
+	  if (!strcasecmp(entry->keyword, temp))
 	    break;
       }
       if (ri[0] != '\0' && i == count)
@@ -1013,9 +1047,10 @@ cfGetPrintRenderIntent(cf_filter_data_t *data,    // I - Filter data
 					 "print-rendering-intent-default",
 					 IPP_TAG_KEYWORD)) != NULL &&
 	    (def = ippGetString(ipp_attr, 0, NULL)) != NULL)
-	  snprintf(ri, ri_len, "%s", def);
+	  snprintf(ri, ri_len, "%s",
+		   (entry = ri_lookup(def)) != NULL ? entry->name : def);
 	else if (autoRender == 1)
-	  snprintf(ri, ri_len, "%s", "auto");
+	  snprintf(ri, ri_len, "%s", "Automatic");
       }
     }
   }
