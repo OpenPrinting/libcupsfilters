@@ -4,7 +4,8 @@
 # Turn a raster-only PDF into a
 # searchable PDF and check the text layer, the error handling without
 # language data, the fallback to raster-only PDF, and that
-# cfFilterGhostscript() still produces plain raster PDFs.
+# cfFilterGhostscript() still produces plain raster PDFs, and PWG Raster
+# for a PPD with *PWGRaster: "Yes".
 #
 # Skipped (exit 77) without Ghostscript's pdfocr8 device, the English
 # Tesseract data, or poppler-utils.
@@ -240,6 +241,17 @@ EOF
 else
   echo "   deu.traineddata not installed, skipping this part"
 fi
+
+echo "11. PPD with *PWGRaster: \"Yes\": CUPS Raster requested, PWG Raster written"
+OUT="${WORKDIR}/pwg-ppd.ras"
+run_harness pwg-ppd "${INPUT}" "${OUT}" - 1 1 2>"${WORKDIR}/log11" ||
+  { cat "${WORKDIR}/log11" >&2; fail "cfFilterGhostscript() with media-class=PwgRaster failed"; }
+sync="$(head -c 4 "${OUT}")"
+[[ "${sync}" == "RaS2" ]] ||
+  fail "${OUT}: sync word \"${sync}\", expected PWG Raster \"RaS2\""
+media_class="$(dd if="${OUT}" bs=1 skip=4 count=64 2>/dev/null | tr -d '\0')"
+[[ "${media_class}" == "PwgRaster" ]] ||
+  fail "${OUT}: MediaClass \"${media_class}\", expected \"PwgRaster\""
 
 echo "PASS: searchable PDF output"
 exit 0
