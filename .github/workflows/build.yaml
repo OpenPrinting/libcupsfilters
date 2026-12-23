@@ -94,12 +94,14 @@ jobs:
               python3-opencv \
               libvips-dev
 
-          # Install this PR's freshly built libcupsfilters into /usr/local
+          # Install this PR's freshly built libcupsfilters
           sudo make install
           sudo ldconfig
 
           if [ "${{ matrix.cups }}" = "system-2x" ]; then
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cups cups-filters
+            # The loader prefers the distro's library, so replace it with ours
+            sudo cp -a /usr/lib/libcupsfilters.so.2* "/usr/lib/$(gcc -dumpmachine)/"
             sudo ldconfig
           else
             ma=$(gcc -dumpmachine 2>/dev/null || echo "")
@@ -123,8 +125,6 @@ jobs:
 
       - name: Run visual output quality tests (Native)
         if: matrix.use-qemu == false
-        env:
-          CUPS_KIND: ${{ matrix.cups }}
         run: |
           set -ex
           python3 tests/run_visual_tests.py \
@@ -196,6 +196,8 @@ jobs:
             make test-autopkgtest V=1
             if [ "${{ matrix.cups }}" = "system-2x" ]; then
               make install
+              # The loader prefers the distro's library, so replace it with ours
+              cp -a /usr/lib/libcupsfilters.so.2* "/usr/lib/$(gcc -dumpmachine)/"
               ldconfig
               python3 tests/run_visual_tests.py --report-dir visual-report --verbose
             fi
