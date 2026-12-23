@@ -1522,6 +1522,10 @@ cfFilterBannerToPDF(int inputfd,         // I - File descriptor input stream
 	log(ld, CF_LOGLEVEL_DEBUG,
 	    "cfFilterBannerToPDF: Unable to open input data stream.");
     }
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -1536,6 +1540,10 @@ cfFilterBannerToPDF(int inputfd,         // I - File descriptor input stream
 		 strerror(errno));
     if (inputfp)
       fclose(inputfp);
+    else if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -1546,19 +1554,18 @@ cfFilterBannerToPDF(int inputfd,         // I - File descriptor input stream
   while ((bytes = fread(buffer, 1, sizeof(buffer), inputfp)) > 0)
     bytes = write(tempfd, buffer, bytes);
 
-  if (inputfd)
-  {
-    fclose(inputfp);
-    inputfp = NULL;
-    close(inputfd);
-  }
+  if (inputfd == outputfd)
+    outputfd = dup(outputfd);
+  fclose(inputfp);
+  inputfp = NULL;
+  inputfd = -1;
   close(tempfd);
 
   //
   // Open the output data stream specified by the outputfd...
   //
 
-  if ((outputfp = fdopen(outputfd, "w")) == NULL)
+  if (outputfd < 0 || (outputfp = fdopen(outputfd, "w")) == NULL)
   {
     if (!iscanceled || !iscanceled(icd))
     {
@@ -1571,8 +1578,8 @@ cfFilterBannerToPDF(int inputfd,         // I - File descriptor input stream
       cupsFreeOptions(num_options, options);
     unlink(tempfile);
 
-    if (inputfp)
-      fclose(inputfp);
+    if (outputfd >= 0)
+      close(outputfd);
 
     return (1);
   }

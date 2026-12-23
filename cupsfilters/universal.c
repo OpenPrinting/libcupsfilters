@@ -91,6 +91,10 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterUniversal: No input data format supplied.");
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -103,6 +107,10 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
     {
       if (log) log(ld, CF_LOGLEVEL_ERROR,
 		   "cfFilterUniversal: No output data format supplied.");
+      if (inputfd >= 0)
+        close(inputfd);
+      if (outputfd >= 0 && outputfd != inputfd)
+        close(outputfd);
       return (1);
     }
   }
@@ -379,6 +387,10 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterUniversal: Unsupported combination of input and output formats: %s -> %s",
 		 input, output);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
   }
   else
     // Do the dirty work ...
