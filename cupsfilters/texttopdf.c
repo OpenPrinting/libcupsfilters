@@ -570,6 +570,10 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
   void		*ld = data->logdata;
   if (log) log(ld, CF_LOGLEVEL_ERROR,
 	       "cfFilterTextToPDF: Text-to-PDF conversion not supported (no fontconfig).");
+  if (inputfd >= 0)
+    close(inputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
   return (1);
 #else
   texttopdf_doc_t doc;
@@ -600,8 +604,10 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
   cf_filter_iscanceledfunc_t iscanceled = data->iscanceledfunc;
   void		*icd = data->iscanceleddata;
   FILE		*fp;		// Print file
-  int		stdoutbackupfd;	// The "real" stdout is backupped here while
+  int		stdoutbackupfd = -1; // The "real" stdout is backupped here while
 				// stdout is redirected
+  int		stdout_redirected = 0;
+  int		infd_for_fp;
   int		ret = 0;	// Return value
   cups_cspace_t cspace = (cups_cspace_t)(-1);
 
@@ -652,29 +658,97 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
   setbuf(stderr, NULL);
 
   //
+  // Reject invalid outputfd before touching stdout or opening input...
+  //
+
+  if (outputfd < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterTextToPDF: Invalid output file descriptor.");
+    if (inputfd >= 0)
+      close(inputfd);
+    return (1);
+  }
+
+  //
   // Open the input data stream specified by the inputfd...
   //
 
-  if ((fp = fdopen(inputfd, "rb")) == NULL)
+  if (inputfd < 0)
   {
     if (!iscanceled || !iscanceled(icd))
     {
       if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		   "cfFilterTextToPDF: Unable to open input data stream.");
     }
+    close(outputfd);
+    return (1);
+  }
+
+  infd_for_fp = inputfd;
+  if (inputfd == outputfd || inputfd == 1)
+  {
+    if ((infd_for_fp = dup(inputfd)) < 0)
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterTextToPDF: Unable to duplicate input data stream: %s",
+		   strerror(errno));
+      close(inputfd);
+      if (outputfd != inputfd)
+        close(outputfd);
+      return (1);
+    }
+  }
+
+  if ((fp = fdopen(infd_for_fp, "rb")) == NULL)
+  {
+    if (!iscanceled || !iscanceled(icd))
+    {
+      if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		   "cfFilterTextToPDF: Unable to open input data stream.");
+    }
+    close(infd_for_fp);
+    if (infd_for_fp != inputfd)
+      close(inputfd);
+    if (outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
   //
-  // Redirect stdout to the outputfd (the PDF output strem of this filter
+  // Redirect stdout to the outputfd (the PDF output stream of this filter
   // function)
   //
 
   if (outputfd != 1)
   {
-    stdoutbackupfd = dup(1);
-    dup2(outputfd, 1);
+    if (inputfd != 1)
+    {
+      if ((stdoutbackupfd = dup(1)) < 0)
+      {
+	if (log) log(ld, CF_LOGLEVEL_ERROR,
+		     "cfFilterTextToPDF: Unable to duplicate stdout: %s",
+		     strerror(errno));
+	fclose(fp);
+	close(outputfd);
+	return (1);
+      }
+    }
+    if (dup2(outputfd, 1) < 0)
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterTextToPDF: Unable to redirect stdout: %s",
+		   strerror(errno));
+      if (stdoutbackupfd >= 0)
+        close(stdoutbackupfd);
+      fclose(fp);
+      close(outputfd);
+      if (inputfd == 1)
+        close(1);
+      return (1);
+    }
     close(outputfd);
+    stdout_redirected = 1;
   }
 
   cfRasterPrepareHeader(&(doc.h), data, CF_FILTER_OUT_FORMAT_CUPS_RASTER,
@@ -1543,7 +1617,7 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
   // Re-activate stdout output
   //
 
-  if (outputfd != 1)
+  if (stdout_redirected && stdoutbackupfd >= 0)
   {
     dup2(stdoutbackupfd, 1);
     close(stdoutbackupfd);
