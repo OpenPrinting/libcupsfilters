@@ -927,7 +927,7 @@ get_tile(cf_image_t *img,		// I - Image
     }
   }
 
-  if (ic == img->first)
+  if (ic == img->first && ic != img->last)
   {
     if (ic->next != NULL)
       ic->next->prev = NULL;
