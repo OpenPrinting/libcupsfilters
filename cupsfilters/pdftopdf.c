@@ -2831,8 +2831,6 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	  bbox.y2 = rect.y2 - rect.y1;
 	  pdfioDictSetRect(form_xobj_dict, "BBox", &bbox);
 
-	  form_xobj = pdfioFileCreateObj(outpage->pdf, form_xobj_dict);
-
 	  if (extractFontDetails(da_string, font_key, sizeof(font_key), &font_size))
 	  {
 	    pdfio_obj_t		*font_obj = NULL;
@@ -2850,13 +2848,35 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 				*acroform,
 				*acroform_dr,
 				*acroform_font_dict;
+	      pdfio_obj_t	*in_font_obj = NULL;
 
 	      catalog = pdfioFileGetCatalog(p->inpdf);
 	      acroform = catalog ? pdfioDictGetDict(catalog, "AcroForm") : NULL;
 	      acroform_dr = acroform ? pdfioDictGetDict(acroform, "DR") : NULL;
 	      acroform_font_dict = acroform_dr ? pdfioDictGetDict(acroform_dr, "Font") : NULL;
 	      if (acroform_font_dict)
-		font_obj = pdfioDictGetObj(acroform_font_dict, font_key);
+		in_font_obj = pdfioDictGetObj(acroform_font_dict, font_key);
+
+	      if (in_font_obj)
+	      {
+		// in_font_obj belongs to p->inpdf; copy it into outpage->pdf
+		// and cache it in page_resources/Font so subsequent fields on
+		// the same page reuse the copied object instead of referencing
+		// p->inpdf's object number.
+		font_obj = pdfioObjCopy(outpage->pdf, in_font_obj);
+		if (font_obj && page_resources)
+		{
+		  pdfio_dict_t *pg_font_dict = pdfioDictGetDict(page_resources, "Font");
+		  if (!pg_font_dict)
+		  {
+		    pg_font_dict = pdfioDictCreate(outpage->pdf);
+		    if (pg_font_dict)
+		      pdfioDictSetDict(page_resources, "Font", pg_font_dict);
+		  }
+		  if (pg_font_dict)
+		    pdfioDictSetObj(pg_font_dict, pdfioStringCreate(outpage->pdf, font_key), font_obj);
+		}
+	      }
 	    }
 	    if (font_obj)
 	    {
@@ -2869,6 +2889,8 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	    else if (p->logfunc)
 	      p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Font %s not found in page or AcroForm resources.", font_key);
 	  }
+
+	  form_xobj = pdfioFileCreateObj(outpage->pdf, form_xobj_dict);
 
 	  if (form_xobj)
 	  {

@@ -132,6 +132,25 @@ int main(int argc, char **argv)
   }
   n = pdfioStreamRead(st, buf, sizeof(buf) - 1);
   pdfioStreamClose(st);
+
+  // Verify synthesized Form XObject's /Resources/Font/F1 resolves to a
+  // real /Font object copied from AcroForm/DR/Font (not Fxo1 itself).
+  pdfio_dict_t *fx_dict = pdfioObjGetDict(fx);
+  pdfio_dict_t *fx_res = fx_dict ? pdfioDictGetDict(fx_dict, "Resources") : NULL;
+  pdfio_dict_t *fx_font = fx_res ? pdfioDictGetDict(fx_res, "Font") : NULL;
+  pdfio_obj_t *f1_obj = fx_font ? pdfioDictGetObj(fx_font, "F1") : NULL;
+  pdfio_dict_t *f1_dict = f1_obj ? pdfioObjGetDict(f1_obj) : NULL;
+  const char *f1_type = f1_dict ? pdfioDictGetName(f1_dict, "Type") : NULL;
+  const char *f1_base = f1_dict ? pdfioDictGetName(f1_dict, "BaseFont") : NULL;
+  if (!f1_type || strcmp(f1_type, "Font") != 0 ||
+      !f1_base || strcmp(f1_base, "Helvetica") != 0)
+  {
+    fprintf(stderr, "Invalid /Resources/Font/F1 on /Fxo1: Type=%s BaseFont=%s\n",
+            f1_type ? f1_type : "(null)", f1_base ? f1_base : "(null)");
+    pdfioFileClose(pdf);
+    return (1);
+  }
+
   pdfioFileClose(pdf);
   if (n <= 0)
     return (1);
