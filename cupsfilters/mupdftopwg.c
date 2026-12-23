@@ -536,6 +536,7 @@ cfFilterMuPDFToPWG(int inputfd,         // I - File descriptor input stream
     {
       if (log) log(ld, CF_LOGLEVEL_ERROR,
 		   "cfFilterMuPDFToPWG: Can't open temporary file");
+      close(fd);
       goto out;
     }
   }
@@ -627,8 +628,10 @@ cfFilterMuPDFToPWG(int inputfd,         // I - File descriptor input stream
   }
 
 out:
-  close(inputfd);
-  close(outputfd);
+  if (inputfd >= 0)
+    close(inputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
   if (fp)
     fclose(fp);
   if (mupdf_args) 

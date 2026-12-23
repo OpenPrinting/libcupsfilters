@@ -2572,6 +2572,10 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
                    "cfFilterPDFToRaster: Unable to open input data stream.");
     }
 
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -2590,6 +2594,9 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
                  "cfFilterPDFToRaster: Can't create temporary file.");
+    cupsFileClose(inputfp);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -2602,6 +2609,9 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
                    "cfFilterPDFToRaster: Can't copy input data to temporary file.");
       close(fd);
       unlink(name);
+      cupsFileClose(inputfp);
+      if (outputfd >= 0 && outputfd != inputfd)
+        close(outputfd);
       return (1);
     }
   }
@@ -2611,6 +2621,9 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
   if (parse_opts(data, &outformat, &doc) == 1)
   {
     unlink(name);
+    cupsFileClose(inputfp);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -2619,7 +2632,11 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
 
   // The input has been read to its end by now, so read the comments from the
   // temporary file. Closing inputfp also closes inputfd.
+  if (inputfd == outputfd)
+    outputfd = dup(outputfd);
   cupsFileClose(inputfp);
+  inputfp = NULL;
+  inputfd = -1;
 
   FILE *fp;
   if ((fp = fopen(name, "rb")) == 0)
@@ -2743,7 +2760,8 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
     }
   }
 
-  if ((raster = cupsRasterOpen(outputfd, (outformat ==
+  if (outputfd < 0 ||
+      (raster = cupsRasterOpen(outputfd, (outformat ==
                                           CF_FILTER_OUT_FORMAT_CUPS_RASTER ?
                                           CUPS_RASTER_WRITE :
                                           (outformat ==
@@ -2792,7 +2810,8 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
  out:
   if (raster)
     cupsRasterClose(raster);
-  close(outputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
   unlink(name);
 
   // Delete doc
