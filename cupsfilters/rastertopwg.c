@@ -32,8 +32,8 @@ cfFilterRasterToPWG(int inputfd,         // I - File descriptor input stream
 		    cf_filter_data_t *data, // I - Job and printer data
 		    void *parameters)    // I - Filter-specific parameters(unused)
 {
-  cups_raster_t		*inras;		// Input raster stream
-  cups_raster_t         *outras;	// Output raster stream
+  cups_raster_t		*inras = NULL;	// Input raster stream
+  cups_raster_t         *outras = NULL;	// Output raster stream
   cups_page_header_t	inheader,	// Input raster page header
 			outheader;	// Output raster page header
   unsigned		y;		// Current line
@@ -79,8 +79,10 @@ cfFilterRasterToPWG(int inputfd,         // I - File descriptor input stream
       if (log) log(ld, CF_LOGLEVEL_ERROR,
 		   "cfFilterRasterToPWG: Invalid output format specified. Only PWG Raster, Apple Raster/URF, and PCLm are supported.");
 
-      close(inputfd);
-      close(outputfd);
+      if (inputfd >= 0)
+        close(inputfd);
+      if (outputfd >= 0 && outputfd != inputfd)
+        close(outputfd);
       return (1);
     }
   }
@@ -92,9 +94,23 @@ cfFilterRasterToPWG(int inputfd,         // I - File descriptor input stream
     outras = cupsRasterOpen(outputfd, CUPS_RASTER_WRITE_PWG);
   }
 
+  if (!outras)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterRasterToPWG: Unable to open output raster stream.");
+    res = 1;
+    goto fail;
+  }
+
   num_options = cfJoinJobOptionsAndAttrs(data, num_options, &options);
 
-  inras  = cupsRasterOpen(inputfd, CUPS_RASTER_READ);
+  if ((inras = cupsRasterOpen(inputfd, CUPS_RASTER_READ)) == NULL)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterRasterToPWG: Unable to open input raster stream.");
+    res = 1;
+    goto fail;
+  }
 
   while (cupsRasterReadHeader(inras, &inheader))
   {
@@ -606,11 +622,14 @@ cfFilterRasterToPWG(int inputfd,         // I - File descriptor input stream
 
   free(line);
 
-  cupsRasterClose(inras);
-  close(inputfd);
-
-  cupsRasterClose(outras);
-  close(outputfd);
+  if (inras)
+    cupsRasterClose(inras);
+  if (outras)
+    cupsRasterClose(outras);
+  if (inputfd >= 0)
+    close(inputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
 
   cupsFreeOptions(num_options, options);
 

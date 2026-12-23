@@ -2600,6 +2600,10 @@ cfFilterPWGToRaster(int inputfd,        // I - File descriptor input stream
 		   "cfFilterPWGToRaster: Unable to open input data stream.");
     }
 
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -2614,7 +2618,14 @@ cfFilterPWGToRaster(int inputfd,        // I - File descriptor input stream
 
   // Parse the options
   if (parse_opts(outformat, &doc) == 1)
+  {
+    cupsRasterClose(inras);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
+  }
 
   doc.outheader.NumCopies = data->copies;
   doc.outheader.MirrorPrint = CUPS_FALSE;
@@ -2833,10 +2844,12 @@ cfFilterPWGToRaster(int inputfd,        // I - File descriptor input stream
 
   if (inras)
     cupsRasterClose(inras);
-  close(inputfd);
   if (outras)
     cupsRasterClose(outras);
-  close(outputfd);
+  if (inputfd >= 0)
+    close(inputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
 
   //
   // Clean up
