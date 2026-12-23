@@ -6,9 +6,10 @@
 //                             [fallback] [seekable]
 //
 // Modes: ocr (CF_FILTER_OUT_FORMAT_PDF_OCR as parameter), content-type
-// (OCR via final_content_type), image (raster-only PDF), universal
-// (cfFilterUniversal() to application/vnd.cups-pdf-ocr), available
-// (cfFilterGhostscriptOCRAvailable(), prints the directory)
+// (OCR via final_content_type), image (raster-only PDF), pwg-ppd
+// (CUPS Raster with a PPD sample header and media-class=PwgRaster),
+// universal (cfFilterUniversal() to application/vnd.cups-pdf-ocr),
+// available (cfFilterGhostscriptOCRAvailable(), prints the directory)
 //
 // The OCR settings are passed as job options; the language is taken
 // from the environment variable OCR_LANGUAGE (default "eng").
@@ -130,13 +131,14 @@ main(int argc,                       // I - Number of arguments
       ret;
   cf_filter_data_t data;
   cf_filter_out_format_t outformat;
+  cups_page_header_t sample;
   char dir[1024];
 
   if (argc < 4)
   {
     fprintf(stderr,
-	    "Usage: %s <ocr|content-type|image|universal|available> <input> "
-	    "<output> [tessdata_dir|-] [fallback] [seekable]\n", argv[0]);
+	    "Usage: %s <ocr|content-type|image|pwg-ppd|universal|available> "
+	    "<input> <output> [tessdata_dir|-] [fallback] [seekable]\n", argv[0]);
     return (2);
   }
 
@@ -198,6 +200,26 @@ main(int argc,                       // I - Number of arguments
   else if (!strcmp(mode, "image"))
   {
     outformat = CF_FILTER_OUT_FORMAT_PDF_IMAGE;
+    ret = cfFilterGhostscript(infd, outfd, seekable, &data, &outformat);
+  }
+  else if (!strcmp(mode, "pwg-ppd"))
+  {
+    // A PPD with *PWGRaster: "Yes": libppd supplies the PPD's sample
+    // header (no MediaClass) and adds media-class=PwgRaster
+    memset(&sample, 0, sizeof(sample));
+    sample.NumCopies        = 1;
+    sample.HWResolution[0]  = 150;
+    sample.HWResolution[1]  = 150;
+    sample.cupsBitsPerColor = 8;
+    sample.cupsBitsPerPixel = 8;
+    sample.cupsColorOrder   = CUPS_ORDER_CHUNKED;
+    sample.cupsColorSpace   = CUPS_CSPACE_SW;
+    sample.cupsNumColors    = 1;
+    data.header = &sample;
+    data.final_content_type = (char *)"application/vnd.cups-raster";
+    data.num_options = cupsAddOption("media-class", "PwgRaster",
+				     data.num_options, &data.options);
+    outformat = CF_FILTER_OUT_FORMAT_CUPS_RASTER;
     ret = cfFilterGhostscript(infd, outfd, seekable, &data, &outformat);
   }
   else if (!strcmp(mode, "universal"))
