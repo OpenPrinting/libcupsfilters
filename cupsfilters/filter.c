@@ -396,16 +396,20 @@ cfFilterTee(int inputfd,            // I - File descriptor input stream
 	    filename, (int)bytes);
       if (teefd >= 0)
 	close(teefd);
-      close(inputfd);
-      close(outputfd);
+      if (inputfd >= 0)
+	close(inputfd);
+      if (outputfd >= 0 && outputfd != inputfd)
+	close(outputfd);
       return (1);
     }
   }
 
   if (teefd >= 0)
     close(teefd);
-  close(inputfd);
-  close(outputfd);
+  if (inputfd >= 0)
+    close(inputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
   return (0);
 }
 
@@ -445,7 +449,7 @@ cfFilterPOpen(cf_filter_function_t filter_func,
     return (-1);
   }
 
-  if (inputfd > 0 && outputfd > 0)
+  if (inputfd >= 0 && outputfd >= 0)
   {
     if (log)
       log(ld, CF_LOGLEVEL_ERROR,
@@ -504,12 +508,6 @@ cfFilterPOpen(cf_filter_function_t filter_func,
 
     ret = (filter_func)(infd, outfd, inputseekable, data, parameters);
 
-    //
-    // Close file descriptor and terminate the sub-process...
-    //
-
-    close(infd);
-    close(outfd);
     if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		 "cfFilterPOpen: Filter function completed with status %d.",
 		 ret);
@@ -553,6 +551,8 @@ cfFilterPOpen(cf_filter_function_t filter_func,
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterPOpen: Could not fork to start filter function: %s",
 		 strerror(errno));
+    close(pipefds[0]);
+    close(pipefds[1]);
     return (-1);
   }
 }
@@ -578,7 +578,8 @@ cfFilterPClose(int fd,             // I - Pipe file descriptor
   // close the stream...
   //
 
-  close(fd);
+  if (fd >= 0)
+    close(fd);
 
   //
   // Wait for the child process to exit...
@@ -768,8 +769,10 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
 		     "cfFilterChain: Data read error: %s", strerror(errno));
       retval = 1;
     }
-    close(inputfd);
-    close(outputfd);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (retval);
   }
 
@@ -781,8 +784,10 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
 				 NULL, 0, NULL, NULL);
   if (!pids)
   {
-    close(inputfd);
-    close(outputfd);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
   current         = 0;
@@ -799,12 +804,14 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
 
     if (filterfds[1 - current][0] > 1)
     {
-      close(filterfds[1 - current][0]);
+      if (filterfds[1 - current][0] != outputfd)
+        close(filterfds[1 - current][0]);
       filterfds[1 - current][0] = -1;
     }
     if (filterfds[1 - current][1] > 1)
     {
-      close(filterfds[1 - current][1]);
+      if (filterfds[1 - current][1] != outputfd)
+        close(filterfds[1 - current][1]);
       filterfds[1 - current][1] = -1;
     }
 
@@ -849,9 +856,11 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
 
       infd = filterfds[current][0];
       outfd = filterfds[1 - current][1];
-      if (filterfds[current][1] > 1)
+      if (filterfds[current][1] > 1 && filterfds[current][1] != infd &&
+	  filterfds[current][1] != outfd)
 	close(filterfds[current][1]);
-      if (filterfds[1 - current][0] > 1)
+      if (filterfds[1 - current][0] > 1 && filterfds[1 - current][0] != infd &&
+	  filterfds[1 - current][0] != outfd)
 	close(filterfds[1 - current][0]);
 
       if (infd < 0)
@@ -867,8 +876,6 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
       ret = (filter->function)(infd, outfd, inputseekable, data,
 			       filter->parameters);
 
-      close(infd);
-      close(outfd);
       if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		   "cfFilterChain: %s completed with status %d.",
 		   filter->name ? filter->name : "Unspecified filter", ret);
@@ -914,13 +921,17 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
 
   if (filterfds[0][0] > 1)
     close(filterfds[0][0]);
-  if (filterfds[0][1] > 1)
+  if (filterfds[0][1] > 1 && filterfds[0][1] != filterfds[0][0])
     close(filterfds[0][1]);
-  if (filterfds[1][0] > 1)
+  if (filterfds[1][0] > 1 && filterfds[1][0] != filterfds[0][0] &&
+      filterfds[1][0] != filterfds[0][1])
     close(filterfds[1][0]);
-  if (filterfds[1][1] > 1)
+  if (filterfds[1][1] > 1 && filterfds[1][1] != filterfds[0][0] &&
+      filterfds[1][1] != filterfds[0][1] &&
+      filterfds[1][1] != filterfds[1][0])
     close(filterfds[1][1]);
-  if (outputfd > 1 && outputfd != filterfds[0][1] &&
+  if (outputfd > 1 && outputfd != filterfds[0][0] &&
+      outputfd != filterfds[0][1] && outputfd != filterfds[1][0] &&
       outputfd != filterfds[1][1])
     close(outputfd);
 
@@ -1113,6 +1124,7 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
   cf_filter_external_t *params = (cf_filter_external_t *)parameters;
   int           i;
   int           is_backend = 0;      // Do we call a CUPS backend?
+  int           fds_closed = 0;      // Have inputfd/outputfd been closed?
   int		pid,		     // Process ID of filter
                 stderrpid,           // Process ID for stderr logging process
                 wpid;                // PID reported as terminated
@@ -1148,6 +1160,10 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterExternal: Filter executable path/command not specified");
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -1293,7 +1309,8 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 	}
       }
       close(fd);
-      close(inputfd);
+      if (inputfd >= 0 && inputfd != outputfd)
+	close(inputfd);
       inputfd = open("/dev/null", O_RDONLY);
     }
 
@@ -1415,13 +1432,8 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterExternal (%s): Could not create pipe for stderr: %s",
 		 filter_name, strerror(errno));
-
-    if (argv[0])
-      free(argv[0]);
-    if (argv)
-      free(argv);
-
-    return (1);
+    status = 1;
+    goto out;
   }
 
   if ((pid = fork()) == 0)
@@ -1431,6 +1443,20 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
     //
     // Update stdin/stdout/stderr as needed...
     //
+
+    if (outputfd == 0 && inputfd != 0)
+    {
+      int dup_out = dup(outputfd);
+      if (dup_out < 0)
+      {
+	if (log) log(ld, CF_LOGLEVEL_ERROR,
+		     "cfFilterExternal (%s): Failed to duplicate output file descriptor - %s",
+		     filter_name, strerror(errno));
+	goto fd_error;
+      }
+      fcntl_add_cloexec(dup_out);
+      outputfd = dup_out;
+    }
 
     if (inputfd != 0)
     {
@@ -1456,7 +1482,8 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 	  if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		       "cfFilterExternal (%s): Connected input file descriptor %d to CUPS filter's stdin.",
 		       filter_name, inputfd);
-	close(inputfd);
+	if (inputfd != outputfd)
+	  close(inputfd);
       }
     }
     else
@@ -1474,11 +1501,18 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
       if (outputfd < 0)
         outputfd = open("/dev/null", O_WRONLY);
 
-      if (outputfd > 1)
+      if (outputfd >= 0 && outputfd != 1)
       {
 	fcntl_add_cloexec(outputfd);
-	dup2(outputfd, 1);
-	close(outputfd);
+	if (dup2(outputfd, 1) < 0)
+	{
+	  if (log) log(ld, CF_LOGLEVEL_ERROR,
+		       "cfFilterExternal (%s): Failed to connect output file descriptor with CUPS filter's stdout - %s",
+		       filter_name, strerror(errno));
+	  goto fd_error;
+	}
+	if (outputfd > 1)
+	  close(outputfd);
       }
     }
 
@@ -1486,14 +1520,15 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
     {
       // Send stderr to the Nirwana if we are running gziptoany, as
       // gziptoany emits a false "PAGE: 1 1"
-      if ((fd = open("/dev/null", O_RDWR)) > 2)
+      if ((fd = open("/dev/null", O_RDWR)) >= 0)
       {
-	fcntl_add_cloexec(fd);
-	dup2(fd, 2);
-	close(fd);
+	if (fd != 2)
+	{
+	  fcntl_add_cloexec(fd);
+	  dup2(fd, 2);
+	  close(fd);
+	}
       }
-      else
-        close(fd);
     }
     else
     {
@@ -1516,14 +1551,15 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
       }
       else if (backfd < 0)
       {
-	if ((backfd = open("/dev/null", O_RDWR)) > 3)
+	if ((backfd = open("/dev/null", O_RDWR)) >= 0)
 	{
-	  dup2(backfd, 3);
-	  close(backfd);
+	  if (backfd != 3)
+	  {
+	    dup2(backfd, 3);
+	    close(backfd);
+	  }
+	  fcntl_add_nonblock(3);
 	}
-	else
-	  close(backfd);
-	fcntl_add_nonblock(3);
       }
 
       // Side channel
@@ -1535,14 +1571,15 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
       }
       else if (sidefd < 0)
       {
-	if ((sidefd = open("/dev/null", O_RDWR)) > 4)
+	if ((sidefd = open("/dev/null", O_RDWR)) >= 0)
 	{
-	  dup2(sidefd, 4);
-	  close(sidefd);
+	  if (sidefd != 4)
+	  {
+	    dup2(sidefd, 4);
+	    close(sidefd);
+	  }
+	  fcntl_add_nonblock(4);
 	}
-	else
-	  close(sidefd);
-	fcntl_add_nonblock(4);
       }
     }
 
@@ -1579,8 +1616,9 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
   }
   if (inputfd >= 0)
     close(inputfd);
-  if (outputfd >= 0)
+  if (outputfd >= 0 && outputfd != inputfd)
     close(outputfd);
+  fds_closed = 1;
 
   //
   // Log the filter's stderr
@@ -1779,6 +1817,13 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
   //
 
  out:
+  if (!fds_closed)
+  {
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
+  }
   if (params->exec_mode < 0)
     unlink(tmp_name);
   cupsFreeOptions(num_all_options, all_options);
@@ -1851,8 +1896,10 @@ cfFilterRunAsUser(int inputfd,     // I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterRunAsUser: Will not run filter function as uid 0 without \"root\" set.");
-    close(inputfd);
-    close(outputfd);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -1894,13 +1941,13 @@ cfFilterRunAsUser(int inputfd,     // I - File descriptor input stream
 
     ret = (params->function)(inputfd, outputfd, inputseekable, data,
 			     params->parameters);
-    close(inputfd);
-    close(outputfd);
     exit(ret);
   }
 
-  close(inputfd);
-  close(outputfd);
+  if (inputfd >= 0)
+    close(inputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
 
   if (pid < 0)
   {
