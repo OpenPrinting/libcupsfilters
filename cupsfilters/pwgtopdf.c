@@ -37,6 +37,9 @@
 #include <pdfio.h>
 #include <pdfio-content.h>
 #include <zlib.h>
+#ifdef HAVE_LIBJPEG
+#  include <jpeglib.h>
+#endif
 
 #ifdef USE_LCMS1
 #include <lcms.h>
@@ -1001,6 +1004,113 @@ get_cal_gray_array(pdfio_file_t *pdf,
 //                        which make up a PCLm page.
 //
 
+//
+// 'encode_rle_strip()' - PackBits-encode a strip for PDF /RunLengthDecode.
+//
+
+static int
+encode_rle_strip(const unsigned char *src,
+		 size_t len,
+		 unsigned char **out_buf,
+		 size_t *out_len)
+{
+  // Worst case: every 128 bytes needs 1 control byte, plus trailing EOD (0x80).
+  size_t max_len = len + (len / 128) + 2;
+  unsigned char *dst = (unsigned char *)malloc(max_len);
+  size_t pos = 0;
+  size_t i = 0;
+
+  if (!dst)
+    return (-1);
+
+  while (i < len)
+  {
+    // Check for a run of >= 2 identical bytes
+    size_t run = 1;
+    while (i + run < len && run < 128 && src[i + run] == src[i])
+      run ++;
+
+    if (run >= 2)
+    {
+      dst[pos ++] = (unsigned char)(257 - run);
+      dst[pos ++] = src[i];
+      i += run;
+    }
+    else
+    {
+      // Literal sequence of up to 128 bytes (stop before a run of >= 2)
+      size_t lit_start = i;
+      size_t lit_len = 0;
+      while (i < len && lit_len < 128)
+      {
+	if (i + 1 < len && src[i] == src[i + 1])
+	  break;
+	i ++;
+	lit_len ++;
+      }
+      if (lit_len == 0)
+	continue;
+      dst[pos ++] = (unsigned char)(lit_len - 1);
+      memcpy(dst + pos, src + lit_start, lit_len);
+      pos += lit_len;
+    }
+  }
+
+  dst[pos ++] = 128; // EOD marker
+  *out_buf = dst;
+  *out_len = pos;
+  return (0);
+}
+
+#ifdef HAVE_LIBJPEG
+//
+// 'encode_dct_strip()' - JPEG-encode an 8-bit Gray/RGB strip for /DCTDecode.
+//
+
+static int
+encode_dct_strip(const unsigned char *src,
+		 unsigned width,
+		 unsigned height,
+		 int components,
+		 unsigned char **out_buf,
+		 unsigned long *out_len)
+{
+  struct jpeg_compress_struct cinfo;
+  struct jpeg_error_mgr jerr;
+  size_t row_stride;
+
+  if (!src || width == 0 || height == 0 || (components != 1 && components != 3))
+    return (-1);
+
+  *out_buf = NULL;
+  *out_len = 0;
+
+  cinfo.err = jpeg_std_error(&jerr);
+  jpeg_create_compress(&cinfo);
+  jpeg_mem_dest(&cinfo, out_buf, out_len);
+
+  cinfo.image_width = width;
+  cinfo.image_height = height;
+  cinfo.input_components = components;
+  cinfo.in_color_space = (components == 3) ? JCS_RGB : JCS_GRAYSCALE;
+
+  jpeg_set_defaults(&cinfo);
+  jpeg_set_quality(&cinfo, 90, TRUE);
+  jpeg_start_compress(&cinfo, TRUE);
+
+  row_stride = (size_t)width * (size_t)components;
+  while (cinfo.next_scanline < cinfo.image_height)
+  {
+    JSAMPROW row_ptr = (JSAMPROW)(uintptr_t)(src + (size_t)cinfo.next_scanline * row_stride);
+    jpeg_write_scanlines(&cinfo, &row_ptr, 1);
+  }
+
+  jpeg_finish_compress(&cinfo);
+  jpeg_destroy_compress(&cinfo);
+  return (0);
+}
+#endif // HAVE_LIBJPEG
+
 static pdfio_obj_t**                    // O - Array of PDFio strip objects
 make_pclm_strips(pdfio_file_t *pdf,     // I - PDFio file object
 		 unsigned num_strips,               // I - number of strips per page
@@ -1060,6 +1170,17 @@ make_pclm_strips(pdfio_file_t *pdf,     // I - PDFio file object
     }
 
 
+  // DCTDecode only supports 8-bit Grayscale/RGB; fall back to Flate otherwise.
+  if (compression == DCT_DECODE)
+  {
+#ifndef HAVE_LIBJPEG
+    compression = FLATE_DECODE;
+#else
+    if (bpc != 8)
+      compression = FLATE_DECODE;
+#endif
+  }
+
   for (size_t i = 0; i < num_strips; i ++)
   {
     pdfio_dict_t *dict = pdfioDictCreate(pdf);
@@ -1069,38 +1190,81 @@ make_pclm_strips(pdfio_file_t *pdf,     // I - PDFio file object
     pdfioDictSetNumber(dict, "Height", strip_height[i]);
     pdfioDictSetName(dict, "ColorSpace", color_space);
     pdfioDictSetNumber(dict, "BitsPerComponent", bpc);
-    
-    pdfio_obj_t *ret=NULL;
+
+    pdfio_obj_t *ret = NULL;
+    pdfio_stream_t *stream = NULL;
+    bool write_ok = false;
+
     if (compression == FLATE_DECODE)
     {
       pdfioDictSetName(dict, "Filter", "FlateDecode");
-      ret =  pdfioFileCreateObj(pdf, dict);
-      pdfio_stream_t *stream = pdfioObjCreateStream(ret, PDFIO_FILTER_FLATE);
-      pdfioStreamWrite(stream, strip_data[i], strip_data_size[i]);
-      pdfioStreamClose(stream);
+      ret = pdfioFileCreateObj(pdf, dict);
+      if (ret)
+        stream = pdfioObjCreateStream(ret, PDFIO_FILTER_FLATE);
+      if (stream)
+      {
+        write_ok = pdfioStreamWrite(stream, strip_data[i], strip_data_size[i]);
+        if (!pdfioStreamClose(stream))
+          write_ok = false;
+      }
     }
     else if (compression == RLE_DECODE)
     {
-      pdfioDictSetName(dict, "Filter", "RunLengthDecode");
-      ret =  pdfioFileCreateObj(pdf, dict);
-      pdfio_stream_t *stream = pdfioObjCreateStream(ret, PDFIO_FILTER_FLATE);
-      pdfioStreamWrite(stream, strip_data[i], strip_data_size[i]);
-      pdfioStreamClose(stream);
+      unsigned char *rle_buf = NULL;
+      size_t rle_len = 0;
+
+      if (encode_rle_strip((const unsigned char *)strip_data[i],
+                           strip_data_size[i], &rle_buf, &rle_len) == 0)
+      {
+        pdfioDictSetName(dict, "Filter", "RunLengthDecode");
+        ret = pdfioFileCreateObj(pdf, dict);
+        if (ret)
+          stream = pdfioObjCreateStream(ret, PDFIO_FILTER_NONE);
+        if (stream)
+        {
+          write_ok = pdfioStreamWrite(stream, rle_buf, rle_len);
+          if (!pdfioStreamClose(stream))
+            write_ok = false;
+        }
+        free(rle_buf);
+      }
     }
+#ifdef HAVE_LIBJPEG
     else if (compression == DCT_DECODE)
     {
-      pdfioDictSetName(dict, "Filter", "DCTDecode");
-      ret =  pdfioFileCreateObj(pdf, dict);
-      pdfio_stream_t *stream = pdfioObjCreateStream(ret, PDFIO_FILTER_DCT);
-      pdfioStreamWrite(stream, strip_data[i], strip_data_size[i]);
-      pdfioStreamClose(stream);
-    }
+      unsigned char *dct_buf = NULL;
+      unsigned long dct_len = 0;
+      int components = (strcmp(color_space, "DeviceRGB") == 0) ? 3 : 1;
 
-    if(ret != NULL)
+      if (encode_dct_strip((const unsigned char *)strip_data[i],
+                           width, strip_height[i], components,
+                           &dct_buf, &dct_len) == 0)
+      {
+        pdfioDictSetName(dict, "Filter", "DCTDecode");
+        ret = pdfioFileCreateObj(pdf, dict);
+        if (ret)
+          stream = pdfioObjCreateStream(ret, PDFIO_FILTER_NONE);
+        if (stream)
+        {
+          write_ok = pdfioStreamWrite(stream, dct_buf, (size_t)dct_len);
+          if (!pdfioStreamClose(stream))
+            write_ok = false;
+        }
+        free(dct_buf);
+      }
+    }
+#endif // HAVE_LIBJPEG
+
+    if (ret != NULL && write_ok)
       strips[i] = ret;
-    else if (doc->logfunc)
-      doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
-		   "cfFilterPWGToPDF: strip values are blank");
+    else
+    {
+      if (doc->logfunc)
+        doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
+                     "cfFilterPWGToPDF: Failed to encode/write PCLm strip %zu", i);
+      free(strips);
+      return (NULL);
+    }
   }
   return strips;
 }

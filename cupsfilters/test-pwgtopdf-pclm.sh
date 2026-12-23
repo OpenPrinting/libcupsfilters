@@ -209,6 +209,81 @@ int main(int argc, char **argv) {
   }
 
   pdfioFileClose(pdf);
+
+  // Also verify RLE (RunLengthDecode) and DCT (DCTDecode) strip encoding.
+  {
+    int res150 = 150;
+    const char *methods[] = { "rle", "jpeg" };
+    for (int m = 0; m < 2; m ++) {
+      char m_pdf[4096];
+      snprintf(m_pdf, sizeof(m_pdf), "%s.%s.pdf", argv[2], methods[m]);
+
+      ipp_t *mpa = ippNew();
+      ippAddString(mpa, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+                   "pclm-compression-method-preferred", NULL, methods[m]);
+      ippAddInteger(mpa, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
+                    "pclm-strip-height-preferred", 16);
+      ippAddInteger(mpa, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
+                    "pclm-strip-height-supported", 16);
+      ippAddResolutions(mpa, IPP_TAG_PRINTER,
+                        "pclm-source-resolution-supported", 1,
+                        IPP_RES_PER_INCH, &res150, &res150);
+      ippAddResolution(mpa, IPP_TAG_PRINTER, "pclm-source-resolution-default",
+                       IPP_RES_PER_INCH, res150, res150);
+
+      int minfd = open(argv[1], O_RDONLY);
+      int moutfd = open(m_pdf, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+      cf_filter_data_t mdata;
+      memset(&mdata, 0, sizeof(mdata));
+      mdata.printer_attrs = mpa;
+      mdata.content_type = (char *)"image/pwg-raster";
+      mdata.final_content_type = (char *)"application/PCLm";
+      mdata.copies = 1;
+      int mrc = cfFilterPWGToPDF(minfd, moutfd, 1, &mdata, &outformat);
+      ippDelete(mpa);
+      if (mrc != 0) {
+        fprintf(stderr, "cfFilterPWGToPDF(%s) failed: %d\n", methods[m], mrc);
+        return 1;
+      }
+
+      pdfio_file_t *mpdf = pdfioFileOpen(m_pdf, NULL, NULL, NULL, NULL);
+      if (!mpdf) {
+        fprintf(stderr, "Failed to open %s PCLm PDF\n", methods[m]);
+        return 1;
+      }
+      pdfio_obj_t *mpage = pdfioFileGetPage(mpdf, 0);
+      pdfio_dict_t *mpd = pdfioObjGetDict(mpage);
+      pdfio_dict_t *mres = mpd ? pdfioDictGetDict(mpd, "Resources") : NULL;
+      pdfio_dict_t *mxobj = mres ? pdfioDictGetDict(mres, "XObject") : NULL;
+      pdfio_obj_t *img0 = mxobj ? pdfioDictGetObj(mxobj, "Image0") : NULL;
+      pdfio_dict_t *idict = img0 ? pdfioObjGetDict(img0) : NULL;
+      const char *flt = idict ? pdfioDictGetName(idict, "Filter") : NULL;
+      const char *exp_flt = (m == 0) ? "RunLengthDecode" : "DCTDecode";
+      if (!flt || strcmp(flt, exp_flt) != 0) {
+        fprintf(stderr, "Expected /Filter /%s, got %s\n", exp_flt, flt ? flt : "(null)");
+        pdfioFileClose(mpdf);
+        return 1;
+      }
+      pdfio_stream_t *mst = pdfioObjOpenStream(img0, false);
+      unsigned char sbuf[4096];
+      ssize_t sn = mst ? pdfioStreamRead(mst, sbuf, sizeof(sbuf)) : -1;
+      if (mst) pdfioStreamClose(mst);
+      pdfioFileClose(mpdf);
+      if (sn < 2) {
+        fprintf(stderr, "Empty %s stream (%zd bytes)\n", exp_flt, sn);
+        return 1;
+      }
+      if (m == 0 && sbuf[sn - 1] != 0x80) {
+        fprintf(stderr, "RLE stream missing PackBits EOD 0x80 (last=0x%02x)\n", sbuf[sn - 1]);
+        return 1;
+      }
+      if (m == 1 && (sbuf[0] != 0xff || sbuf[1] != 0xd8)) {
+        fprintf(stderr, "DCT stream missing JPEG SOI marker\n");
+        return 1;
+      }
+    }
+  }
+
   return 0;
 }
 EOF
