@@ -39,6 +39,7 @@
 #include <zlib.h>
 #ifdef HAVE_LIBJPEG
 #  include <jpeglib.h>
+#  include <setjmp.h>
 #endif
 
 #ifdef USE_LCMS1
@@ -1014,8 +1015,11 @@ encode_rle_strip(const unsigned char *src,
 		 unsigned char **out_buf,
 		 size_t *out_len)
 {
-  // Worst case: every 128 bytes needs 1 control byte, plus trailing EOD (0x80).
-  size_t max_len = len + (len / 128) + 2;
+  // Worst case: alternating 1-byte literal + 2-byte run (3 bytes -> 4 bytes),
+  // plus trailing EOD (0x80).
+  if (len > SIZE_MAX - (len / 2) - 2)
+    return (-1);
+  size_t max_len = len + (len / 2) + 2;
   unsigned char *dst = (unsigned char *)malloc(max_len);
   size_t pos = 0;
   size_t i = 0;
@@ -1064,6 +1068,23 @@ encode_rle_strip(const unsigned char *src,
 
 #ifdef HAVE_LIBJPEG
 //
+// 'dct_error_exit()' - Handle fatal libjpeg errors without terminating.
+//
+
+typedef struct dct_error_mgr_s
+{
+  struct jpeg_error_mgr pub;
+  jmp_buf setjmp_buffer;
+} dct_error_mgr_t;
+
+static void
+dct_error_exit(j_common_ptr cinfo)
+{
+  dct_error_mgr_t *err = (dct_error_mgr_t *)cinfo->err;
+  longjmp(err->setjmp_buffer, 1);
+}
+
+//
 // 'encode_dct_strip()' - JPEG-encode an 8-bit Gray/RGB strip for /DCTDecode.
 //
 
@@ -1076,7 +1097,7 @@ encode_dct_strip(const unsigned char *src,
 		 unsigned long *out_len)
 {
   struct jpeg_compress_struct cinfo;
-  struct jpeg_error_mgr jerr;
+  dct_error_mgr_t jerr;
   size_t row_stride;
 
   if (!src || width == 0 || height == 0 || (components != 1 && components != 3))
@@ -1085,7 +1106,17 @@ encode_dct_strip(const unsigned char *src,
   *out_buf = NULL;
   *out_len = 0;
 
-  cinfo.err = jpeg_std_error(&jerr);
+  cinfo.err = jpeg_std_error(&jerr.pub);
+  jerr.pub.error_exit = dct_error_exit;
+  if (setjmp(jerr.setjmp_buffer))
+  {
+    jpeg_destroy_compress(&cinfo);
+    free(*out_buf);
+    *out_buf = NULL;
+    *out_len = 0;
+    return (-1);
+  }
+
   jpeg_create_compress(&cinfo);
   jpeg_mem_dest(&cinfo, out_buf, out_len);
 

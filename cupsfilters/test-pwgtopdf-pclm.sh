@@ -77,7 +77,11 @@ static int write_pwg(const char *path) {
   cups_raster_t *ras;
   int fd;
 
-  memset(row, 0x42, sizeof(row));
+  for (unsigned x = 0; x < 64; x++) {
+    row[x * 3 + 0] = 64;
+    row[x * 3 + 1] = 128;
+    row[x * 3 + 2] = 128;
+  }
   fd = open(path, O_CREAT | O_TRUNC | O_WRONLY, 0644);
   if (fd < 0)
     return 1;
@@ -265,7 +269,7 @@ int main(int argc, char **argv) {
         return 1;
       }
       pdfio_stream_t *mst = pdfioObjOpenStream(img0, false);
-      unsigned char sbuf[4096];
+      unsigned char sbuf[8192];
       ssize_t sn = mst ? pdfioStreamRead(mst, sbuf, sizeof(sbuf)) : -1;
       if (mst) pdfioStreamClose(mst);
       pdfioFileClose(mpdf);
