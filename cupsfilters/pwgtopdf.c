@@ -2158,7 +2158,7 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
 
     if (inputfd >= 0)
       close(inputfd);
-    if (outputfd >= 0)
+    if (outputfd >= 0 && outputfd != inputfd)
       close(outputfd);
     return (1);
   }
@@ -2185,7 +2185,8 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
       "cfFilterPWGToPDF: PCLm output: No printer IPP attributes are supplied, PCLm output not possible.");
     if (inputfd >= 0)
       close(inputfd);
-    close(outputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -2538,9 +2539,12 @@ error:
     cmsCloseProfile(doc.colorProfile);
     doc.colorProfile = NULL;
   }
-  cupsRasterClose(ras);
-  close(inputfd);
-  close(outputfd);
+  if (ras)
+    cupsRasterClose(ras);
+  if (inputfd >= 0)
+    close(inputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
 
   return (ret);
 }

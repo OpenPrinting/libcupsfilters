@@ -4830,8 +4830,10 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterPDFToPDF: Unable to allocate filter options");
-    close(inputfd);
-    close(outputfd);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     cupsFreeOptions(num_options, options);
     return (1);
   }
@@ -4853,8 +4855,10 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterPDFToPDF: Unable to create temporary file: %s",
 		 strerror(errno));
-    close(inputfd);
-    close(outputfd);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     _cfFilterOptionsDelete(filter_options);
     cupsFreeOptions(num_options, options);
     return 1;
@@ -4865,8 +4869,10 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
   if (!inputfp) {
       if (log) log(ld, CF_LOGLEVEL_ERROR, "Couldn't convert temp_fd to FILE* stream");
       close(temp_fd);
-      close(inputfd);
-      close(outputfd);
+      if (inputfd >= 0)
+        close(inputfd);
+      if (outputfd >= 0 && outputfd != inputfd)
+        close(outputfd);
       unlink(temp_filename);
       _cfFilterOptionsDelete(filter_options);
       cupsFreeOptions(num_options, options);
@@ -4876,15 +4882,18 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
         if (log)
           log(ld, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Failed to copy inputfd to temp file");
         fclose(inputfp);
-        close(inputfd);
-        close(outputfd);
+        if (inputfd >= 0)
+          close(inputfd);
+        if (outputfd >= 0 && outputfd != inputfd)
+          close(outputfd);
         unlink(temp_filename); // Clean up temporary file
         _cfFilterOptionsDelete(filter_options);
         cupsFreeOptions(num_options, options);
         return 1;
     }
 
-  close(inputfd);
+  if (inputfd >= 0 && inputfd != outputfd)
+    close(inputfd);
   rewind(inputfp); // Rewind the temp_file for reading
 
   file.filename = temp_filename;
@@ -4961,7 +4970,8 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
     ret = 1;
   }
 
-  close(outputfd);
+  if (outputfd >= 0)
+    close(outputfd);
   fclose(inputfp);
   unlink(temp_filename);
   _cfFilterOptionsDelete(filter_options);
