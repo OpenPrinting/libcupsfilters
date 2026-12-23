@@ -1362,10 +1362,27 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
       if (log) log(ld, CF_LOGLEVEL_ERROR,
 		   "cfFilterGhostscript: OCR not available and fallback to "
 		   "raster-only PDF disabled, failing job");
-      close(inputfd);
-      close(outputfd);
+      if (inputfd >= 0)
+        close(inputfd);
+      if (outputfd >= 0 && outputfd != inputfd)
+        close(outputfd);
       return (1);
     }
+  }
+
+  if (inputfd >= 0 && inputfd == outputfd)
+  {
+    int dupfd = dup(outputfd);
+    if (dupfd < 0)
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterGhostscript: Unable to duplicate output descriptor: %s",
+		   strerror(errno));
+      close(inputfd);
+      return (1);
+    }
+    outputfd = dupfd;
+    gs_outfd = dupfd;
   }
 
   // The Raster header helpers treat searchable PDF like raster-only PDF
@@ -1477,8 +1494,9 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 		   "cfFilterGhostscript: Unable to open input data stream.");
     }
 
-    return (1);
+    goto out;
   }
+  inputfd = -1;
 
   //
   // Streaming mode without pre-checking input format or zero-page jobs
@@ -1510,8 +1528,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 	if (log) log(ld, CF_LOGLEVEL_ERROR,
 		     "cfFilterGhostscript: Unable to copy PDF file: %s",
 		     strerror(errno));
-	fclose(fp);
-	return (1);
+	goto out;
       }
 
       if (log) log(ld, CF_LOGLEVEL_DEBUG,
@@ -1533,10 +1550,9 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 	    if (log) log(ld, CF_LOGLEVEL_ERROR,
 			 "cfFilterGhostscript: Unable to copy PDF file: %s",
 			 strerror(errno));
-	    fclose(fp);
 	    close(fd);
 	    unlink(tempfile);
-	    return (1);
+	    goto out;
 	  }
 
 	  ptr += written;
@@ -1545,6 +1561,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
       }
 
       fclose(fp);
+      fp = NULL;
       close(fd);
 
       filename = tempfile;
@@ -2660,6 +2677,8 @@ out:
     free(envp[i]);
   if (fp)
     fclose(fp);
+  else if (inputfd >= 0)
+    close(inputfd);
   if (filename)
     // Remove name of temp file
     unlink(filename);
@@ -2679,7 +2698,7 @@ out:
     unlink(ocr_tempfile);
   if (retry_fd >= 0)
     close(retry_fd);
-  if (!outputfd_closed)
+  if (!outputfd_closed && outputfd >= 0 && outputfd != inputfd)
     close(outputfd);
   return (status);
 }
