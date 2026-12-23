@@ -78,7 +78,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
   int		i, j;			// Looping vars
   char          *p;
   int		exit_status = 0;	// Exit status
-  int		fd;			// Copy file descriptor
+  int		fd = inputfd;		// Copy file descriptor
 
   int           num_copies;             // Number of copies
   int		num_options;		// Number of options
@@ -190,6 +190,10 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
       if (log) log(ld, CF_LOGLEVEL_DEBUG,
                     "cfFilterBannerToPDF: Unable to open output data stream.");
     }
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -1140,7 +1144,11 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
   }
   while (outbuf[0] != '\0'); // End of input file
 
-  close(fd);
+  if (fd >= 0 && fd != outputfd)
+  {
+    close(fd);
+    fd = -1;
+  }
   
   if (iconv_close (cd) != 0)
   {
@@ -1189,6 +1197,8 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 
   if (outputfp)
     cupsFileClose(outputfp);
+  if (fd >= 0 && fd != outputfd)
+    close(fd);
 
   free(page_ranges);
   free(out_page);
