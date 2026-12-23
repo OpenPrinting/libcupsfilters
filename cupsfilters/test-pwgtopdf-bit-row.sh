@@ -8,6 +8,9 @@ CC="${CC:-cc}"
 SAN_FLAGS="${SAN_FLAGS:--fsanitize=address -fno-omit-frame-pointer}"
 PKG_CFLAGS="$(pkg-config --cflags lcms2 pdfio 2>/dev/null || true)"
 PKG_LIBS="$(pkg-config --libs lcms2 pdfio 2>/dev/null || true)"
+if grep -q '^#define HAVE_LIBJPEG 1' "${BUILD_ROOT}/config.h" 2>/dev/null; then
+  PKG_LIBS+=" -ljpeg"
+fi
 
 if pkg-config --exists cups 2>/dev/null; then
   PKG_CFLAGS+=" $(pkg-config --cflags cups)"
