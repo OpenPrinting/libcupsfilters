@@ -648,6 +648,10 @@ main(void)
       failed ++;
     if (!run_media_test("mixed sizes, no printer attributes, number-up=17", 0, "number-up=17", "595x842,842x1191,595x842,842x595", input, output))
       failed ++;
+    if (!run_media_test("mixed sizes, no printer attributes, number-up=0", 0, "number-up=0", "595x842,842x1191,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, no printer attributes, number-up=abc", 0, "number-up=abc", "595x842,842x1191,595x842,842x595", input, output))
+      failed ++;
     if (!run_media_test("mixed sizes, A4+A3 printer, no media", 2, NULL, "595x842,842x1191,595x842,842x595", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, Letter+Ledger printer, no media", 3, NULL, "612x792,792x1224,612x792,792x612", input, output))
