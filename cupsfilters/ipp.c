@@ -1202,19 +1202,21 @@ cfCompareResolutions(void *resolution_a,    // I - First resolution
 {
   cf_res_t *res_a = (cf_res_t *)resolution_a;
   cf_res_t *res_b = (cf_res_t *)resolution_b;
-  int i, a, b;
+  int i;
+  long long a, b;
 
-  // Compare the pixels per square inch
-  a = res_a->x * res_a->y;
-  b = res_b->x * res_b->y;
+  // Compare the pixels per square inch. The values come from the printer,
+  // so their products do not necessarily fit into an int.
+  a = (long long)res_a->x * res_a->y;
+  b = (long long)res_b->x * res_b->y;
   i = (a > b) - (a < b);
   if (i) return (i);
 
   // Compare how much the pixel shape deviates from a square, the
   // more, the worse
-  a = 100 * res_a->y / res_a->x;
+  a = 100LL * res_a->y / res_a->x;
   if (a > 100) a = 10000 / a; 
-  b = 100 * res_b->y / res_b->x;
+  b = 100LL * res_b->y / res_b->x;
   if (b > 100) b = 10000 / b; 
   return ((a > b) - (a < b));
 }
