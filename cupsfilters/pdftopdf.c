@@ -1363,7 +1363,12 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
   // Figure out the number of rows and columns...
   switch (p->num_layout)
   {
-    default : // 1-up or unknown
+    default : // 1-up, or a count with no grid (5, 7, 11, 13, 14): print 1-up
+	if (p->num_layout != 1)
+	{
+	  p->num_layout = 1;
+	  prepare_log(p, false, "Ignoring \"number-up\" = '%d'.", p->options->number_up);
+	}
 	cols = 1;
 	rows = 1;
 	break;
