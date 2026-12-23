@@ -2736,6 +2736,17 @@ cfFilterGhostscript(int inputfd,            // I - File descriptor input stream
       outformat = CF_FILTER_OUT_FORMAT_CUPS_RASTER;
   }
 
+  // libppd asks for PWG Raster with media-class=PwgRaster when the PPD
+  // has *PWGRaster: "Yes"
+  if (outformat == CF_FILTER_OUT_FORMAT_CUPS_RASTER)
+  {
+    t = cupsGetOption("media-class", data->num_options, data->options);
+    if (t == NULL)
+      t = cupsGetOption("MediaClass", data->num_options, data->options);
+    if (t != NULL && strcasestr(t, "pwg"))
+      outformat = CF_FILTER_OUT_FORMAT_PWG_RASTER;
+  }
+
   bool print_as_image_active =
       (outformat == CF_FILTER_OUT_FORMAT_PDF_IMAGE &&
        _cfFilterOptionsIsPrintAsImage((size_t)data->num_options,
