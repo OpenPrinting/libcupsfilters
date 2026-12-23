@@ -399,6 +399,19 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   // Open the input data stream specified by the inputfd ...
   //
 
+  if (inputfd >= 0 && inputfd == outputfd)
+  {
+    int dupfd = dup(outputfd);
+    if (dupfd < 0)
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterImageToRaster: Unable to duplicate output descriptor.");
+      close(inputfd);
+      return (1);
+    }
+    outputfd = dupfd;
+  }
+
   if ((fp = fdopen(inputfd, "r")) == NULL)
   {
     if (!iscanceled || !iscanceled(icd))
@@ -407,6 +420,10 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 		   "cfFilterImageToRaster: Unable to open input data stream.");
     }
 
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -422,6 +439,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 		   "cfFilterImageToRaster: Unable to copy input: %s",
 		   strerror(errno));
       fclose(fp);
+      if (outputfd >= 0)
+        close(outputfd);
       return (1);
     }
 
@@ -445,6 +464,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  fclose(fp);
 	  close(fd);
 	  unlink(tempfile);
+	  if (outputfd >= 0)
+	    close(outputfd);
 	  return (1);
 	}
 	if (written == 0)
@@ -454,6 +475,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  fclose(fp);
 	  close(fd);
 	  unlink(tempfile);
+	  if (outputfd >= 0)
+	    close(outputfd);
 	  return (1);
 	}
 	ptr += written;
@@ -477,6 +500,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
       }
 
       unlink(tempfile);
+      if (outputfd >= 0)
+        close(outputfd);
       return (1);
     }
   }
@@ -794,6 +819,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  unlink(tempfile);
 	if (fp)
 	  fclose(fp);
+	if (outputfd >= 0)
+	  close(outputfd);
 	cupsFreeOptions(num_options, options);
 	return(1);
 	break;
@@ -1178,6 +1205,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterImageToRaster: The print file could not be opened.");
+    if (outputfd >= 0)
+      close(outputfd);
     cupsFreeOptions(num_options, options);
     return (1);
   }
@@ -1386,6 +1415,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterImageToRaster: Invalid page or image dimensions.");
     cfImageClose(img);
+    if (outputfd >= 0)
+      close(outputfd);
     cupsFreeOptions(num_options, options);
     return (1);
   }
@@ -1554,6 +1585,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	    "cfFilterImageToRaster: Unsupported output dimensions (row would "
 	    "need %llu bytes).", (unsigned long long)bytes_per_line);
       cfImageClose(img);
+      if (outputfd >= 0)
+        close(outputfd);
       cupsFreeOptions(num_options, options);
       return (1);
     }
@@ -1894,6 +1927,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 		 "cfFilterImageToRaster: Row of %u bytes does not fit.",
 		 header.cupsBytesPerLine);
     cfImageClose(img);
+    if (outputfd >= 0)
+      close(outputfd);
     return (1);
   }
 
@@ -1903,10 +1938,21 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 		 "cfFilterImageToRaster: Unable to allocate memory for "
 		 "%u-byte raster row.", header.cupsBytesPerLine);
     cfImageClose(img);
+    if (outputfd >= 0)
+      close(outputfd);
     return (1);
   }
 
-  ras = cupsRasterOpen(outputfd, CUPS_RASTER_WRITE);
+  if (outputfd < 0 || (ras = cupsRasterOpen(outputfd, CUPS_RASTER_WRITE)) == NULL)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterImageToRaster: Unable to open output raster stream.");
+    free(row);
+    cfImageClose(img);
+    if (outputfd >= 0)
+      close(outputfd);
+    return (1);
+  }
 
   for (i = 0, page = 1; i < doc.Copies; i ++)
     for (xpage = 0; xpage < xpages; xpage ++)
@@ -1983,7 +2029,11 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 		if (log)
 		  log(ld, CF_LOGLEVEL_ERROR, "cfFilterImageToRaster: Unable to send raster data.");
 		_cfImageZoomDelete(z);
+		free(row);
+		cupsRasterClose(ras);
 		cfImageClose(img);
+		if (outputfd >= 0)
+		  close(outputfd);
 		return (1);
 	      }
             }
@@ -2082,8 +2132,12 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	    {
 	      if (log) log(ld, CF_LOGLEVEL_DEBUG,
 			   "cfFilterImageToRaster: Unable to send raster data.");
-	      cfImageClose(img);
 	      _cfImageZoomDelete(z);
+	      free(row);
+	      cupsRasterClose(ras);
+	      cfImageClose(img);
+	      if (outputfd >= 0)
+	        close(outputfd);
 	      return (1);
 	    }
 
@@ -2123,8 +2177,12 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	      {
 		if (log) log(ld, CF_LOGLEVEL_ERROR,
 			     "cfFilterImageToRaster: Unable to send raster data.");
-		cfImageClose(img);
 		_cfImageZoomDelete(z);
+		free(row);
+		cupsRasterClose(ras);
+		cfImageClose(img);
+		if (outputfd >= 0)
+		  close(outputfd);
 		return (1);
 	      }
             }
@@ -2146,7 +2204,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   free(row);
   cupsRasterClose(ras);
   cfImageClose(img);
-  close(outputfd);
+  if (outputfd >= 0)
+    close(outputfd);
 
   return (0);
 }

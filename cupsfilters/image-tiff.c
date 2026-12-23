@@ -92,11 +92,20 @@ _cfImageReadTIFF(
   // Open the TIFF file and get the required parameters...
   //
 
-  lseek(fileno(fp), 0, SEEK_SET); // Work around "feature" in some stdio's
+  int fd = dup(fileno(fp));
+  if (fd < 0)
+  {
+    DEBUG_puts("DEBUG: dup() failed!\n");
+    fclose(fp);
+    return (-1);
+  }
 
-  if ((tif = TIFFFdOpen(fileno(fp), "", "r")) == NULL)
+  lseek(fd, 0, SEEK_SET); // Work around "feature" in some stdio's
+
+  if ((tif = TIFFFdOpen(fd, "", "r")) == NULL)
   {
     DEBUG_puts("DEBUG: TIFFFdOpen() failed!\n");
+    close(fd);
     fclose(fp);
     return (-1);
   }
@@ -1822,6 +1831,7 @@ _cfImageReadTIFF(
   free(out);
 
   TIFFClose(tif);
+  fclose(fp);
   return (0);
 
 fail:
