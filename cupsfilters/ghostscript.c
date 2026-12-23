@@ -1843,9 +1843,9 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
     int res_x, res_y,
         sup_res_x, sup_res_y,
         best_res_x = 0, best_res_y = 0,
-        res_diff,
-        best_res_diff = INT_MAX,
         n;
+    long long res_diff,
+        best_res_diff = LLONG_MAX;
     const char *res_str = NULL;
     char c;
     int allow_pclm = (!data->final_content_type ||
@@ -1893,9 +1893,11 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 	    }
 	    else
 	    {
-	      res_diff = (res_x * res_y) / (sup_res_x * sup_res_y);
+	      res_diff = ((long long)res_x * res_y) /
+			 ((long long)sup_res_x * sup_res_y);
 	      if (res_diff < 1)
-		res_diff = (sup_res_x * sup_res_y) / (res_x * res_y);
+		res_diff = ((long long)sup_res_x * sup_res_y) /
+			   ((long long)res_x * res_y);
 	      if (res_diff <= best_res_diff)
 	      {
 		best_res_x = sup_res_x;
