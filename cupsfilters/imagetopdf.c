@@ -667,6 +667,19 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
   // Open the input data stream specified by the inputfd ...
   //
 
+  if (inputfd >= 0 && inputfd == outputfd)
+  {
+    int dupfd = dup(outputfd);
+    if (dupfd < 0)
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterImageToPDF: Unable to duplicate output descriptor.");
+      close(inputfd);
+      return (1);
+    }
+    outputfd = dupfd;
+  }
+
   if ((fp = fdopen(inputfd, "r")) == NULL)
   {
     if (!iscanceled || !iscanceled(icd))
@@ -675,6 +688,10 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 		   "cfFilterImageToPDF: Unable to open input data stream.");
     }
 
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -690,6 +707,8 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 		   "cfFilterImageToPDF: Unable to copy input: %s",
 		   strerror(errno));
       fclose(fp);
+      if (outputfd >= 0)
+        close(outputfd);
       return (1);
     }
 
@@ -713,6 +732,8 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 	  fclose(fp);
 	  close(fd);
 	  unlink(tempfile);
+	  if (outputfd >= 0)
+	    close(outputfd);
 	  return (1);
 	}
 	if (written == 0)
@@ -722,6 +743,8 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 	  fclose(fp);
 	  close(fd);
 	  unlink(tempfile);
+	  if (outputfd >= 0)
+	    close(outputfd);
 	  return (1);
 	}
 	ptr += written;
@@ -745,6 +768,8 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
       }
 
       unlink(tempfile);
+      if (outputfd >= 0)
+        close(outputfd);
       return (1);
     }
   }
@@ -753,7 +778,7 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
   // Open the output data stream specified by the outputfd...
   //
 
-  if ((doc.outputfp = fdopen(outputfd, "w")) == NULL)
+  if (outputfd < 0 || (doc.outputfp = fdopen(outputfd, "w")) == NULL)
   {
     if (!iscanceled || !iscanceled(icd))
     {
@@ -762,6 +787,8 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
     }
 
     fclose(fp);
+    if (outputfd >= 0)
+      close(outputfd);
     if (!inputseekable)
       unlink(tempfile);
 
@@ -1238,7 +1265,6 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterImageToPDF: Unable to open image file for printing!");
     fclose(doc.outputfp);
-    close(outputfd);
     cupsFreeOptions(num_options, options);
     return (1);
   }
@@ -1469,7 +1495,6 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 		   "(xinches=%.2f, yinches=%.2f, xprint=%.2f, yprint=%.2f)!",
 		   doc.xinches, doc.yinches, doc.xprint, doc.yprint);
       fclose(doc.outputfp);
-      close(outputfd);
       cupsFreeOptions(num_options, options);
       return (1);
     }
@@ -1484,7 +1509,6 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 		   "cfFilterImageToPDF: Page grid dimensions exceed limits (%.0fx%.0f)!",
 		   xp, yp);
       fclose(doc.outputfp);
-      close(outputfd);
       cupsFreeOptions(num_options, options);
       return (1);
     }
@@ -1693,7 +1717,6 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 		 "cfFilterImageToPDF: Total page count (%llu) exceeds limit (65535)!",
 		 grid_pages * (unsigned long long)doc.Copies);
     fclose(doc.outputfp);
-    close(outputfd);
     return (1);
   }
 
@@ -2032,7 +2055,6 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
   free(doc.row);
   free(doc.pageObjects);
   fclose(doc.outputfp);
-  close(outputfd);
   return (0);
 
  out_of_memory:
@@ -2044,7 +2066,6 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
   free(doc.row);
   free(doc.pageObjects);
   fclose(doc.outputfp);
-  close(outputfd);
   return (2);
 }
 
