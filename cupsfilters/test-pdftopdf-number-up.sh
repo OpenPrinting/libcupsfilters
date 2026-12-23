@@ -6,7 +6,9 @@
 # prepare_number_up() took any number-up value as the number of layout
 # cells and filled that many entries of layout[16], so number-up=17 or
 # more overflowed a structure on the stack.  Such values are now ignored
-# and the job is printed 1-up, as is already done for booklets.
+# and the job is printed 1-up, as is already done for booklets.  The same
+# goes for 5, 7, 11, 13 and 14, which no grid of rows and columns fits:
+# their pages 2 and up were placed off the sheet and lost.
 #
 # It also checks that "number-up-layout" is honored (Issue #239), like in
 # libcupsfilters 2.1.x.  Portrait pages printed 2-up are turned to fit the
@@ -75,6 +77,13 @@ check 16 1
 # Too many cells, printed 1-up
 check 17 4
 check 32 4
+
+# Counts with no grid of rows and columns, printed 1-up as in 2.1.x
+check 5 4
+check 7 4
+check 11 4
+check 13 4
+check 14 4
 
 # Cell "column,row" of each page, row 0 at the top
 check 4 1 lrtb "0,0 1,0 0,1 1,1"
