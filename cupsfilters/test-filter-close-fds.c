@@ -17,11 +17,42 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 
 #define WIDTH	16			// Page width in pixels
 #define HEIGHT	16			// Page height in pixels
+
+enum
+{
+  MODE_NORMAL    = 1 << 0,		// Separate inputfd and outputfd
+  MODE_ALIASED   = 1 << 1,		// inputfd == outputfd (seekable)
+  MODE_NS_ALIAS  = 1 << 2,		// inputfd == outputfd (non-seekable)
+  MODE_NEG       = 1 << 3		// (fd,-1), (-1,fd), (-1,-1)
+};
+
+enum
+{
+  EXPECT_OK  = 0,
+  EXPECT_ERR = 1,
+  EXPECT_ANY = -1,
+  EXPECT_SKIP = -2
+};
+
+typedef struct
+{
+  const char           *name;
+  cf_filter_function_t func;
+  void                 *parameters;
+  const char           *input;		// NULL for empty O_RDWR file
+  const char           *content_type;
+  const char           *final_content_type;
+  int                  modes;
+  int                  expect;
+  int                  aliased_expect;
+} filter_case_t;
 
 
 //
@@ -41,23 +72,55 @@ quiet(void             *data,		// I - Unused
 
 
 //
+// 'status_matches()' - Check return status against expected outcome.
+//
+
+static int
+status_matches(int ret, int expect)
+{
+  return (expect < 0 ? 1 : (expect ? (ret != 0) : (ret == 0)));
+}
+
+
+//
+// 'write_bytes()' - Write raw bytes to a file.
+//
+
+static int				// O - 0 on success
+write_bytes(const char          *filename,
+            const unsigned char *buf,
+            size_t              len)
+{
+  FILE	*fp;
+  int	failed;
+
+  if ((fp = fopen(filename, "wb")) == NULL)
+    return (1);
+  if (len > 0 && fwrite(buf, 1, len, fp) != len)
+  {
+    fclose(fp);
+    return (1);
+  }
+  failed = ferror(fp);
+  if (fclose(fp))
+    failed = 1;
+  return (failed);
+}
+
+
+//
 // 'write_pdf()' - Write a one-page raster-only PDF, usable as PDF and as
 //                 PCLm input.
 //
 
 static int				// O - 0 on success
-write_pdf(const char *filename)		// I - File name
+write_pdf(const char *filename)
 {
-  FILE		*fp;			// PDF file
-  long		offsets[6],		// Object offsets
-		xref;			// Cross-reference table offset
-  int		i,			// Looping var
-		failed;			// Write failed?
+  FILE		*fp;
+  long		offsets[6], xref;
+  int		i, failed;
   static const unsigned char pixels[] = { 0, 255, 0 };
-					// One green pixel
   static const char content[] = "q 72 0 0 72 0 0 cm /Image1 Do Q\n";
-					// Page content
-
 
   if ((fp = fopen(filename, "wb")) == NULL)
     return (1);
@@ -90,7 +153,6 @@ write_pdf(const char *filename)		// I - File name
   failed = ferror(fp);
   if (fclose(fp))
     failed = 1;
-
   return (failed);
 }
 
@@ -100,18 +162,16 @@ write_pdf(const char *filename)		// I - File name
 //
 
 static int				// O - 0 on success
-write_pwg(const char *filename)		// I - File name
+write_pwg(const char *filename)
 {
-  int			fd;		// File descriptor
-  cups_raster_t		*ras;		// Raster stream
-  cups_page_header_t	header;		// Page header
-  unsigned char		line[WIDTH];	// One line of pixels
-  unsigned		y;		// Current line
-
+  int			fd;
+  cups_raster_t		*ras;
+  cups_page_header_t	header;
+  unsigned char		line[WIDTH];
+  unsigned		y;
 
   if ((fd = open(filename, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0)
     return (1);
-
   if ((ras = cupsRasterOpen(fd, CUPS_RASTER_WRITE_PWG)) == NULL)
   {
     close(fd);
@@ -119,20 +179,19 @@ write_pwg(const char *filename)		// I - File name
   }
 
   memset(&header, 0, sizeof(header));
-  header.HWResolution[0]       = 72;
-  header.HWResolution[1]       = 72;
-  header.PageSize[0]           = WIDTH;
-  header.PageSize[1]           = HEIGHT;
-  header.cupsWidth             = WIDTH;
-  header.cupsHeight            = HEIGHT;
-  header.cupsBitsPerColor      = 8;
-  header.cupsBitsPerPixel      = 8;
-  header.cupsBytesPerLine      = WIDTH;
-  header.cupsColorOrder        = CUPS_ORDER_CHUNKED;
-  header.cupsColorSpace        = CUPS_CSPACE_SW;
-  header.cupsNumColors         = 1;
-  header.cupsInteger[0]        = 1;
-
+  header.HWResolution[0]  = 72;
+  header.HWResolution[1]  = 72;
+  header.PageSize[0]      = WIDTH;
+  header.PageSize[1]      = HEIGHT;
+  header.cupsWidth        = WIDTH;
+  header.cupsHeight       = HEIGHT;
+  header.cupsBitsPerColor = 8;
+  header.cupsBitsPerPixel = 8;
+  header.cupsBytesPerLine = WIDTH;
+  header.cupsColorOrder   = CUPS_ORDER_CHUNKED;
+  header.cupsColorSpace   = CUPS_CSPACE_SW;
+  header.cupsNumColors    = 1;
+  header.cupsInteger[0]   = 1;
   memset(line, 128, sizeof(line));
 
   cupsRasterWriteHeader(ras, &header);
@@ -141,73 +200,624 @@ write_pwg(const char *filename)		// I - File name
 
   cupsRasterClose(ras);
   close(fd);
+  return (0);
+}
 
+
+#ifdef HAVE_LIBTIFF
+//
+// 'write_bad_tiff()' / 'write_minimal_tiff()' - Minimal TIFF fixtures.
+//
+
+static int
+write_bad_tiff(const char *filename)
+{
+  static const unsigned char data[] = {
+    'I', 'I', 42, 0, 8, 0, 0, 0,	// Header -> IFD at offset 8
+    0, 0,				// 0 directory entries
+    0, 0, 0, 0				// Next IFD = 0
+  };
+  return (write_bytes(filename, data, sizeof(data)));
+}
+
+static int
+write_minimal_tiff(const char *filename)
+{
+  // Little-endian 2x2 8-bit MinIsBlack uncompressed TIFF (126 bytes).
+  static const unsigned char data[] = {
+    'I', 'I', 42, 0, 8, 0, 0, 0,	// Header -> IFD at offset 8
+    9, 0,				// 9 IFD entries
+    0x00, 0x01, 4, 0, 1, 0, 0, 0, 2, 0, 0, 0,	// ImageWidth = 2
+    0x01, 0x01, 4, 0, 1, 0, 0, 0, 2, 0, 0, 0,	// ImageLength = 2
+    0x02, 0x01, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0,	// BitsPerSample = 8
+    0x03, 0x01, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,	// Compression = none
+    0x06, 0x01, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,	// Photometric = MinIsBlack
+    0x11, 0x01, 4, 0, 1, 0, 0, 0, 122, 0, 0, 0,	// StripOffsets = 122
+    0x15, 0x01, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0,	// SamplesPerPixel = 1
+    0x16, 0x01, 4, 0, 1, 0, 0, 0, 2, 0, 0, 0,	// RowsPerStrip = 2
+    0x17, 0x01, 4, 0, 1, 0, 0, 0, 4, 0, 0, 0,	// StripByteCounts = 4
+    0, 0, 0, 0,				// Next IFD = 0
+    0, 85, 170, 255			// 2x2 pixel data
+  };
+  return (write_bytes(filename, data, sizeof(data)));
+}
+#endif // HAVE_LIBTIFF
+
+
+//
+// 'init_data()' - Initialize a cf_filter_data_t structure.
+//
+
+static void
+init_data(cf_filter_data_t *data,
+          const char       *content_type,
+          const char       *final_content_type)
+{
+  memset(data, 0, sizeof(*data));
+  data->printer            = "test";
+  data->job_id             = 1;
+  data->job_user           = "user";
+  data->job_title          = "title";
+  data->copies             = 1;
+  data->content_type       = (char *)content_type;
+  data->final_content_type = (char *)final_content_type;
+  data->logfunc            = quiet;
+}
+
+
+//
+// 'copy_file_to_rw_fd()' - Create an O_RDWR temporary file containing input.
+//
+
+static int				// O - Open O_RDWR fd, or -1 on error
+copy_file_to_rw_fd(const char *input,
+                   char       *rwpath,
+                   size_t      rwsize)
+{
+  int		fd, infd;
+  char		buf[4096];
+  ssize_t	n;
+
+  snprintf(rwpath, rwsize, "/tmp/close-fds-rw-XXXXXX");
+  if ((fd = mkstemp(rwpath)) < 0)
+    return (-1);
+
+  if (input)
+  {
+    if ((infd = open(input, O_RDONLY)) < 0)
+    {
+      close(fd);
+      unlink(rwpath);
+      return (-1);
+    }
+    while ((n = read(infd, buf, sizeof(buf))) > 0)
+    {
+      if (write(fd, buf, (size_t)n) != n)
+      {
+        close(infd);
+        close(fd);
+        unlink(rwpath);
+        return (-1);
+      }
+    }
+    close(infd);
+    lseek(fd, 0, SEEK_SET);
+  }
+  return (fd);
+}
+
+
+//
+// 'write_temp_script()' - Write an executable shell script to a temp file.
+//
+
+static int				// O - 0 on success
+write_temp_script(char       *path,
+                  size_t      size,
+                  const char *prefix,
+                  const char *body)
+{
+  int		fd;
+  size_t	len = strlen(body);
+
+  snprintf(path, size, "/tmp/%s-XXXXXX", prefix);
+  if ((fd = mkstemp(path)) < 0)
+    return (1);
+  if (write(fd, body, len) != (ssize_t)len || fchmod(fd, 0755) < 0)
+  {
+    close(fd);
+    unlink(path);
+    return (1);
+  }
+  close(fd);
   return (0);
 }
 
 
 //
-// 'run_filter()' - Run a filter function and check that it closed both
-//                  file descriptors.
+// 'run_in_child()' - Execute fn(ctx) in a forked child and check exit status 0.
 //
 
 static int				// O - 1 if passed, 0 if failed
-run_filter(const char           *name,	// I - Filter name
-           cf_filter_function_t func,	// I - Filter function
-           void                 *parameters,
-					// I - Filter parameters
-           const char           *input,	// I - Input file
-           const char           *content_type,
-					// I - Input format
-           const char           *final_content_type,
-					// I - Output format
-           const char           *output)// I - Output file
+run_in_child(const char *label, int (*fn)(void *), void *ctx)
 {
-  cf_filter_data_t	data;		// Filter data
-  int			infd,		// Input file descriptor
-			outfd,		// Output file descriptor
-			ret,		// Filter status
-			inopen,		// Input still open?
-			outopen;	// Output still open?
+  pid_t	pid;
+  int	status = 0;
+
+  fflush(NULL);
+  pid = fork();
+  if (pid < 0)
+  {
+    printf("FAIL: %s: fork failed\n", label);
+    return (0);
+  }
+  if (pid == 0)
+    _exit(fn(ctx));
+
+  while (waitpid(pid, &status, 0) < 0)
+    ;
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+  {
+    printf("FAIL: %s: child status=%d\n", label, status);
+    return (0);
+  }
+  printf("PASS: %s\n", label);
+  return (1);
+}
 
 
-  memset(&data, 0, sizeof(data));
-  data.printer            = "test";
-  data.job_id             = 1;
-  data.job_user           = "user";
-  data.job_title          = "title";
-  data.copies             = 1;
-  data.content_type       = (char *)content_type;
-  data.final_content_type = (char *)final_content_type;
-  data.logfunc            = quiet;
+//
+// 'run_filter_normal()' - Run with separate inputfd and outputfd.
+//
 
-  infd  = open(input, O_RDONLY);
+static int
+run_filter_normal(const filter_case_t *tc, const char *output)
+{
+  cf_filter_data_t	data;
+  int			infd, outfd, ret, inopen, outopen;
+
+  init_data(&data, tc->content_type, tc->final_content_type);
+  infd  = open(tc->input, O_RDONLY);
   outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (infd < 0 || outfd < 0)
   {
-    printf("FAIL: %s: unable to open files\n", name);
+    if (infd >= 0) close(infd);
+    if (outfd >= 0) close(outfd);
+    printf("FAIL: %s: unable to open files\n", tc->name);
     return (0);
   }
 
-  ret = (func)(infd, outfd, 1, &data, parameters);
-
+  ret     = tc->func(infd, outfd, 1, &data, tc->parameters);
   inopen  = fcntl(infd, F_GETFD) != -1;
   outopen = fcntl(outfd, F_GETFD) != -1;
-  if (inopen)
-    close(infd);
-  if (outopen)
-    close(outfd);
+  if (inopen) close(infd);
+  if (outopen) close(outfd);
 
-  if (ret || inopen || outopen)
+  if (!status_matches(ret, tc->expect) || inopen || outopen)
   {
-    printf("FAIL: %s: status=%d, inputfd %s, outputfd %s\n", name, ret,
+    printf("FAIL: %s: status=%d (expect=%d), inputfd %s, outputfd %s\n",
+           tc->name, ret, tc->expect,
            inopen ? "open" : "closed", outopen ? "open" : "closed");
     return (0);
   }
-
-  printf("PASS: %s\n", name);
+  printf("PASS: %s\n", tc->name);
   return (1);
 }
+
+
+//
+// 'run_filter_aliased()' - Run with inputfd == outputfd on an O_RDWR temp file.
+//
+
+static int
+run_filter_aliased(const filter_case_t *tc, int seekable)
+{
+  cf_filter_data_t	data;
+  char			rwpath[64];
+  int			fd, ret, still_open, expect;
+  const char		*suffix = seekable ? "aliased" : "non-seekable aliased";
+
+  expect = tc->aliased_expect != EXPECT_SKIP ? tc->aliased_expect : tc->expect;
+  init_data(&data, tc->content_type, tc->final_content_type);
+  if ((fd = copy_file_to_rw_fd(tc->input, rwpath, sizeof(rwpath))) < 0)
+  {
+    printf("FAIL: %s (%s): unable to create O_RDWR temp file\n",
+           tc->name, suffix);
+    return (0);
+  }
+
+  ret        = tc->func(fd, fd, seekable, &data, tc->parameters);
+  still_open = fcntl(fd, F_GETFD) != -1;
+  if (still_open) close(fd);
+  unlink(rwpath);
+
+  if (!status_matches(ret, expect) || still_open)
+  {
+    printf("FAIL: %s (%s): status=%d (expect=%d), fd %s\n",
+           tc->name, suffix, ret, expect, still_open ? "open" : "closed");
+    return (0);
+  }
+  printf("PASS: %s (%s)\n", tc->name, suffix);
+  return (1);
+}
+
+
+//
+// 'run_filter_neg_fds()' - Verify negative fd arguments don't leak the valid fd.
+//
+
+static int
+run_filter_neg_fds(const filter_case_t *tc, const char *output)
+{
+  cf_filter_data_t	data;
+  int			fd, ok = 1;
+
+  init_data(&data, tc->content_type, tc->final_content_type);
+
+  fd = open(tc->input, O_RDONLY);
+  if (fd < 0)
+  {
+    printf("FAIL: %s (neg outfd): unable to open input\n", tc->name);
+    return (0);
+  }
+  (void)tc->func(fd, -1, 1, &data, tc->parameters);
+  if (fcntl(fd, F_GETFD) != -1)
+  {
+    close(fd);
+    printf("FAIL: %s (neg outfd): inputfd left open\n", tc->name);
+    ok = 0;
+  }
+
+  fd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0)
+  {
+    printf("FAIL: %s (neg infd): unable to open output\n", tc->name);
+    return (0);
+  }
+  (void)tc->func(-1, fd, 1, &data, tc->parameters);
+  if (fcntl(fd, F_GETFD) != -1)
+  {
+    close(fd);
+    printf("FAIL: %s (neg infd): outputfd left open\n", tc->name);
+    ok = 0;
+  }
+
+  (void)tc->func(-1, -1, 1, &data, tc->parameters);
+  if (ok)
+    printf("PASS: %s (negative fds)\n", tc->name);
+  return (ok);
+}
+
+
+//
+// 'run_case()' - Execute all requested modes for a filter_case_t entry.
+//
+
+static int
+run_case(const filter_case_t *tc, const char *output)
+{
+  int ok = 1;
+
+  if (tc->modes & MODE_NORMAL)
+    ok &= run_filter_normal(tc, output);
+  if (tc->modes & MODE_ALIASED)
+    ok &= run_filter_aliased(tc, 1);
+  if (tc->modes & MODE_NS_ALIAS)
+    ok &= run_filter_aliased(tc, 0);
+  if (tc->modes & MODE_NEG)
+    ok &= run_filter_neg_fds(tc, output);
+  return (ok);
+}
+
+
+//
+// 'dummy_passthrough()' - Minimal filter for Chain/POpen/RunAsUser tests.
+//
+
+static int
+dummy_passthrough(int              inputfd,
+                  int              outputfd,
+                  int              inputseekable,
+                  cf_filter_data_t *data,
+                  void             *parameters)
+{
+  char		buf[256];
+  ssize_t	n;
+
+  (void)inputseekable;
+  (void)data;
+  (void)parameters;
+
+  if (inputfd >= 0 && outputfd >= 0 && inputfd != outputfd)
+  {
+    while ((n = read(inputfd, buf, sizeof(buf))) > 0)
+      if (write(outputfd, buf, (size_t)n) != n)
+        break;
+  }
+
+  if (inputfd >= 0)
+    close(inputfd);
+  if (outputfd >= 0 && outputfd != inputfd)
+    close(outputfd);
+  return (0);
+}
+
+
+//
+// 'test_filter_popen()' - Verify cfFilterPOpen keeps parent fd open and
+//                         rejects fd 0 when both fds are >= 0.
+//
+
+static int
+test_filter_popen(const char *input)
+{
+  cf_filter_data_t	data;
+  int			infd, pipefd, pid = -1, ok = 1;
+  char			buf[64];
+
+  init_data(&data, "text/plain", "text/plain");
+
+  if (cfFilterPOpen(dummy_passthrough, 0, 1, 1, &data, NULL, &pid) != -1)
+  {
+    printf("FAIL: cfFilterPOpen accepted inputfd=0 and outputfd=1\n");
+    ok = 0;
+  }
+  if (cfFilterPOpen(dummy_passthrough, -1, -1, 1, &data, NULL, &pid) != -1)
+  {
+    printf("FAIL: cfFilterPOpen accepted both fds < 0\n");
+    ok = 0;
+  }
+
+  if ((infd = open(input, O_RDONLY)) < 0)
+  {
+    printf("FAIL: cfFilterPOpen: unable to open input\n");
+    return (0);
+  }
+  pipefd = cfFilterPOpen(dummy_passthrough, infd, -1, 1, &data, NULL, &pid);
+  if (pipefd < 0)
+  {
+    close(infd);
+    printf("FAIL: cfFilterPOpen failed\n");
+    return (0);
+  }
+  if (fcntl(infd, F_GETFD) == -1)
+  {
+    printf("FAIL: cfFilterPOpen closed parent inputfd\n");
+    ok = 0;
+  }
+  while (read(pipefd, buf, sizeof(buf)) > 0)
+    ;
+  if (cfFilterPClose(pipefd, pid, &data) != 0)
+  {
+    printf("FAIL: cfFilterPClose failed\n");
+    ok = 0;
+  }
+  if (fcntl(infd, F_GETFD) == -1)
+  {
+    printf("FAIL: cfFilterPOpen/PClose closed parent inputfd\n");
+    ok = 0;
+  }
+  else
+    close(infd);
+
+  // Negative fd to cfFilterPClose must not trigger EBADF.
+  cfFilterPClose(-1, -1, &data);
+  if (ok)
+    printf("PASS: cfFilterPOpen / cfFilterPClose\n");
+  return (ok);
+}
+
+
+//
+// 'test_filter_chain()' - Verify cfFilterChain closes fds safely across
+//                         0..3-filter aliased chains and negative fds.
+//
+
+static int
+test_filter_chain(void)
+{
+  cf_filter_data_t		data;
+  cf_filter_filter_in_chain_t	filters[3] = {
+    { dummy_passthrough, NULL, "dummy1" },
+    { dummy_passthrough, NULL, "dummy2" },
+    { dummy_passthrough, NULL, "dummy3" }
+  };
+  cups_array_t			*chain;
+  char				rwpath[64];
+  int				n, fd, ret, ok = 1;
+
+  init_data(&data, "text/plain", "text/plain");
+  if ((chain = cupsArrayNew(NULL, NULL, NULL, 0, NULL, NULL)) == NULL)
+    return (0);
+
+  for (n = 0; n <= 3; n ++)
+  {
+    if (n > 0)
+      cupsArrayAdd(chain, &filters[n - 1]);
+    fd  = copy_file_to_rw_fd(NULL, rwpath, sizeof(rwpath));
+    ret = cfFilterChain(fd, fd, 1, &data, chain);
+    if (ret != 0 || fcntl(fd, F_GETFD) != -1)
+    {
+      printf("FAIL: cfFilterChain (%d-filter aliased): ret=%d\n", n, ret);
+      if (fcntl(fd, F_GETFD) != -1)
+        close(fd);
+      ok = 0;
+    }
+    unlink(rwpath);
+  }
+
+  cfFilterChain(-1, -1, 1, &data, chain);
+  cupsArrayDelete(chain);
+  if (ok)
+    printf("PASS: cfFilterChain (aliased & negative fds)\n");
+  return (ok);
+}
+
+
+//
+// Child helpers for cfFilterExternal and cfFilterTextToPDF fd 0/1 tests.
+//
+
+typedef struct
+{
+  const char *input;
+  const char *output;
+} io_paths_t;
+
+static int
+child_external_outfd0(void *ctx)
+{
+  io_paths_t		*p = (io_paths_t *)ctx;
+  cf_filter_data_t	data;
+  cf_filter_external_t	params;
+  char			script[64], buf[64];
+  int			infd, outfd, ret;
+  ssize_t		n;
+  FILE			*fp;
+
+  if (write_temp_script(script, sizeof(script), "close-fds-cat",
+                        "#!/bin/sh\nexec /bin/cat\n"))
+    return (2);
+
+  init_data(&data, "text/plain", "text/plain");
+  memset(&params, 0, sizeof(params));
+  params.filter = script;
+
+  infd  = open(p->input, O_RDONLY);
+  outfd = open(p->output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (infd < 0 || outfd < 0 || dup2(outfd, 0) < 0)
+  {
+    if (infd >= 0) close(infd);
+    if (outfd >= 0) close(outfd);
+    unlink(script);
+    return (2);
+  }
+  close(outfd);
+  if (infd == 0)
+  {
+    unlink(script);
+    return (3);
+  }
+
+  ret = cfFilterExternal(infd, 0, 1, &data, &params);
+  unlink(script);
+  if (ret != 0 || fcntl(infd, F_GETFD) != -1 || fcntl(0, F_GETFD) != -1)
+    return (4);
+
+  if ((fp = fopen(p->output, "rb")) == NULL)
+    return (5);
+  memset(buf, 0, sizeof(buf));
+  n = (ssize_t)fread(buf, 1, sizeof(buf) - 1, fp);
+  fclose(fp);
+  return (n > 0 && strstr(buf, "Hello close-fds") ? 0 : 6);
+}
+
+static int
+child_external_sysv_fd0(void *ctx)
+{
+  io_paths_t		*p = (io_paths_t *)ctx;
+  cf_filter_data_t	data;
+  cf_filter_external_t	params;
+  char			script[64], rwpath[64], buf[128];
+  int			rwfd, ret, rfd;
+  ssize_t		n;
+
+  if (write_temp_script(script, sizeof(script), "close-fds-sysv",
+                        "#!/bin/sh\necho SYSV_OK\n"))
+    return (2);
+
+  rwfd = copy_file_to_rw_fd(p->input, rwpath, sizeof(rwpath));
+  if (rwfd < 0 || dup2(rwfd, 0) < 0)
+  {
+    if (rwfd >= 0) { close(rwfd); unlink(rwpath); }
+    unlink(script);
+    return (4);
+  }
+  close(rwfd);
+
+  init_data(&data, "text/plain", "text/plain");
+  memset(&params, 0, sizeof(params));
+  params.filter    = script;
+  params.exec_mode = -1;
+
+  ret = cfFilterExternal(0, 0, 1, &data, &params);
+  if (ret != 0 || fcntl(0, F_GETFD) != -1)
+  {
+    unlink(rwpath);
+    unlink(script);
+    return (5);
+  }
+
+  memset(buf, 0, sizeof(buf));
+  rfd = open(rwpath, O_RDONLY);
+  n   = rfd >= 0 ? read(rfd, buf, sizeof(buf) - 1) : -1;
+  if (rfd >= 0)
+    close(rfd);
+  unlink(rwpath);
+  unlink(script);
+  return (n > 0 && strstr(buf, "SYSV_OK") ? 0 : 6);
+}
+
+#ifdef HAVE_FONTCONFIG
+static int
+child_texttopdf_in1(void *ctx)
+{
+  io_paths_t		*p = (io_paths_t *)ctx;
+  cf_filter_data_t	data;
+  int			infd, outfd, ret, inopen, outopen;
+  char			hdr[5];
+  FILE			*fp;
+
+  init_data(&data, "text/plain", "application/pdf");
+  infd  = open(p->input, O_RDONLY);
+  outfd = open(p->output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (infd < 0 || outfd < 0 || dup2(infd, 1) < 0)
+    return (2);
+  close(infd);
+  if (outfd == 1)
+    return (4);
+
+  ret     = cfFilterTextToPDF(1, outfd, 1, &data, NULL);
+  inopen  = fcntl(1, F_GETFD) != -1;
+  outopen = fcntl(outfd, F_GETFD) != -1;
+  if (ret != 0 || inopen || outopen)
+    return (5);
+
+  if ((fp = fopen(p->output, "rb")) == NULL)
+    return (6);
+  memset(hdr, 0, sizeof(hdr));
+  if (fread(hdr, 1, 5, fp) != 5 || memcmp(hdr, "%PDF-", 5) != 0)
+  {
+    fclose(fp);
+    return (7);
+  }
+  fclose(fp);
+  return (0);
+}
+
+static int
+child_texttopdf_both1(void *ctx)
+{
+  io_paths_t		*p = (io_paths_t *)ctx;
+  cf_filter_data_t	data;
+  char			rwpath[64];
+  int			rwfd, ret, open1;
+
+  init_data(&data, "text/plain", "application/pdf");
+  rwfd = copy_file_to_rw_fd(p->input, rwpath, sizeof(rwpath));
+  if (rwfd < 0 || dup2(rwfd, 1) < 0)
+  {
+    if (rwfd >= 0) { close(rwfd); unlink(rwpath); }
+    return (2);
+  }
+  close(rwfd);
+
+  ret   = cfFilterTextToPDF(1, 1, 1, &data, NULL);
+  open1 = fcntl(1, F_GETFD) != -1;
+  unlink(rwpath);
+  return (ret == 0 && !open1 ? 0 : 3);
+}
+#endif // HAVE_FONTCONFIG
 
 
 //
@@ -220,41 +830,212 @@ main(void)
 {
   char			pdf[] = "/tmp/close-fds-XXXXXX.pdf",
 			pwg[] = "/tmp/close-fds-XXXXXX.pwg",
+			txt[] = "/tmp/close-fds-XXXXXX.txt",
+			bad[] = "/tmp/close-fds-XXXXXX.bad",
 			out[] = "/tmp/close-fds-XXXXXX.out";
-  int			fd,		// Temporary file
-			passed = 1;	// All tests passed?
+#ifdef HAVE_LIBTIFF
+  char			badtiff[] = "/tmp/close-fds-XXXXXX.tif",
+			goodtiff[] = "/tmp/close-fds-XXXXXX.tif";
+#endif
+  char			*temps[] = {
+    pdf, pwg, txt, bad, out
+#ifdef HAVE_LIBTIFF
+    , badtiff, goodtiff
+#endif
+  };
+  size_t		i;
+  int			fd, passed = 1;
   cf_filter_out_format_t pdf_format = CF_FILTER_OUT_FORMAT_PDF,
-			pwg_format = CF_FILTER_OUT_FORMAT_PWG_RASTER;
-					// Output formats
+			pwg_format = CF_FILTER_OUT_FORMAT_PWG_RASTER,
+			pclm_format = CF_FILTER_OUT_FORMAT_PCLM;
+  cf_filter_external_t	ext_empty = { .filter = "" };
+  cf_filter_external_t	ext_true  = { .filter = "/bin/true" };
+  cf_filter_run_as_user_t rau     = { .function = dummy_passthrough, .root = 1 };
+  io_paths_t		io        = { txt, out };
+  static const unsigned char sample_text[] = "Hello close-fds\n";
+  static const unsigned char bad_data[]    = "NOT-A-VALID-FILE\n";
 
+  const filter_case_t cases[] = {
+    // Original #471 regression cases + aliased/negative/error paths
+    { "cfFilterPDFToPDF", cfFilterPDFToPDF, NULL, pdf,
+      "application/pdf", "application/pdf",
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_ANY },
+    { "cfFilterPWGToPDF", cfFilterPWGToPDF, &pdf_format, pwg,
+      "image/pwg-raster", "application/pdf",
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_ANY },
+    { "cfFilterPWGToPDF (PCLm no printer_attrs)", cfFilterPWGToPDF,
+      &pclm_format, pwg, "image/pwg-raster", "application/PCLm",
+      MODE_NORMAL, EXPECT_ERR, EXPECT_SKIP },
+    { "cfFilterPCLmToRaster", cfFilterPCLmToRaster, &pwg_format, pdf,
+      "application/PCLm", "image/pwg-raster",
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_ANY },
+    { "cfFilterPCLmToRaster (bad input)", cfFilterPCLmToRaster, &pwg_format,
+      bad, "application/PCLm", "image/pwg-raster",
+      MODE_NORMAL, EXPECT_ERR, EXPECT_SKIP },
 
-  if ((fd = mkstemps(pdf, 4)) < 0)
-    return (1);
-  close(fd);
-  if ((fd = mkstemps(pwg, 4)) < 0)
-    return (1);
-  close(fd);
-  if ((fd = mkstemps(out, 4)) < 0)
-    return (1);
-  close(fd);
+    // cfFilterUniversal error paths
+    { "cfFilterUniversal (NULL input)", cfFilterUniversal, NULL, txt,
+      NULL, "application/pdf", MODE_NORMAL, EXPECT_ERR, EXPECT_SKIP },
+    { "cfFilterUniversal (NULL output)", cfFilterUniversal, NULL, txt,
+      "application/pdf", NULL, MODE_NORMAL, EXPECT_ERR, EXPECT_SKIP },
+    { "cfFilterUniversal (unknown input)", cfFilterUniversal, NULL, txt,
+      "application/vnd.unknown", "application/pdf",
+      MODE_NORMAL | MODE_NEG, EXPECT_ERR, EXPECT_SKIP },
+    { "cfFilterUniversal (unknown output)", cfFilterUniversal, NULL, pdf,
+      "application/pdf", "application/vnd.unknown",
+      MODE_NORMAL, EXPECT_ERR, EXPECT_SKIP },
 
-  if (write_pdf(pdf) || write_pwg(pwg))
+    // cfFilterBannerToPDF
+    { "cfFilterBannerToPDF", cfFilterBannerToPDF, NULL, bad,
+      "application/vnd.cups-pdf-banner", "application/pdf",
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_OK },
+
+    // cfFilterPDFToRaster
+    { "cfFilterPDFToRaster (bad input)", cfFilterPDFToRaster, &pwg_format,
+      bad, "application/pdf", "image/pwg-raster",
+      MODE_NORMAL, EXPECT_ANY, EXPECT_SKIP },
+    { "cfFilterPDFToRaster", cfFilterPDFToRaster, &pwg_format, pdf,
+      "application/pdf", "image/pwg-raster",
+      MODE_ALIASED | MODE_NEG, EXPECT_ANY, EXPECT_ANY },
+
+    // cfFilterPWGToRaster
+    { "cfFilterPWGToRaster", cfFilterPWGToRaster, &pwg_format, pwg,
+      "image/pwg-raster", "image/pwg-raster",
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_ANY },
+
+    // cfFilterRasterToPWG
+    { "cfFilterRasterToPWG (invalid format)", cfFilterRasterToPWG, NULL, pwg,
+      "application/vnd.cups-raster", "application/x-invalid",
+      MODE_NORMAL | MODE_ALIASED, EXPECT_ERR, EXPECT_ERR },
+    { "cfFilterRasterToPWG", cfFilterRasterToPWG, NULL, pwg,
+      "application/vnd.cups-raster", "image/pwg-raster",
+      MODE_NEG, EXPECT_ANY, EXPECT_SKIP },
+
+#ifdef CUPS_MUTOOL
+    { "cfFilterMuPDFToPWG (bad input)", cfFilterMuPDFToPWG, NULL, bad,
+      "application/pdf", "image/pwg-raster",
+      MODE_NORMAL | MODE_NEG, EXPECT_ERR, EXPECT_SKIP },
+#endif
+
+    // cfFilterImageToPDF & cfFilterImageToRaster (including image-tiff.c)
+    { "cfFilterImageToPDF (bad image)", cfFilterImageToPDF, NULL, bad,
+      "image/png", "application/pdf",
+      MODE_NORMAL | MODE_ALIASED | MODE_NS_ALIAS | MODE_NEG,
+      EXPECT_ERR, EXPECT_ERR },
+    { "cfFilterImageToRaster (bad image)", cfFilterImageToRaster, NULL, bad,
+      "image/png", "application/vnd.cups-raster",
+      MODE_NORMAL | MODE_ALIASED | MODE_NS_ALIAS | MODE_NEG,
+      EXPECT_ERR, EXPECT_ERR },
+#ifdef HAVE_LIBTIFF
+    { "cfFilterImageToPDF (malformed TIFF)", cfFilterImageToPDF, NULL, badtiff,
+      "image/tiff", "application/pdf", MODE_NORMAL, EXPECT_ERR, EXPECT_SKIP },
+    { "cfFilterImageToPDF (valid TIFF)", cfFilterImageToPDF, NULL, goodtiff,
+      "image/tiff", "application/pdf",
+      MODE_NORMAL | MODE_ALIASED, EXPECT_OK, EXPECT_ANY },
+    { "cfFilterImageToRaster (malformed TIFF)", cfFilterImageToRaster, NULL,
+      badtiff, "image/tiff", "application/vnd.cups-raster",
+      MODE_NORMAL, EXPECT_ERR, EXPECT_SKIP },
+    { "cfFilterImageToRaster (valid TIFF)", cfFilterImageToRaster, NULL,
+      goodtiff, "image/tiff", "application/vnd.cups-raster",
+      MODE_NORMAL | MODE_ALIASED, EXPECT_OK, EXPECT_ANY },
+#endif
+
+    // cfFilterTextToText & cfFilterTextToPDF
+    { "cfFilterTextToText", cfFilterTextToText, NULL, txt,
+      "text/plain", "text/plain",
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_OK },
+#ifdef HAVE_FONTCONFIG
+    { "cfFilterTextToPDF", cfFilterTextToPDF, NULL, txt,
+      "text/plain", "application/pdf",
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_ANY },
+#else
+    { "cfFilterTextToPDF (no fontconfig)", cfFilterTextToPDF, NULL, txt,
+      "text/plain", "application/pdf",
+      MODE_NORMAL | MODE_NEG, EXPECT_ERR, EXPECT_SKIP },
+#endif
+
+#ifdef HAVE_GHOSTSCRIPT
+    { "cfFilterGhostscript (PDF)", cfFilterGhostscript, &pdf_format, pdf,
+      "application/pdf", "application/pdf",
+      MODE_NORMAL | MODE_NS_ALIAS | MODE_NEG, EXPECT_OK, EXPECT_OK },
+    { "cfFilterGhostscript (bad input)", cfFilterGhostscript, &pdf_format, bad,
+      "application/pdf", "application/pdf",
+      MODE_NORMAL | MODE_ALIASED, EXPECT_ERR, EXPECT_ANY },
+#endif
+
+    // filter.c helpers
+    { "cfFilterTee", cfFilterTee, NULL, txt, "text/plain", "text/plain",
+      MODE_NORMAL | MODE_NEG, EXPECT_OK, EXPECT_SKIP },
+    { "cfFilterTee (empty)", cfFilterTee, NULL, NULL,
+      "text/plain", "text/plain", MODE_ALIASED, EXPECT_OK, EXPECT_OK },
+    { "cfFilterExternal (empty path)", cfFilterExternal, &ext_empty, txt,
+      "text/plain", "text/plain", MODE_NORMAL, EXPECT_ERR, EXPECT_SKIP },
+    { "cfFilterExternal (/bin/true)", cfFilterExternal, &ext_true, txt,
+      "text/plain", "text/plain",
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_OK },
+    { "cfFilterRunAsUser", cfFilterRunAsUser, &rau, txt,
+      "text/plain", "text/plain",
+      MODE_NORMAL | MODE_ALIASED, EXPECT_OK, EXPECT_OK }
+  };
+
+  setbuf(stdout, NULL);
+
+  for (i = 0; i < sizeof(temps) / sizeof(temps[0]); i ++)
+  {
+    if ((fd = mkstemps(temps[i], 4)) < 0)
+      return (1);
+    close(fd);
+  }
+
+  if (write_pdf(pdf) || write_pwg(pwg) ||
+      write_bytes(txt, sample_text, sizeof(sample_text) - 1) ||
+      write_bytes(bad, bad_data, sizeof(bad_data) - 1)
+#ifdef HAVE_LIBTIFF
+      || write_bad_tiff(badtiff) || write_minimal_tiff(goodtiff)
+#endif
+      )
   {
     puts("FAIL: unable to write the input files");
     return (1);
   }
 
-  passed &= run_filter("cfFilterPDFToPDF", cfFilterPDFToPDF, NULL, pdf,
-		       "application/pdf", "application/pdf", out);
-  passed &= run_filter("cfFilterPWGToPDF", cfFilterPWGToPDF, &pdf_format,
-		       pwg, "image/pwg-raster", "application/pdf", out);
-  passed &= run_filter("cfFilterPCLmToRaster", cfFilterPCLmToRaster,
-		       &pwg_format, pdf, "application/PCLm", "image/pwg-raster",
-		       out);
+  for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i ++)
+    passed &= run_case(&cases[i], out);
 
-  unlink(pdf);
-  unlink(pwg);
-  unlink(out);
+  // cfFilterBannerToPDF with read-only outputfd
+  {
+    cf_filter_data_t data;
+    int infd = open(bad, O_RDONLY);
+    int outfd = open(out, O_RDONLY);
+    init_data(&data, "application/vnd.cups-pdf-banner", "application/pdf");
+    if (infd < 0 || outfd < 0 ||
+        cfFilterBannerToPDF(infd, outfd, 1, &data, NULL) == 0 ||
+        fcntl(infd, F_GETFD) != -1 || fcntl(outfd, F_GETFD) != -1)
+    {
+      printf("FAIL: cfFilterBannerToPDF (read-only outfd)\n");
+      if (infd >= 0 && fcntl(infd, F_GETFD) != -1) close(infd);
+      if (outfd >= 0 && fcntl(outfd, F_GETFD) != -1) close(outfd);
+      passed = 0;
+    }
+    else
+      printf("PASS: cfFilterBannerToPDF (read-only outfd)\n");
+  }
+
+#ifdef HAVE_FONTCONFIG
+  passed &= run_in_child("cfFilterTextToPDF (inputfd==1)",
+                         child_texttopdf_in1, &io);
+  passed &= run_in_child("cfFilterTextToPDF (inputfd==outputfd==1)",
+                         child_texttopdf_both1, &io);
+#endif
+  passed &= test_filter_popen(txt);
+  passed &= test_filter_chain();
+  passed &= run_in_child("cfFilterExternal (outputfd==0)",
+                         child_external_outfd0, &io);
+  passed &= run_in_child("cfFilterExternal (SysV aliased fd 0)",
+                         child_external_sysv_fd0, &io);
+
+  for (i = 0; i < sizeof(temps) / sizeof(temps[0]); i ++)
+    unlink(temps[i]);
 
   return (passed ? 0 : 1);
 }
