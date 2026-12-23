@@ -803,8 +803,24 @@ _cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
                                                 "multiple-document-handling")) != NULL))
     ippo->collate = strcasecmp(value, "separate-documents-uncollated-copies") != 0;
 
-  if ((value = get_option("number-up", num_options, options)) != NULL && (intvalue = atoi(value)) >= 1)
-    ippo->number_up = intvalue;
+  if ((value = get_option("number-up", num_options, options)) != NULL)
+  {
+    // Only these counts fill a grid of rows and columns; print others 1-up
+    // like libcupsfilters 2.1.x, so they also keep the page sizes...
+    switch (intvalue = atoi(value))
+    {
+      case 1 : case 2 : case 3 : case 4 : case 6 : case 8 :
+      case 9 : case 10 : case 12 : case 15 : case 16 :
+          ippo->number_up = intvalue;
+          break;
+
+      default :
+          if (data && data->logfunc)
+            data->logfunc(data->logdata, CF_LOGLEVEL_WARN,
+			  "cfFilterPDFToPDF: Unsupported number-up value %s, using number-up=1", value);
+          break;
+    }
+  }
 
   if ((value = get_option("number-up-layout", num_options, options)) != NULL)
     cupsCopyString(ippo->number_up_layout, value, sizeof(ippo->number_up_layout));
