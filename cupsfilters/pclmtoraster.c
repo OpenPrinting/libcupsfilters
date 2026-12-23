@@ -1334,6 +1334,19 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 		(outformat == CF_FILTER_OUT_FORMAT_PWG_RASTER ? "PWG Raster" :
 		 "Apple Raster")));
 
+  if (inputfd >= 0 && inputfd == outputfd)
+  {
+    int dupfd = dup(outputfd);
+    if (dupfd < 0)
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterPCLmToRaster: Unable to duplicate output descriptor.");
+      close(inputfd);
+      return (1);
+    }
+    outputfd = dupfd;
+  }
+
   // Open the input data stream specified by the inputfd...
   if ((inputfp = fdopen(inputfd, "r")) == NULL)
   {
@@ -1342,8 +1355,10 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
       if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		   "cfFilterPCLmToRaster: Unable to open input data stream.");
     }
-    close(inputfd);
-    close(outputfd);
+    if (inputfd >= 0)
+      close(inputfd);
+    if (outputfd >= 0 && outputfd != inputfd)
+      close(outputfd);
     return (1);
   }
 
@@ -1353,7 +1368,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 		 "cfFilterPCLmToRaster: Unable to copy PDF file: %s",
 		 strerror(errno));
     fclose(inputfp);
-    close(outputfd);
+    if (outputfd >= 0)
+      close(outputfd);
     return (1);
   }
 
@@ -1377,7 +1393,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 	fclose(inputfp);
 	close(fd);
 	unlink(tempfile);
-	close(outputfd);
+	if (outputfd >= 0)
+	  close(outputfd);
 	return (1);
       }
       if (written == 0)
@@ -1387,7 +1404,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 	fclose(inputfp);
 	close(fd);
 	unlink(tempfile);
-	close(outputfd);
+	if (outputfd >= 0)
+	  close(outputfd);
 	return (1);
       }
       ptr += written;
@@ -1406,7 +1424,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
     if (log)
       log(ld, CF_LOGLEVEL_ERROR,
 	  "cfFilterPCLmToRaster: Unable to open PDF file.");
-    close(outputfd);
+    if (outputfd >= 0)
+      close(outputfd);
     unlink(tempfile);
     return (1);
   }
@@ -1415,7 +1434,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 
   if (parse_opts(data, outformat, &pclmtoraster_data) != 0)
   {
-    close(outputfd);
+    if (outputfd >= 0)
+      close(outputfd);
     pdfioFileClose(pdf);
     unlink(tempfile);
     return (1);
@@ -1430,7 +1450,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
     if(log) log(ld, CF_LOGLEVEL_ERROR,
 		"cfFilterPCLmToRaster: Specified color format is not supported: %s",
 		strerror(errno));
-    close(outputfd);
+    if (outputfd >= 0)
+      close(outputfd);
     pdfioFileClose(pdf);
     unlink(tempfile);
     return (1);
@@ -1445,7 +1466,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
   else
     pclmtoraster_data.nbands = 1;
 
-  if ((raster = cupsRasterOpen(outputfd,
+  if (outputfd < 0 ||
+      (raster = cupsRasterOpen(outputfd,
 			       (pclmtoraster_data.outformat ==
 				  CF_FILTER_OUT_FORMAT_CUPS_RASTER ?
 				  CUPS_RASTER_WRITE :
@@ -1457,7 +1479,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
     if(log) log(ld, CF_LOGLEVEL_ERROR,
 		"cfFilterPCLmToRaster: Can't open raster stream: %s",
 		strerror(errno));
-    close(outputfd);
+    if (outputfd >= 0)
+      close(outputfd);
     pdfioFileClose(pdf);
     unlink(tempfile);
     return (1);
@@ -1493,7 +1516,8 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 
   free(pclmtoraster_data.bitmap);
   cupsRasterClose(raster);
-  close(outputfd);
+  if (outputfd >= 0)
+    close(outputfd);
   pdfioFileClose(pdf);
   unlink(tempfile);
   return (status);
