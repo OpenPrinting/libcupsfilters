@@ -1965,6 +1965,32 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	  goto canceled;
 	}
 
+	// Every copy of a two-sided job has to start on a new sheet, as with
+	// pdftopdf, so fill the back side of the previous copy's last sheet
+	if (doc.Duplex && i > 0 && xpage == 0 && ypage == 0 &&
+	    ((xpages * ypages) & 1))
+	{
+	  if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		       "cfFilterImageToRaster: Blank back side before copy %d.",
+		       i + 1);
+
+	  cupsRasterWriteHeader(ras, &header);
+	  blank_line(&header, row);
+	  for (plane = 0; plane < num_planes; plane ++)
+	    for (y = header.cupsHeight; y > 0; y --)
+	      if (cupsRasterWritePixels(ras, row, header.cupsBytesPerLine) <
+		      header.cupsBytesPerLine)
+	      {
+		if (log)
+		  log(ld, CF_LOGLEVEL_ERROR, "cfFilterImageToRaster: Unable to send raster data.");
+		free(row);
+		cupsRasterClose(ras);
+		cfImageClose(img);
+		close(outputfd);
+		return (1);
+	      }
+	}
+
 	if (log) log(ld, CF_LOGLEVEL_INFO,
 		     "cfFilterImageToRaster: Formatting page %d.", page);
 
