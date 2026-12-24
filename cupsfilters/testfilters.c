@@ -84,6 +84,7 @@ void
 // Define the filter mappings
 FilterMapping filter_mappings[] = {
     { "imagetoraster", cfFilterImageToRaster, NULL },
+    { "imagetopdf", cfFilterImageToPDF, NULL },
     { "ghostscript", cfFilterGhostscript, ghostscript_param_gen },
     { "rastertopwg", cfFilterRasterToPWG, NULL },
     { "pwgtopdf", cfFilterPWGToPDF, NULL },

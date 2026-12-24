@@ -1657,12 +1657,22 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 
   cupsFreeOptions(num_options, options);
 
-  if (deviceCopies && doc.Collate && !deviceCollate)
+  if (deviceCopies > 1 && doc.Collate && !deviceCollate)
   {
     // Copying by device , software collate is impossible
     // Enable software copying
     doc.Copies = deviceCopies;
     deviceCopies = 1;
+  }
+  else if (doc.Collate && deviceCopies == 1 &&
+	   (!data->final_content_type ||
+	    (!strcasestr(data->final_content_type, "pdf") &&
+	     !strcasestr(data->final_content_type, "raster") &&
+	     !strcasestr(data->final_content_type, "/urf") &&
+	     !strcasestr(data->final_content_type, "/PCLm"))))
+  {
+    // libppd's pdftops may come next, it makes the collated copies itself
+    doc.Copies = 1;
   }
 
   if (doc.Copies > 1 && deviceCopies == 1 && doc.Duplex)
@@ -1710,17 +1720,23 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
     // even pages, disable EvenDuplex
     doc.EvenDuplex = 0;
   }
+  else if (doc.EvenDuplex)
+  {
+    // every copy gets a blank page
+    grid_pages ++;
+  }
 
   if (grid_pages > 65535 || (unsigned long long)doc.Copies > 65535 / grid_pages)
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterImageToPDF: Total page count (%llu) exceeds limit (65535)!",
 		 grid_pages * (unsigned long long)doc.Copies);
+    cfImageClose(doc.img);
     fclose(doc.outputfp);
     return (1);
   }
 
-  doc.total_pages = (int)(grid_pages * doc.Copies + (doc.EvenDuplex ? 1 : 0));
+  doc.total_pages = (int)(grid_pages * doc.Copies);
 
   //
   // Start sending the document with any commands needed...
@@ -1961,6 +1977,7 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
 	if (pdf_printer && log)
 	  log(ld, CF_LOGLEVEL_CONTROL,
 	      "PAGE: %d %d\n", doc.page + 1, 1);
+	doc.page ++;
       }
     }
     free(contentsObjs);
