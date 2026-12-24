@@ -288,6 +288,49 @@ int main(int argc, char **argv) {
     }
   }
 
+  // The page must be drawn at the raster's resolution (150 dpi), also when
+  // the printer's default PCLm resolution is another supported one.
+  {
+    int sup[2] = { 150, 300 };
+    char r_pdf[4096], cbuf[256] = "";
+    snprintf(r_pdf, sizeof(r_pdf), "%s.res.pdf", argv[2]);
+
+    ipp_t *rpa = ippNew();
+    ippAddInteger(rpa, IPP_TAG_PRINTER, IPP_TAG_INTEGER,
+                  "pclm-strip-height-preferred", 16);
+    ippAddResolutions(rpa, IPP_TAG_PRINTER,
+                      "pclm-source-resolution-supported", 2,
+                      IPP_RES_PER_INCH, sup, sup);
+    ippAddResolution(rpa, IPP_TAG_PRINTER, "pclm-source-resolution-default",
+                     IPP_RES_PER_INCH, 300, 300);
+
+    int rinfd = open(argv[1], O_RDONLY);
+    int routfd = open(r_pdf, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    cf_filter_data_t rdata;
+    memset(&rdata, 0, sizeof(rdata));
+    rdata.printer_attrs = rpa;
+    rdata.copies = 1;
+    int rrc = cfFilterPWGToPDF(rinfd, routfd, 1, &rdata, &outformat);
+    ippDelete(rpa);
+    if (rrc != 0) {
+      fprintf(stderr, "cfFilterPWGToPDF(150 dpi raster) failed: %d\n", rrc);
+      return 1;
+    }
+
+    pdfio_file_t *rpdf = pdfioFileOpen(r_pdf, NULL, NULL, NULL, NULL);
+    pdfio_stream_t *cst = rpdf ? pdfioPageOpenStream(pdfioFileGetPage(rpdf, 0), 0, true) : NULL;
+    if (cst) {
+      pdfioStreamRead(cst, cbuf, sizeof(cbuf) - 1);
+      pdfioStreamClose(cst);
+    }
+    if (rpdf)
+      pdfioFileClose(rpdf);
+    if (strncmp(cbuf, "0.48 0 0 0.48 0 0 cm", 20)) {
+      fprintf(stderr, "Expected a 150 dpi page scale \"0.48 0 0 0.48 0 0 cm\", got \"%.20s\"\n", cbuf);
+      return 1;
+    }
+  }
+
   return 0;
 }
 EOF
