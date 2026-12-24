@@ -19,6 +19,9 @@
 // An image which is only partly in the margin must lose the part in the
 // margin, not the opposite side.
 //
+// Every copy of a two-sided job must start on a new sheet, so a copy with an
+// odd number of pages needs a blank page before the next copy.
+//
 // Copyright © 2026 by OpenPrinting.
 //
 // Licensed under Apache License v2.0.  See the file "LICENSE" for more
@@ -853,6 +856,113 @@ run_cut_case(const char *dir,		// I - Directory for the files
 
 
 //
+// 'run_copies_case()' - Print copies of an image and check the sequence of
+//                       the pages: "x" is a page with the image, "-" a blank
+//                       one.
+//
+
+static int				// O - 1 if the case failed
+run_copies_case(const char *dir,	// I - Directory for the files
+		int        height,	// I - Image height in pixels
+		int        copies,	// I - Number of copies
+		int        duplex,	// I - Two-sided job?
+		const char *expected)	// I - Expected pages
+{
+  char			input[1024],	// Input file
+			output[1024],	// Output file
+			pages[16] = "";	// Pages of the output
+  cf_filter_data_t	data;		// Filter data
+  cups_page_header_t	sample,		// Page header settings
+			header;		// Page header of the output
+  cups_raster_t		*ras;		// Output raster stream
+  unsigned char		*line;		// One line of output
+  unsigned		x, y;		// Current position
+  size_t		n;		// Number of pages
+  int			infd,		// Input file
+			outfd,		// Output file
+			ret;		// Exit status of the filter
+
+
+  snprintf(input, sizeof(input), "%s/in.png", dir);
+  snprintf(output, sizeof(output), "%s/out.ras", dir);
+
+  if (write_png(input, 40, height, 0))
+  {
+    printf("FAIL: copies: unable to write the test image\n");
+    return (1);
+  }
+
+  memset(&sample, 0, sizeof(sample));
+  sample.HWResolution[0]  = 72;
+  sample.HWResolution[1]  = 72;
+  sample.cupsBitsPerColor = 8;
+  sample.cupsBitsPerPixel = 8;
+  sample.cupsColorOrder   = CUPS_ORDER_CHUNKED;
+  sample.cupsColorSpace   = CUPS_CSPACE_SW;
+  sample.cupsNumColors    = 1;
+  sample.Duplex           = duplex ? CUPS_TRUE : CUPS_FALSE;
+
+  memset(&data, 0, sizeof(data));
+  data.content_type       = (char *)"image/png";
+  data.final_content_type = (char *)"application/vnd.cups-raster";
+  data.copies             = copies;
+  data.header             = &sample;
+  data.printer_attrs      = printer_attrs(0, 0);
+  data.logfunc            = log_func;
+  data.num_options        = cupsAddOption("ppi", "72", 0, &data.options);
+  data.num_options        = cupsAddOption("media", "iso_a4_210x297mm",
+					  data.num_options, &data.options);
+
+  infd  = open(input, O_RDONLY);
+  outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  ret   = cfFilterImageToRaster(infd, outfd, 1, &data, NULL);
+  close(infd);
+  close(outfd);
+  cupsFreeOptions(data.num_options, data.options);
+  ippDelete(data.printer_attrs);
+
+  if (ret || (infd = open(output, O_RDONLY)) < 0)
+  {
+    printf("FAIL: copies: cfFilterImageToRaster() returned %d\n", ret);
+    return (1);
+  }
+
+  ras = cupsRasterOpen(infd, CUPS_RASTER_READ);
+  for (n = 0; n < sizeof(pages) - 1 && cupsRasterReadHeader(ras, &header);
+       n ++)
+  {
+    pages[n] = '-';
+    if ((line = malloc(header.cupsBytesPerLine)) == NULL)
+      break;
+    for (y = 0; y < header.cupsHeight; y ++)
+    {
+      if (cupsRasterReadPixels(ras, line, header.cupsBytesPerLine) <
+	  header.cupsBytesPerLine)
+      {
+	pages[n] = '?';			// Short raster data
+	break;
+      }
+      for (x = 0; x < header.cupsBytesPerLine; x ++)
+	if (line[x] < 128)
+	  pages[n] = 'x';
+    }
+    free(line);
+  }
+  cupsRasterClose(ras);
+  close(infd);
+  unlink(input);
+  unlink(output);
+
+  ret = strcmp(pages, expected) != 0;
+  printf("%s: %d copies, image height %d, %s: pages %s, expected %s\n",
+	 ret ? "FAIL" : "PASS", copies, height,
+	 duplex ? "two-sided" : "one-sided", pages, expected);
+
+  return (ret);
+}
+
+
+//
 // 'main()' - Run the tests.
 //
 
@@ -916,6 +1026,14 @@ main(void)
       failed |= run_cut_case(dir, positions[j], orientations[i], 'r');
       failed |= run_cut_case(dir, positions[j], orientations[i], 'c');
     }
+
+  //
+  // Copies of an image of one page and of one of two pages...
+  //
+
+  failed |= run_copies_case(dir, 400, 3, 0, "xxx");
+  failed |= run_copies_case(dir, 400, 3, 1, "x-x-x");
+  failed |= run_copies_case(dir, 1200, 2, 1, "xxxx");
 
   rmdir(dir);
 
