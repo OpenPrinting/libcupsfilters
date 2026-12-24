@@ -445,7 +445,7 @@ cfFilterPOpen(cf_filter_function_t filter_func,
     return (-1);
   }
 
-  if (inputfd > 0 && outputfd > 0)
+  if (inputfd >= 0 && outputfd >= 0)
   {
     if (log)
       log(ld, CF_LOGLEVEL_ERROR,
@@ -553,6 +553,8 @@ cfFilterPOpen(cf_filter_function_t filter_func,
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterPOpen: Could not fork to start filter function: %s",
 		 strerror(errno));
+    close(pipefds[0]);
+    close(pipefds[1]);
     return (-1);
   }
 }
