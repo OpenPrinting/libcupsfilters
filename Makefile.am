@@ -780,6 +780,7 @@ EXTRA_DIST += \
 	cupsfilters/fontembed/README \
 	cupsfilters/test-filter-cases.txt \
 	cupsfilters/test_files/filled-2.pdf \
+	cupsfilters/test_files/gen-png-transparency.py \
 	cupsfilters/test_files/gen-symbol-only-font.py \
 	cupsfilters/test_files/form_english.pdf \
 	cupsfilters/test_files/inherited_mediabox.pdf \
