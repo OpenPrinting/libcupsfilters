@@ -1357,7 +1357,7 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
     }
     if (inputfd >= 0)
       close(inputfd);
-    if (outputfd >= 0 && outputfd != inputfd)
+    if (outputfd >= 0)
       close(outputfd);
     return (1);
   }
@@ -1516,8 +1516,7 @@ cfFilterPCLmToRaster(int inputfd,         // I - File descriptor input stream
 
   free(pclmtoraster_data.bitmap);
   cupsRasterClose(raster);
-  if (outputfd >= 0)
-    close(outputfd);
+  close(outputfd);
   pdfioFileClose(pdf);
   unlink(tempfile);
   return (status);

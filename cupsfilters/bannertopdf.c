@@ -1538,10 +1538,7 @@ cfFilterBannerToPDF(int inputfd,         // I - File descriptor input stream
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterBannerToPDF: Unable to copy input file: %s",
 		 strerror(errno));
-    if (inputfp)
-      fclose(inputfp);
-    else if (inputfd >= 0)
-      close(inputfd);
+    fclose(inputfp);
     if (outputfd >= 0 && outputfd != inputfd)
       close(outputfd);
     return (1);

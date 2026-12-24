@@ -422,7 +422,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 
     if (inputfd >= 0)
       close(inputfd);
-    if (outputfd >= 0 && outputfd != inputfd)
+    if (outputfd >= 0)
       close(outputfd);
     return (1);
   }
@@ -2032,8 +2032,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 		free(row);
 		cupsRasterClose(ras);
 		cfImageClose(img);
-		if (outputfd >= 0)
-		  close(outputfd);
+		close(outputfd);
 		return (1);
 	      }
             }
@@ -2136,8 +2135,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 	      free(row);
 	      cupsRasterClose(ras);
 	      cfImageClose(img);
-	      if (outputfd >= 0)
-	        close(outputfd);
+	      close(outputfd);
 	      return (1);
 	    }
 
@@ -2181,8 +2179,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
 		free(row);
 		cupsRasterClose(ras);
 		cfImageClose(img);
-		if (outputfd >= 0)
-		  close(outputfd);
+		close(outputfd);
 		return (1);
 	      }
             }
@@ -2204,8 +2201,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   free(row);
   cupsRasterClose(ras);
   cfImageClose(img);
-  if (outputfd >= 0)
-    close(outputfd);
+  close(outputfd);
 
   return (0);
 }

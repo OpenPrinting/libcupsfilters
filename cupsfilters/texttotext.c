@@ -1144,7 +1144,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
   }
   while (outbuf[0] != '\0'); // End of input file
 
-  if (fd >= 0 && fd != outputfd)
+  if (fd != outputfd)
   {
     close(fd);
     fd = -1;

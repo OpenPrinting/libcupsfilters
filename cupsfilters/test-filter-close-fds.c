@@ -13,6 +13,7 @@
 #include <cupsfilters/filter.h>
 #include <cupsfilters/libcups2-private.h>
 #include <cups/raster.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -354,7 +355,7 @@ run_in_child(const char *label, int (*fn)(void *), void *ctx)
   if (pid == 0)
     _exit(fn(ctx));
 
-  while (waitpid(pid, &status, 0) < 0)
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
     ;
   if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
   {
@@ -450,39 +451,48 @@ static int
 run_filter_neg_fds(const filter_case_t *tc, const char *output)
 {
   cf_filter_data_t	data;
-  int			fd, ok = 1;
+  int			fd, i, ok = 1;
+  const int		negs[] = { -1, -2 };
 
   init_data(&data, tc->content_type, tc->final_content_type);
 
-  fd = open(tc->input, O_RDONLY);
-  if (fd < 0)
+  for (i = 0; i < (int)(sizeof(negs) / sizeof(negs[0])); i ++)
   {
-    printf("FAIL: %s (neg outfd): unable to open input\n", tc->name);
-    return (0);
-  }
-  (void)tc->func(fd, -1, 1, &data, tc->parameters);
-  if (fcntl(fd, F_GETFD) != -1)
-  {
-    close(fd);
-    printf("FAIL: %s (neg outfd): inputfd left open\n", tc->name);
-    ok = 0;
-  }
+    fd = open(tc->input, O_RDONLY);
+    if (fd < 0)
+    {
+      printf("FAIL: %s (neg outfd %d): unable to open input\n", tc->name,
+             negs[i]);
+      return (0);
+    }
+    (void)tc->func(fd, negs[i], 1, &data, tc->parameters);
+    if (fcntl(fd, F_GETFD) != -1)
+    {
+      close(fd);
+      printf("FAIL: %s (neg outfd %d): inputfd left open\n", tc->name,
+             negs[i]);
+      ok = 0;
+    }
 
-  fd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  if (fd < 0)
-  {
-    printf("FAIL: %s (neg infd): unable to open output\n", tc->name);
-    return (0);
-  }
-  (void)tc->func(-1, fd, 1, &data, tc->parameters);
-  if (fcntl(fd, F_GETFD) != -1)
-  {
-    close(fd);
-    printf("FAIL: %s (neg infd): outputfd left open\n", tc->name);
-    ok = 0;
+    fd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0)
+    {
+      printf("FAIL: %s (neg infd %d): unable to open output\n", tc->name,
+             negs[i]);
+      return (0);
+    }
+    (void)tc->func(negs[i], fd, 1, &data, tc->parameters);
+    if (fcntl(fd, F_GETFD) != -1)
+    {
+      close(fd);
+      printf("FAIL: %s (neg infd %d): outputfd left open\n", tc->name,
+             negs[i]);
+      ok = 0;
+    }
   }
 
   (void)tc->func(-1, -1, 1, &data, tc->parameters);
+  (void)tc->func(-2, -2, 1, &data, tc->parameters);
   if (ok)
     printf("PASS: %s (negative fds)\n", tc->name);
   return (ok);
@@ -665,7 +675,7 @@ typedef struct
 } io_paths_t;
 
 static int
-child_external_outfd0(void *ctx)
+child_external_outfd0_impl(void *ctx, int close_stdout)
 {
   io_paths_t		*p = (io_paths_t *)ctx;
   cf_filter_data_t	data;
@@ -693,11 +703,13 @@ child_external_outfd0(void *ctx)
     return (2);
   }
   close(outfd);
-  if (infd == 0)
+  if (infd == 0 || (close_stdout && infd == 1))
   {
     unlink(script);
     return (3);
   }
+  if (close_stdout)
+    close(1);
 
   ret = cfFilterExternal(infd, 0, 1, &data, &params);
   unlink(script);
@@ -711,6 +723,106 @@ child_external_outfd0(void *ctx)
   fclose(fp);
   return (n > 0 && strstr(buf, "Hello close-fds") ? 0 : 6);
 }
+
+static int
+child_external_outfd0(void *ctx)
+{
+  return (child_external_outfd0_impl(ctx, 0));
+}
+
+static int
+child_external_outfd0_no1(void *ctx)
+{
+  return (child_external_outfd0_impl(ctx, 1));
+}
+
+static int
+child_external_both_fd(void *ctx, int fd)
+{
+  io_paths_t		*p = (io_paths_t *)ctx;
+  cf_filter_data_t	data;
+  cf_filter_external_t	params;
+  char			script[64], rwpath[64], buf[128];
+  int			rwfd, ret, rfd;
+  ssize_t		n;
+
+  if (write_temp_script(script, sizeof(script), "close-fds-both",
+                        "#!/bin/sh\ncat >/dev/null\necho BOTH_OK\n"))
+    return (2);
+
+  rwfd = copy_file_to_rw_fd(p->input, rwpath, sizeof(rwpath));
+  if (rwfd < 0 || dup2(rwfd, fd) < 0)
+  {
+    if (rwfd >= 0) { close(rwfd); unlink(rwpath); }
+    unlink(script);
+    return (3);
+  }
+  close(rwfd);
+
+  init_data(&data, "text/plain", "text/plain");
+  memset(&params, 0, sizeof(params));
+  params.filter = script;
+
+  ret = cfFilterExternal(fd, fd, 1, &data, &params);
+  if (ret != 0 || fcntl(fd, F_GETFD) != -1)
+  {
+    unlink(rwpath);
+    unlink(script);
+    return (4);
+  }
+
+  memset(buf, 0, sizeof(buf));
+  rfd = open(rwpath, O_RDONLY);
+  n   = rfd >= 0 ? read(rfd, buf, sizeof(buf) - 1) : -1;
+  if (rfd >= 0)
+    close(rfd);
+  unlink(rwpath);
+  unlink(script);
+  return (n > 0 && strstr(buf, "BOTH_OK") ? 0 : 5);
+}
+
+static int
+child_external_both0(void *ctx)
+{
+  return (child_external_both_fd(ctx, 0));
+}
+
+static int
+child_external_both1(void *ctx)
+{
+  return (child_external_both_fd(ctx, 1));
+}
+
+#if !defined(__APPLE__) && !defined(_WIN32)
+static int
+child_external_sysv_tmpfail(void *ctx)
+{
+  io_paths_t		*p = (io_paths_t *)ctx;
+  cf_filter_data_t	data;
+  cf_filter_external_t	params;
+  int			infd, outfd, ret;
+
+  if (setenv("TMPDIR", "/nonexistent_dir_close_fds", 1) != 0)
+    return (2);
+  infd  = open(p->input, O_RDONLY);
+  outfd = open(p->output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (infd < 0 || outfd < 0)
+  {
+    if (infd >= 0) close(infd);
+    if (outfd >= 0) close(outfd);
+    return (2);
+  }
+
+  init_data(&data, "text/plain", "text/plain");
+  memset(&params, 0, sizeof(params));
+  params.filter    = "/bin/true";
+  params.exec_mode = -1;
+
+  ret = cfFilterExternal(infd, outfd, 1, &data, &params);
+  return (ret == 1 && fcntl(infd, F_GETFD) == -1 &&
+          fcntl(outfd, F_GETFD) == -1 ? 0 : 3);
+}
+#endif // !__APPLE__ && !_WIN32
 
 static int
 child_external_sysv_fd0(void *ctx)
@@ -821,6 +933,50 @@ child_texttopdf_both1(void *ctx)
 
 
 //
+// 'have_banner_data()' / 'have_charset_data()' - Check optional runtime data.
+//
+
+static int
+have_banner_data(void)
+{
+  const char	*env = getenv("CUPS_DATADIR"),
+		*dir;
+  char		dirbuf[1024], file[1024];
+  struct stat	st;
+  int		n;
+
+  if (env && env[0])
+  {
+    n = snprintf(dirbuf, sizeof(dirbuf), "%s/data", env);
+    if (n < 0 || (size_t)n >= sizeof(dirbuf))
+      return (0);
+    dir = dirbuf;
+  }
+  else
+  {
+#ifdef BANNERTOPDF_DATADIR
+    dir = BANNERTOPDF_DATADIR;
+#else
+    dir = "/usr/share/cups/data";
+#endif
+  }
+  n = snprintf(file, sizeof(file), "%s/default.pdf", dir);
+  if (n < 0 || (size_t)n >= sizeof(file))
+    return (0);
+  return (stat(file, &st) == 0 && S_ISREG(st.st_mode) &&
+          access(file, R_OK) == 0);
+}
+
+#ifdef HAVE_FONTCONFIG
+static int
+have_charset_data(void)
+{
+  return (access(CUPS_DATADIR "/charsets/pdf.utf-8", R_OK) == 0);
+}
+#endif // HAVE_FONTCONFIG
+
+
+//
 // 'main()' - Run the filter functions which have to close their file
 //            descriptors.
 //
@@ -844,7 +1000,11 @@ main(void)
 #endif
   };
   size_t		i;
-  int			fd, passed = 1;
+  int			fd, passed = 1,
+			banner_ok = have_banner_data();
+#ifdef HAVE_FONTCONFIG
+  int			charset_ok = have_charset_data();
+#endif
   cf_filter_out_format_t pdf_format = CF_FILTER_OUT_FORMAT_PDF,
 			pwg_format = CF_FILTER_OUT_FORMAT_PWG_RASTER,
 			pclm_format = CF_FILTER_OUT_FORMAT_PCLM;
@@ -888,7 +1048,9 @@ main(void)
     // cfFilterBannerToPDF
     { "cfFilterBannerToPDF", cfFilterBannerToPDF, NULL, bad,
       "application/vnd.cups-pdf-banner", "application/pdf",
-      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_OK },
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG,
+      banner_ok ? EXPECT_OK : EXPECT_ANY,
+      banner_ok ? EXPECT_OK : EXPECT_ANY },
 
     // cfFilterPDFToRaster
     { "cfFilterPDFToRaster (bad input)", cfFilterPDFToRaster, &pwg_format,
@@ -947,7 +1109,8 @@ main(void)
 #ifdef HAVE_FONTCONFIG
     { "cfFilterTextToPDF", cfFilterTextToPDF, NULL, txt,
       "text/plain", "application/pdf",
-      MODE_NORMAL | MODE_ALIASED | MODE_NEG, EXPECT_OK, EXPECT_ANY },
+      MODE_NORMAL | MODE_ALIASED | MODE_NEG,
+      charset_ok ? EXPECT_OK : EXPECT_ANY, EXPECT_ANY },
 #else
     { "cfFilterTextToPDF (no fontconfig)", cfFilterTextToPDF, NULL, txt,
       "text/plain", "application/pdf",
@@ -1022,17 +1185,35 @@ main(void)
   }
 
 #ifdef HAVE_FONTCONFIG
-  passed &= run_in_child("cfFilterTextToPDF (inputfd==1)",
-                         child_texttopdf_in1, &io);
-  passed &= run_in_child("cfFilterTextToPDF (inputfd==outputfd==1)",
-                         child_texttopdf_both1, &io);
+  if (charset_ok)
+  {
+    passed &= run_in_child("cfFilterTextToPDF (inputfd==1)",
+                           child_texttopdf_in1, &io);
+    passed &= run_in_child("cfFilterTextToPDF (inputfd==outputfd==1)",
+                           child_texttopdf_both1, &io);
+  }
+  else
+  {
+    printf("SKIP: cfFilterTextToPDF (inputfd==1) (no charsets/pdf.utf-8)\n");
+    printf("SKIP: cfFilterTextToPDF (inputfd==outputfd==1) (no charsets/pdf.utf-8)\n");
+  }
 #endif
   passed &= test_filter_popen(txt);
   passed &= test_filter_chain();
   passed &= run_in_child("cfFilterExternal (outputfd==0)",
                          child_external_outfd0, &io);
+  passed &= run_in_child("cfFilterExternal (outputfd==0, fd 1 closed)",
+                         child_external_outfd0_no1, &io);
+  passed &= run_in_child("cfFilterExternal (inputfd==outputfd==0)",
+                         child_external_both0, &io);
+  passed &= run_in_child("cfFilterExternal (inputfd==outputfd==1)",
+                         child_external_both1, &io);
   passed &= run_in_child("cfFilterExternal (SysV aliased fd 0)",
                          child_external_sysv_fd0, &io);
+#if !defined(__APPLE__) && !defined(_WIN32)
+  passed &= run_in_child("cfFilterExternal (SysV temp file failure)",
+                         child_external_sysv_tmpfail, &io);
+#endif
 
   for (i = 0; i < sizeof(temps) / sizeof(temps[0]); i ++)
     unlink(temps[i]);
