@@ -88,4 +88,34 @@ check 3 application/vnd.cups-raster "hardware-copies=true hardware-collate=false
 check 3 application/vnd.cups-raster "hardware-copies=true hardware-collate=false sheet-collate=uncollated" 4 3 false
 check 3 image/pwg-raster "hardware-copies=true Collate=True" 4 3 true
 
+# Page logging: one "PAGE: <page> <copies>" line per output page for PDF and
+# PWG Raster output, or as libppd tells with "pdf-filter-page-logging"; the
+# PDFio-based rewrite did not log pages at all, so CUPS counted 0 pages for
+# drivers which leave the page logging to pdftopdf (Foomatic)
+#
+# check_page_log COPIES OUTPUT-TYPE OPTIONS EXPECTED-PAGE-LINES
+check_page_log() {
+  local copies="$1" type="$2" options="$3" expected="$4"
+  local cases="${WORKDIR}/cases.txt" output="${WORKDIR}/output.pdf" pages
+
+  rm -f "${output}"
+  printf '%s\tapplication/pdf\t%s\t%s\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tcopies-user\tcopies-title\t%s\tPageSize=A4 %s\tpdftopdf\n' \
+    "${FIXTURE}" "${output}" "${type}" "${copies}" "${options}" > "${cases}"
+
+  pages="$("${TESTFILTERS}" "${cases}" 2>&1 >/dev/null | grep '^PAGE: ' | tr '\n' ' ' || true)"
+
+  if [[ "${pages}" == "${expected}" ]]; then
+    echo "PASS: page log, ${copies} copies, ${type}, ${options:-(no options)}"
+  else
+    echo "FAIL: page log, ${copies} copies, ${type}, ${options:-(no options)}: expected \"${expected}\", got \"${pages}\"" >&2
+    status=1
+  fi
+}
+
+check_page_log 1 application/pdf "" "PAGE: 1 1 PAGE: 2 1 PAGE: 3 1 PAGE: 4 1 "
+check_page_log 3 application/pdf "" "PAGE: 1 3 PAGE: 2 3 PAGE: 3 3 PAGE: 4 3 "
+check_page_log 3 application/vnd.cups-raster "" ""
+check_page_log 3 application/vnd.cups-raster "pdf-filter-page-logging=On" "PAGE: 1 3 PAGE: 2 3 PAGE: 3 3 PAGE: 4 3 "
+check_page_log 1 application/pdf "pdf-filter-page-logging=Off" ""
+
 exit "${status}"
