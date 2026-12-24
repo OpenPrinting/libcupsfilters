@@ -801,7 +801,8 @@ gs_spawn (const char *filename,
   char gspath[1024];
   char **gsargv;
   const char* apos;
-  int infds[2], errfds[2];
+  int infds[2] = {-1, -1};
+  int errfds[2] = {-1, -1};
   int i;
   int n;
   int numargs;
@@ -809,7 +810,7 @@ gs_spawn (const char *filename,
   cups_file_t *logfp;
   cf_loglevel_t log_level;
   char *msg;
-  int status = 65536;
+  int status = 1;
   int wstatus;
 
   // Put Ghostscript command line argument into an array for the "exec()"
@@ -883,6 +884,8 @@ gs_spawn (const char *filename,
   {
     close(infds[0]);
     close(infds[1]);
+    infds[0] = -1;
+    infds[1] = -1;
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterGhostscript: Unable to set \"close on exec\" flag on write end of the stdin pipe for Ghostscript call");
     goto out;
@@ -901,6 +904,8 @@ gs_spawn (const char *filename,
   {
     close(errfds[0]);
     close(errfds[1]);
+    errfds[0] = -1;
+    errfds[1] = -1;
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterGhostscript: Unable to set \"close on exec\" flag on write end of the stderr pipe for Ghostscript call");
     goto out;
@@ -988,7 +993,9 @@ gs_spawn (const char *filename,
 	       "cfFilterGhostscript: Started Ghostscript (PID %d)", gspid);
 
   close(infds[0]);
+  infds[0] = -1;
   close(errfds[1]);
+  errfds[1] = -1;
 
   if ((errpid = fork()) == 0)
   {
@@ -1041,6 +1048,7 @@ gs_spawn (const char *filename,
 	       "cfFilterGhostscript: Started logging (PID %d)", errpid);
 
   close(errfds[0]);
+  errfds[0] = -1;
 
   // Feed job data into Ghostscript
   while ((!iscanceled || !iscanceled(icd)) &&
@@ -1064,6 +1072,7 @@ gs_spawn (const char *filename,
     }
   }
   close (infds[1]);
+  infds[1] = -1;
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
 	       "cfFilterGhostscript: Input data feed completed");
 
@@ -1082,14 +1091,28 @@ gs_spawn (const char *filename,
       {
 	if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		     "cfFilterGhostscript: Job canceled, killing Ghostscript ...");
-	kill(gspid, SIGTERM);
-	gspid = -1;
-	kill(errpid, SIGTERM);
-	errpid = -1;
+	if (gspid > 0)
+	{
+	  kill(gspid, SIGTERM);
+	  while (waitpid(gspid, NULL, 0) < 0 && errno == EINTR);
+	  gspid = -1;
+	}
+	if (errpid > 0)
+	{
+	  kill(errpid, SIGTERM);
+	  while (waitpid(errpid, NULL, 0) < 0 && errno == EINTR);
+	  errpid = -1;
+	}
+	status = 1;
 	break;
       }
-      else
+      else if (errno == EINTR)
 	continue;
+      else
+      {
+	status = 1;
+	break;
+      }
     }
 
     // How did the filter terminate
@@ -1127,6 +1150,14 @@ gs_spawn (const char *filename,
   }
 
  out:
+  if (infds[0] >= 0)
+    close(infds[0]);
+  if (infds[1] >= 0)
+    close(infds[1]);
+  if (errfds[0] >= 0)
+    close(errfds[0]);
+  if (errfds[1] >= 0)
+    close(errfds[1]);
   free(gsargv);
 
   return (status);
