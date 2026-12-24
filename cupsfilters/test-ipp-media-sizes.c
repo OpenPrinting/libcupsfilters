@@ -338,6 +338,36 @@ check_header_default(void)
 }
 
 
+// The back side orientation has to come from the attribute of the output format
+static int
+check_back_side(char *format, int expected)
+{
+  cf_filter_data_t data = { 0 };
+  int result;
+
+  data.final_content_type = format;
+  data.printer_attrs = ippNew();
+  ippAddString(data.printer_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+               "sides-supported", NULL, "two-sided-long-edge");
+  ippAddString(data.printer_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+               "pwg-raster-document-sheet-back", NULL, "rotated");
+  ippAddString(data.printer_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+               "urf-supported", NULL, "DM2");
+  ippAddString(data.printer_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+               "pclm-raster-back-side", NULL, "manual-tumble");
+
+  result = cfGetBackSideOrientation(&data);
+  ippDelete(data.printer_attrs);
+  if (result != expected)
+  {
+    fprintf(stderr, "Back side for %s: expected %d, got %d\n", format,
+            expected, result);
+    return (1);
+  }
+  return (0);
+}
+
+
 int
 main(void)
 {
@@ -363,5 +393,9 @@ main(void)
   failed |= check_custom(7600, 20000, 7620, 20000);
   failed |= check_custom(5000, 5000, 0, 0);
   failed |= check_header_default();
+  failed |= check_back_side("image/pwg-raster", CF_BACKSIDE_ROTATED);
+  failed |= check_back_side("image/urf", CF_BACKSIDE_FLIPPED);
+  failed |= check_back_side("application/PCLm", CF_BACKSIDE_MANUAL_TUMBLE);
+  failed |= check_back_side("application/pdf", CF_BACKSIDE_NORMAL);
   return (failed);
 }

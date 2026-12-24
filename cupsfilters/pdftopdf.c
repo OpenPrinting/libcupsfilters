@@ -4904,13 +4904,24 @@ rasterize_pdf_to_fd(
 					 raster_num_options, &raster_options);
     }
 
+    // The pages go into a PDF file, do not turn the back sides
+    raster_num_options = cupsAddOption("sides", "one-sided",
+				       raster_num_options, &raster_options);
+
     raster_data.content_type = (char *)"application/pdf";
     raster_data.final_content_type = (char *)"image/pwg-raster";
     raster_data.job_attrs = NULL;
     raster_data.num_options = raster_num_options;
     raster_data.options = raster_options;
 
-    if (!data->printer_attrs && !data->header)
+    if (data->header)
+    {
+      // "sides" is not read if there is a sample header
+      sample_header = *data->header;
+      sample_header.Duplex = CUPS_FALSE;
+      raster_data.header = &sample_header;
+    }
+    else if (!data->printer_attrs)
     {
       ipp_t *tmp_printer_attrs = ippNew();
 
