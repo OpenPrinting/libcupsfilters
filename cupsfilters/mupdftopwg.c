@@ -185,14 +185,14 @@ mutool_spawn(const char *filename,
   char buf[BUFSIZ];
   char **mutoolargv;
   const char* apos;
-  int errfds[2];
+  int errfds[2] = {-1, -1};
   int i;
   int numargs;
   int pid, mutoolpid, errpid;
   cups_file_t *logfp;
   cf_loglevel_t log_level;
   char *msg;
-  int status = 65536;
+  int status = 1;
   int wstatus;
 
   // Put mutool command line argument into an array for the "exec()"
@@ -251,6 +251,8 @@ mutool_spawn(const char *filename,
   {
     close(errfds[0]);
     close(errfds[1]);
+    errfds[0] = -1;
+    errfds[1] = -1;
     if (log) log(ld, CF_LOGLEVEL_ERROR,
 		 "cfFilterMuPDFToPWG: Unable to set \"close on exec\" flag on write end of the stderr pipe for mutool call");
     goto out;
@@ -312,6 +314,7 @@ mutool_spawn(const char *filename,
 	       "cfFilterMuPDFToPWG: Started mutool (PID %d)", mutoolpid);
 
   close(errfds[1]);
+  errfds[1] = -1;
 
   if ((errpid = fork()) == 0)
   {
@@ -361,6 +364,7 @@ mutool_spawn(const char *filename,
 	       "cfFilterMuPDFToPWG: Started logging (PID %d)", errpid);
 
   close(errfds[0]);
+  errfds[0] = -1;
 
   //
   // Initialize to exit status 'Success' first - any error exit status
@@ -377,13 +381,27 @@ mutool_spawn(const char *filename,
       {
 	if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		     "cfFilterMuPDFToPWG: Job canceled, killing mutool ...");
-	kill(mutoolpid, SIGTERM);
-	mutoolpid = -1;
-	kill(errpid, SIGTERM);
-	errpid = -1;
+	if (mutoolpid > 0)
+	{
+	  kill(mutoolpid, SIGTERM);
+	  while (waitpid(mutoolpid, NULL, 0) < 0 && errno == EINTR);
+	  mutoolpid = -1;
+	}
+	if (errpid > 0)
+	{
+	  kill(errpid, SIGTERM);
+	  while (waitpid(errpid, NULL, 0) < 0 && errno == EINTR);
+	  errpid = -1;
+	}
+	status = 1;
 	break;
-      } else
+      } else if (errno == EINTR)
 	continue;
+      else
+      {
+	status = 1;
+	break;
+      }
     }
 
     // How did the filter terminate
@@ -421,6 +439,10 @@ mutool_spawn(const char *filename,
   }
 
 out:
+  if (errfds[0] >= 0)
+    close(errfds[0]);
+  if (errfds[1] >= 0)
+    close(errfds[1]);
   free(mutoolargv);
   return (status);
 }
