@@ -1295,6 +1295,7 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
       {
 	if (log) log(ld, CF_LOGLEVEL_ERROR,
 		     "cfFilterExternal: Can't create temporary file.");
+	status = 1;
 	goto out;
       }
       int bytes;
@@ -1305,6 +1306,7 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 	  if (log) log(ld, CF_LOGLEVEL_ERROR,
 		       "cfFilterExternal: Can't copy input data to temporary file.");
 	  close(fd);
+	  status = 1;
 	  goto out;
 	}
       }
@@ -1454,7 +1456,8 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 		     filter_name, strerror(errno));
 	goto fd_error;
       }
-      fcntl_add_cloexec(dup_out);
+      if (dup_out > 1)
+	fcntl_add_cloexec(dup_out);
       outputfd = dup_out;
     }
 
@@ -1470,7 +1473,8 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 
       if (inputfd > 0)
       {
-	fcntl_add_cloexec(inputfd);
+	if (inputfd > 1 && inputfd != outputfd)
+	  fcntl_add_cloexec(inputfd);
         if (dup2(inputfd, 0) < 0)
 	{
 	  if (log) log(ld, CF_LOGLEVEL_ERROR,
@@ -1503,7 +1507,8 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 
       if (outputfd >= 0 && outputfd != 1)
       {
-	fcntl_add_cloexec(outputfd);
+	if (outputfd > 1)
+	  fcntl_add_cloexec(outputfd);
 	if (dup2(outputfd, 1) < 0)
 	{
 	  if (log) log(ld, CF_LOGLEVEL_ERROR,
@@ -1537,8 +1542,10 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
       dup2(stderrpipe[1], 2);
       fcntl_add_nonblock(2);
     }
-    close(stderrpipe[0]);
-    close(stderrpipe[1]);
+    if (stderrpipe[0] > 2)
+      close(stderrpipe[0]);
+    if (stderrpipe[1] > 2)
+      close(stderrpipe[1]);
 
     if (params->exec_mode < 2) // Not needed in discovery mode of backend
     {

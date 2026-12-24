@@ -2698,7 +2698,7 @@ out:
     unlink(ocr_tempfile);
   if (retry_fd >= 0)
     close(retry_fd);
-  if (!outputfd_closed && outputfd >= 0 && outputfd != inputfd)
+  if (!outputfd_closed && outputfd >= 0)
     close(outputfd);
   return (status);
 }

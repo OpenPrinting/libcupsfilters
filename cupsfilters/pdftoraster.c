@@ -2810,7 +2810,7 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
  out:
   if (raster)
     cupsRasterClose(raster);
-  if (outputfd >= 0 && outputfd != inputfd)
+  if (outputfd >= 0)
     close(outputfd);
   unlink(name);
 
