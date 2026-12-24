@@ -890,7 +890,7 @@ cfGetBackSideOrientation(cf_filter_data_t *data) // I - Filter data
 	}
       }
       else if ((final_content_type &&
-		strcasestr(final_content_type, "/vnd.pwg-raster") &&
+		strcasestr(final_content_type, "/pwg-raster") &&
 		(ipp_attr = ippFindAttribute(printer_attrs,
 					     "pwg-raster-document-sheet-back",
 					     IPP_TAG_KEYWORD)) != NULL) ||
