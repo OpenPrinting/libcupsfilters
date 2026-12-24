@@ -1613,18 +1613,15 @@ finish_page(struct pdf_info *info,
   }
   else if(info->outformat == CF_FILTER_OUT_FORMAT_PCLM)
   {
-    const char *resolution = info->pclm_source_resolution_default;
     char scale_cmd[64];
     char strip_cmd[512];
     int id_width = num_digits(info->pclm_num_strips - 1);
     unsigned yAnchor = info->height;
-    if (!resolution || !*resolution)
-      resolution = "300";
-    long resolution_integer = strtol(resolution, NULL, 10);
-    if (resolution_integer <= 0)
-      resolution_integer = 300;
-    double d = 72.0 / (double)resolution_integer;
-    int bytes = snprintf(scale_cmd, sizeof(scale_cmd), "%.2f 0 0 %.2f 0 0 cm\n", d, d);
+    // Draw at the raster's own resolution, as the MediaBox does: the job can
+    // use another supported resolution than the printer's PCLm default
+    int bytes = snprintf(scale_cmd, sizeof(scale_cmd), "%.2f 0 0 %.2f 0 0 cm\n",
+                         info->page_width / info->width,
+                         info->page_height / info->height);
     if (bytes < 0 || bytes >= (int)sizeof(scale_cmd) ||
         !pdfioStreamWrite(info->page_stream, scale_cmd, (size_t)bytes))
       goto draw_error;
