@@ -833,6 +833,41 @@ get_device_copies(
 
 
 //
+// 'page_logging_wanted()' - Do we have to log the pages in page_log?
+//
+// CUPS expects the last filter to log the pages, but drivers which do not
+// know the number of pages leave this to pdftopdf.  libppd tells this with
+// the "pdf-filter-page-logging" option, otherwise we log the pages when we
+// are the last filter, for PDF and PWG Raster output.
+//
+
+static bool
+page_logging_wanted(
+    cf_filter_data_t *data,		// I - Filter data
+    int              num_job_options,	// I - Number of job options
+    cups_option_t    *job_options)	// I - Job options and attributes
+{
+  const char	*val;			// Option value
+
+
+  if ((val = cupsGetOption("pdf-filter-page-logging", num_job_options,
+			   job_options)) != NULL)
+  {
+    if (is_true(val))
+      return (true);
+    else if (!strcasecmp(val, "false") || !strcasecmp(val, "off") ||
+	     !strcasecmp(val, "no"))
+      return (false);
+  }
+
+  return (data->final_content_type &&
+	  (strcasestr(data->final_content_type, "/pdf") ||
+	   strcasestr(data->final_content_type, "/vnd.cups-pdf") ||
+	   strcasestr(data->final_content_type, "/pwg-raster")));
+}
+
+
+//
 // 'write_all()' - Write a buffer completely to a file descriptor.
 //
 
@@ -4354,6 +4389,13 @@ prepare_documents(
       }
     }
   }
+
+  // Log the pages in page_log ("PAGE: <page> <copies>") when we are asked
+  // to, like the QPDF-based pdftopdf of libcupsfilters 2.1.x did...
+  if (p->logfunc && page_logging_wanted(data, num_job_options, job_options))
+    for (i = 0; i < p->num_outpages; i ++)
+      p->logfunc(p->logdata, CF_LOGLEVEL_CONTROL, "PAGE: %u %d",
+		 (unsigned)i + 1, data->copies);
 
   // Add final job-sheets content...
   if (job_sheet_wanted(options->job_sheets, true))
