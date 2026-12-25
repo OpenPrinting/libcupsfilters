@@ -1298,7 +1298,7 @@ cfIEEE1284NormalizeMakeModel(
 
   // Word and component separation, number padding
   bufptr = buffer;
-  while (bufsize > 0 && bufptr < buffer + bufsize - 1 && *bufptr)
+  while (bufptr < buffer + bufsize - 1 && *bufptr)
   {
     rightsidemoved = 0;
     if (compare) // Comparison-optimized format
@@ -1402,8 +1402,7 @@ cfIEEE1284NormalizeMakeModel(
         if (rightsidemoved < 0 &&
             modelptr - buffer < -rightsidemoved)
             modelptr = buffer;
-        else if (bufsize > 0 &&
-                 rightsidemoved > (buffer + bufsize - 1) - modelptr)
+        else if (rightsidemoved > (buffer + bufsize - 1) - modelptr)
             modelptr = buffer + bufsize - 1;
         else
             modelptr += rightsidemoved;
@@ -1413,8 +1412,7 @@ cfIEEE1284NormalizeMakeModel(
       if (rightsidemoved < 0 &&
           extraptr - buffer < -rightsidemoved)
         extraptr = buffer;
-      else if (bufsize > 0 &&
-               rightsidemoved > (buffer + bufsize - 1) - extraptr)
+      else if (rightsidemoved > (buffer + bufsize - 1) - extraptr)
         extraptr = buffer + bufsize - 1;
       else
         extraptr += rightsidemoved;
@@ -1422,7 +1420,7 @@ cfIEEE1284NormalizeMakeModel(
     // Advance to next character
     bufptr += (rightsidemoved > 0 ? rightsidemoved :
 	       (rightsidemoved < 0 ? 0 : 1));
-    if (bufsize > 0 && bufptr > buffer + bufsize - 1)
+    if (bufptr > buffer + bufsize - 1)
       bufptr = buffer + bufsize - 1;
   }
 
