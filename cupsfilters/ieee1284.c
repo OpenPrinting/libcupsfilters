@@ -1402,14 +1402,28 @@ cfIEEE1284NormalizeMakeModel(
         if (rightsidemoved < 0 &&
             modelptr - buffer < -rightsidemoved)
             modelptr = buffer;
+        else if (bufsize > 0 &&
+                 rightsidemoved > (buffer + bufsize - 1) - modelptr)
+            modelptr = buffer + bufsize - 1;
         else
             modelptr += rightsidemoved;
     }
     if (extraptr && extraptr >= bufptr)
-      extraptr += rightsidemoved;
+    {
+      if (rightsidemoved < 0 &&
+          extraptr - buffer < -rightsidemoved)
+        extraptr = buffer;
+      else if (bufsize > 0 &&
+               rightsidemoved > (buffer + bufsize - 1) - extraptr)
+        extraptr = buffer + bufsize - 1;
+      else
+        extraptr += rightsidemoved;
+    }
     // Advance to next character
     bufptr += (rightsidemoved > 0 ? rightsidemoved :
 	       (rightsidemoved < 0 ? 0 : 1));
+    if (bufsize > 0 && bufptr > buffer + bufsize - 1)
+      bufptr = buffer + bufsize - 1;
   }
 
   // Remove separator at the end of the string
