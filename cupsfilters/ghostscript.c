@@ -1865,6 +1865,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 			    IPP_TAG_ZERO)) != NULL)))
     {
       outformat = CF_FILTER_OUT_FORMAT_PCLM;
+      hdr_outformat = CF_FILTER_OUT_FORMAT_PCLM;
 
       // Resolution
 
@@ -1872,7 +1873,10 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
       // correct if needed
       res_x = h.HWResolution[0];
       res_y = h.HWResolution[1];
-      if (ipp_attr)
+      if (printer_attrs &&
+	  (ipp_attr =
+	   ippFindAttribute(printer_attrs, "pclm-source-resolution-supported",
+			    IPP_TAG_ZERO)) != NULL)
       {
 	ippAttributeString(ipp_attr, tmpstr, sizeof(tmpstr));
 	res_str = tmpstr;
@@ -1900,6 +1904,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 			   ((long long)res_x * res_y);
 	      if (res_diff <= best_res_diff)
 	      {
+		best_res_diff = res_diff;
 		best_res_x = sup_res_x;
 		best_res_y = sup_res_y;
 	      }
@@ -1908,6 +1913,7 @@ ghostscript_filter(int inputfd,            // I - File descriptor input stream
 	  res_str = strchr(res_str, ',');
 	  if (res_str == NULL)
 	    break;
+	  res_str ++;
 	}
       if (best_res_x > 0 && best_res_y > 0)
       {
