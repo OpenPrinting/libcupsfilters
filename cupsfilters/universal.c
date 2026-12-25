@@ -74,10 +74,10 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
   char *input;
   char *final_output;
   char output[256];
-  char input_super[16];
-  char input_type[256];
-  char output_super[16];
-  char output_type[256];
+  char input_super[16] = "";
+  char input_type[256] = "";
+  char output_super[16] = "";
+  char output_type[256] = "";
   cf_filter_out_format_t outformat;
   cf_filter_filter_in_chain_t *filter, *next;
   cf_filter_universal_parameter_t *universal_parameters;
@@ -128,8 +128,14 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
 	       "cfFilterUniversal: Final output format for job: %s",
 	       final_output);
 
-  sscanf(input, "%15[^/]/%255s", input_super, input_type);
-  sscanf(output, "%15[^/]/%255s", output_super, output_type);
+  if (sscanf(input, "%15[^/]/%255s", input_super, input_type) != 2 ||
+      sscanf(output, "%15[^/]/%255s", output_super, output_type) != 2)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterUniversal: Invalid MIME format: %s -> %s",
+		 input, output);
+    return (1);
+  }
 
   cups_array_t *filter_chain;
   filter_chain = cupsArrayNew(NULL, NULL, NULL, 0, NULL, NULL);
