@@ -1509,6 +1509,8 @@ finish_page(struct pdf_info *info,
 		    		    info->width, info->height,
 				    info->render_intent,
 				    info->color_space, info->bpc, doc);
+    free(info->page_data);
+    info->page_data = NULL;
     if (!image)
     {
       if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
@@ -1539,6 +1541,11 @@ finish_page(struct pdf_info *info,
 		       info->width,
 		       info->pclm_strip_height, info->color_space, info->bpc,
 		       doc);
+    for (unsigned i = 0; i < info->pclm_num_strips; i ++)
+    {
+      free(info->pclm_strip_data[i]);
+      info->pclm_strip_data[i] = NULL;
+    }
     if (!strips)
       return (1);
 
@@ -1902,6 +1909,7 @@ add_pdf_page(struct pdf_info *info,
   if (info->outformat == CF_FILTER_OUT_FORMAT_PDF) 
   {
     info->page_data_size = info->line_bytes * info->height;
+    free(info->page_data);
     info->page_data = malloc(info->page_data_size);
     if (!info->page_data)
     {
