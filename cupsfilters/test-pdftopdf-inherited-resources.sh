@@ -13,6 +13,10 @@
 # puts the font two levels up; the other has an annotation, so that the
 # page goes through the flattening path.
 #
+# PDFio 1.6.0 and newer add calibrated default color spaces to new pages.
+# The output must keep the device color spaces of the job, or the defaults
+# of the input page if it has its own (Issue #573).
+#
 # Like testfilters.sh, this runs from the top-level build directory and
 # passes file names relative to it: testfilters copies the case file names
 # into 100-byte buffers, so long absolute paths must be avoided.
@@ -55,14 +59,15 @@ build_pdf() {
   } >> "${file}"
 }
 
-# check_case NAME INPUT: run INPUT through pdftopdf (testfilters harness,
-# Letter PDF output) and check that the inherited font survives.
+# check_case NAME INPUT [DEFAULTRGB [OPTIONS]]: run INPUT through pdftopdf
+# (testfilters harness, Letter PDF output) and check that the inherited font
+# survives and that the page has the expected default color spaces.
 check_case() {
-  local name="$1" input="$2"
+  local name="$1" input="$2" rgb="${3:-/DeviceRGB}" options="${4:-}"
   local cases="${WORKDIR}/${name}.txt" output="${WORKDIR}/${name}-out.pdf"
 
-  printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tinherited-user\tinherited-resources\t1\tmedia-size=letter\tpdftopdf\n' \
-    "${input}" "${output}" > "${cases}"
+  printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tinherited-user\tinherited-resources\t1\tmedia-size=letter%s\tpdftopdf\n' \
+    "${input}" "${output}" "${options}" > "${cases}"
 
   "${TESTFILTERS}" "${cases}"
 
@@ -71,8 +76,9 @@ check_case() {
     exit 1
   fi
 
-  for needle in '/F1' '/Helvetica'; do
-    if ! grep -aq -- "${needle}" "${output}"; then
+  for needle in '/F1' '/Helvetica' '/DefaultCMYK/DeviceCMYK' \
+                '/DefaultGray/DeviceGray' "/DefaultRGB${rgb}"; do
+    if ! grep -aqF -- "${needle}" "${output}"; then
       echo "FAIL (${name}): ${needle} missing from pdftopdf output" >&2
       exit 1
     fi
@@ -100,5 +106,18 @@ build_pdf "${WORKDIR}/annots.pdf" \
   "${FONT}" \
   '<< /Type /Annot /Subtype /Link /Rect [72 600 200 620] /Border [0 0 0] /A << /S /URI /URI (http://example.com) >> >>'
 check_case annots "${WORKDIR}/annots.pdf"
+
+# Case 3: two pages on one sheet, the first one with its own default color
+# space, which must be kept.  The annotation makes both pages go through the
+# flattening step.
+build_pdf "${WORKDIR}/default-rgb.pdf" \
+  '<< /Type /Catalog /Pages 2 0 R >>' \
+  '<< /Type /Pages /Kids [3 0 R 7 0 R] /Count 2 /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> >>' \
+  '<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [6 0 R] /Resources << /Font << /F1 5 0 R >> /ColorSpace << /DefaultRGB [/CalRGB << /WhitePoint [0.95 1 1.09] >>] >> >> >>' \
+  "<< /Length ${#CONTENT} >>"$'\nstream\n'"${CONTENT}"$'\nendstream' \
+  "${FONT}" \
+  '<< /Type /Annot /Subtype /Link /Rect [72 600 200 620] /Border [0 0 0] /A << /S /URI /URI (http://example.com) >> >>' \
+  '<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>'
+check_case default-rgb "${WORKDIR}/default-rgb.pdf" '[/CalRGB' ' number-up=2'
 
 echo "PASS: inherited /Resources preserved"
