@@ -1104,6 +1104,37 @@ sanitize_device_uri(const char *uri,	// I - Device URI
 
 
 //
+// 'external_sigterm()' - Forward SIGTERM to the sub-processes of
+//                        cfFilterExternal().
+//
+
+// Per process, so cfFilterExternal() is not thread safe
+static volatile pid_t external_pid = 0,
+		      external_log_pid = 0;
+static struct sigaction external_oldaction;
+
+static void
+external_sigterm(int sig,		// I - Signal number
+		 siginfo_t *info,	// I - Signal information
+		 void *context)		// I - Signal context
+{
+  if (external_pid > 0)
+    kill(external_pid, sig);
+  if (external_log_pid > 0)
+    kill(external_log_pid, sig);
+
+  // Also call the caller's own handler
+  if (external_oldaction.sa_handler == SIG_DFL ||
+      external_oldaction.sa_handler == SIG_IGN)
+    return;
+  if (external_oldaction.sa_flags & SA_SIGINFO)
+    external_oldaction.sa_sigaction(sig, info, context);
+  else
+    external_oldaction.sa_handler(sig);
+}
+
+
+//
 // 'cfFilterExternal()' - Filter function which calls an external
 //                        classic CUPS filter or System V interface
 //                        script, for example a (proprietary) printer
@@ -1154,6 +1185,9 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
   void          *ld = data->logdata;
   cf_filter_iscanceledfunc_t iscanceled = data->iscanceledfunc;
   void          *icd = data->iscanceleddata;
+  struct sigaction action, oldaction;
+  sigset_t      mask, oldmask;
+  int           forwarding = 0;
 
 
   if (!params->filter || !params->filter[0])
@@ -1438,8 +1472,26 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
     goto out;
   }
 
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGTERM);
+  sigprocmask(SIG_BLOCK, &mask, &oldmask);
+
+  memset(&action, 0, sizeof(action));
+  sigemptyset(&action.sa_mask);
+  action.sa_flags = SA_SIGINFO;
+  action.sa_sigaction = external_sigterm;
+  sigaction(SIGTERM, &action, &oldaction);
+  // Do not save our own handler if two calls overlap
+  if (oldaction.sa_sigaction != external_sigterm)
+    external_oldaction = oldaction;
+  forwarding = 1;
+
   if ((pid = fork()) == 0)
   {
+    signal(SIGTERM,
+	   external_oldaction.sa_handler == SIG_IGN ? SIG_IGN : SIG_DFL);
+    sigprocmask(SIG_SETMASK, &oldmask, NULL);
+
     //
     // Child process goes here...
     //
@@ -1606,6 +1658,8 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
   }
   else if (pid > 0)
   {
+    external_pid = pid;
+
     if (log) log(ld, CF_LOGLEVEL_INFO,
 		 "cfFilterExternal (%s): %s (PID %d) started.",
 		 filter_name, filter_path, pid);
@@ -1636,6 +1690,10 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
     //
     // Child process goes here...
     //
+
+    signal(SIGTERM,
+	   external_oldaction.sa_handler == SIG_IGN ? SIG_IGN : SIG_DFL);
+    sigprocmask(SIG_SETMASK, &oldmask, NULL);
 
     close(stderrpipe[1]);
     fp = cupsFileOpenFd(stderrpipe[0], "r");
@@ -1694,6 +1752,9 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
   }
   else if (stderrpid > 0)
   {
+    external_log_pid = stderrpid;
+    sigprocmask(SIG_SETMASK, &oldmask, NULL);
+
     if (log) log(ld, CF_LOGLEVEL_INFO,
 		 "cfFilterExternal (%s): Logging (PID %d) started.",
 		 filter_name, stderrpid);
@@ -1705,6 +1766,9 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 		 filter_name);
     close(stderrpipe[0]);
     close(stderrpipe[1]);
+    kill(pid, SIGKILL);
+    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR);
+    external_pid = 0;
     status = 1;
     goto out;
   }
@@ -1728,6 +1792,7 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
       wpid = waitpid(pid, &wstatus, flags);
       if (wpid < 0 && errno != EINTR)
       {
+	external_pid = 0;
 	pid = -1;
 	continue;
       }
@@ -1737,6 +1802,7 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
       wpid = waitpid(stderrpid, &wstatus, flags);
       if (wpid < 0 && errno != EINTR)
       {
+	external_log_pid = 0;
 	stderrpid = -1;
 	continue;
       }
@@ -1752,13 +1818,21 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 	if (pid > 0)
 	{
 	  kill(pid, SIGTERM);
+	  while ((wpid = waitpid(pid, &wstatus, 0)) < 0 && errno == EINTR);
+	  external_pid = 0;
+	  if (wpid == pid && params->exec_mode > 0 && WIFEXITED(wstatus))
+	    status = WEXITSTATUS(wstatus);
 	  pid = -1;
 	}
 	if (stderrpid > 0)
 	{
 	  kill(stderrpid, SIGTERM);
+	  while (waitpid(stderrpid, NULL, 0) < 0 && errno == EINTR);
+	  external_log_pid = 0;
 	  stderrpid = -1;
 	}
+	if (status == 0)
+	  status = 1;
 	break;
       }
       else
@@ -1814,9 +1888,15 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 		   wpid);
     }
     if (wpid == pid)
+    {
+      external_pid = 0;
       pid = -1;
+    }
     else  if (wpid == stderrpid)
+    {
+      external_log_pid = 0;
       stderrpid = -1;
+    }
   }
 
   //
@@ -1830,6 +1910,11 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
       close(inputfd);
     if (outputfd >= 0 && outputfd != inputfd)
       close(outputfd);
+  }
+  if (forwarding)
+  {
+    sigaction(SIGTERM, &external_oldaction, NULL);
+    sigprocmask(SIG_SETMASK, &oldmask, NULL);
   }
   if (params->exec_mode < 0)
     unlink(tmp_name);
