@@ -471,7 +471,8 @@ page_larger_than_media(
 
 //
 // 'closer_size()' - Remember a size if it is closer to the page size than
-//                   the closest one so far.
+//                   the closest one so far.  A size listed in both
+//                   orientations counts in the one of the page.
 //
 
 static void
@@ -479,14 +480,18 @@ closer_size(int size_width,		// I  - Size width, 1/2540"
             int size_length,		// I  - Size length, 1/2540"
             int width,			// I  - Page width, short side
             int length,			// I  - Page length, long side
+            bool page_landscape,	// I  - Landscape page?
             int *best_dist,		// IO - Distance of the closest size
             int *best_width,		// IO - Closest size, short side
-            int *best_length)		// IO - Closest size, long side
+            int *best_length,		// IO - Closest size, long side
+            bool *best_landscape)	// IO - Closest size wider than high?
 {
   int	dist;				// Distance to the page size
+  bool	landscape = size_width > size_length;
+					// Size wider than high?
 
 
-  if (size_width > size_length)
+  if (landscape)
   {
     dist        = size_width;
     size_width  = size_length;
@@ -497,11 +502,12 @@ closer_size(int size_width,		// I  - Size width, 1/2540"
     return;
 
   dist = abs(size_width - width) + abs(size_length - length);
-  if (dist < *best_dist)
+  if (dist < *best_dist || (dist == *best_dist && landscape == page_landscape))
   {
-    *best_dist   = dist;
-    *best_width  = size_width;
-    *best_length = size_length;
+    *best_dist      = dist;
+    *best_width     = size_width;
+    *best_length    = size_length;
+    *best_landscape = landscape;
   }
 }
 
@@ -510,10 +516,11 @@ closer_size(int size_width,		// I  - Size width, 1/2540"
 // 'page_media_for_printer()' - Pick the output media for a page when no
 //                              page size is requested: the page's own
 //                              size if the printer has it, otherwise the
-//                              closest size it has, in the orientation of
-//                              the page.  The paper loaded in the printer
-//                              counts, the supported sizes only if the
-//                              printer does not report its loaded paper.
+//                              closest size it has, in the orientation in
+//                              which the printer lists it.  The paper
+//                              loaded in the printer counts, the supported
+//                              sizes only if the printer does not report
+//                              its loaded paper.
 //
 
 static bool				// O - `true` if the media got replaced
@@ -521,7 +528,10 @@ page_media_for_printer(
     ipp_t        *printer_attrs,	// I  - Printer attributes or NULL
     pdfio_rect_t *media)		// IO - Page size in, output media out
 {
-  bool		landscape;		// Landscape page?
+  bool		landscape,		// Landscape page?
+		custom_landscape,	// Custom size wider than high?
+		best_landscape = false;	// Closest size wider than high?
+  double	tmp;			// Swapping var
   int		width,			// Page width, short side, 1/2540"
 		length,			// Page length, long side, 1/2540"
 		found_width,		// Supported size found by search
@@ -555,7 +565,7 @@ page_media_for_printer(
       x_dim      = ippFindAttribute(media_size, "x-dimension", IPP_TAG_INTEGER);
       y_dim      = ippFindAttribute(media_size, "y-dimension", IPP_TAG_INTEGER);
       if (x_dim && y_dim)
-	closer_size(ippGetInteger(x_dim, 0), ippGetInteger(y_dim, 0), width, length, &best_dist, &best_width, &best_length);
+	closer_size(ippGetInteger(x_dim, 0), ippGetInteger(y_dim, 0), width, length, landscape, &best_dist, &best_width, &best_length, &best_landscape);
     }
   }
 
@@ -563,39 +573,59 @@ page_media_for_printer(
   {
     for (i = 0, count = ippGetCount(attr); i < count; i ++)
       if ((pwg = pwgMediaForPWG(ippGetString(attr, i, NULL))) != NULL)
-	closer_size(pwg->width, pwg->length, width, length, &best_dist, &best_width, &best_length);
+	closer_size(pwg->width, pwg->length, width, length, landscape, &best_dist, &best_width, &best_length, &best_landscape);
   }
 
   if (best_dist == INT_MAX)
   {
-    found_width  = width;
-    found_length = length;
-    cfGenerateSizes(printer_attrs, CF_GEN_SIZES_SEARCH, NULL, NULL,
-		    &found_width, &found_length, NULL, NULL, NULL, NULL,
-		    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-    if (found_width > 0 && found_length > 0)
-      return (false);
-
     cfGenerateSizes(printer_attrs, CF_GEN_SIZES_DEFAULT, &sizes, NULL,
 		    NULL, NULL, NULL, NULL, NULL, NULL,
 		    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
     for (size = (cf_size_t *)cupsArrayGetFirst(sizes); size; size = (cf_size_t *)cupsArrayGetNext(sizes))
-      closer_size(size->width, size->length, width, length, &best_dist, &best_width, &best_length);
+      closer_size(size->width, size->length, width, length, landscape, &best_dist, &best_width, &best_length, &best_landscape);
 
     cupsArrayDelete(sizes);
+
+    // Not listed, it can still be a custom size, as it is or turned...
+    for (i = 0, custom_landscape = landscape;
+	 i < 2 && (abs(best_width - width) >= 70 || abs(best_length - length) >= 70);
+	 i ++, custom_landscape = !custom_landscape)
+    {
+      found_width  = custom_landscape ? length : width;
+      found_length = custom_landscape ? width : length;
+      cfGenerateSizes(printer_attrs, CF_GEN_SIZES_SEARCH, NULL, NULL,
+		      &found_width, &found_length, NULL, NULL, NULL, NULL,
+		      NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+      if (found_width > 0 && found_length > 0)
+      {
+	best_dist      = 0;
+	best_width     = width;
+	best_length    = length;
+	best_landscape = custom_landscape;
+      }
+    }
   }
 
-  // A page within 2pt of a size counts as that size (the search above does
-  // not look at "media-supported")...
-  if (best_dist == INT_MAX ||
-      (abs(best_width - width) < 70 && abs(best_length - length) < 70))
+  if (best_dist == INT_MAX)
     return (false);
+
+  // A page within 2pt of a size counts as that size...
+  if (abs(best_width - width) < 70 && abs(best_length - length) < 70)
+  {
+    if (best_landscape == landscape)
+      return (false);
+
+    tmp       = media->x2;
+    media->x2 = media->y2;
+    media->y2 = tmp;
+    return (true);
+  }
 
   media->x1 = 0.0;
   media->y1 = 0.0;
-  media->x2 = (landscape ? best_length : best_width) * 72.0 / 2540.0;
-  media->y2 = (landscape ? best_width : best_length) * 72.0 / 2540.0;
+  media->x2 = (best_landscape ? best_length : best_width) * 72.0 / 2540.0;
+  media->y2 = (best_landscape ? best_width : best_length) * 72.0 / 2540.0;
 
   return (true);
 }
@@ -696,6 +726,45 @@ page_is_landscape(pdfio_obj_t *page)    // I - Page object or NULL
   }
 
   return (w > h);
+}
+
+
+//
+// 'page_media()' - Get the output media for an input page.
+//
+
+static pdfio_rect_t			// O - Media box of the sheet
+page_media(xform_prepare_t *p,		// I - Preparation data
+	   ipp_t	   *printer_attrs,// I - Printer attributes or NULL
+	   pdfio_obj_t	   *page)	// I - Input page or NULL
+{
+  pdfio_rect_t	media = p->media,	// Media box
+		rect;			// Page rectangle
+  double	tmp;			// Swapping var
+
+
+  if (p->options->pagesize_requested || p->num_layout != 1 || !page ||
+      (!page_get_rect(page, "CropBox", &rect) &&
+       !page_get_rect(page, "MediaBox", &rect)))
+    return (media);
+
+  media.x1 = 0.0;
+  media.y1 = 0.0;
+  media.x2 = rect.x2 - rect.x1;
+  media.y2 = rect.y2 - rect.y1;
+
+  if (page_is_landscape(page) != (media.x2 > media.y2))
+  {
+    // The page's own /Rotate turns it...
+    tmp      = media.x2;
+    media.x2 = media.y2;
+    media.y2 = tmp;
+  }
+
+  if (page_media_for_printer(printer_attrs, &media) && p->logfunc)
+    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Putting a page of %.0fx%.0f on a sheet of %.0fx%.0f.", rect.x2 - rect.x1, rect.y2 - rect.y1, media.x2, media.y2);
+
+  return (media);
 }
 
 
@@ -3277,8 +3346,10 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
   visual_box = matrix_transform_rect(rotate_m, raw_box);
 
   // Turn the content to fit the cell better only when "pdfAutoRotate"
-  // allows it (the default, unless an orientation is requested)...
-  fit_swap = p->options->pdf_auto_rotate &&
+  // allows it (the default, unless an orientation is requested), or when
+  // the printer has the size of the page only in the other orientation...
+  fit_swap = (p->options->pdf_auto_rotate ||
+	      (!p->options->pagesize_requested && p->num_layout == 1)) &&
     (((visual_box.x2 - visual_box.x1) > (visual_box.y2 - visual_box.y1) && cwidth < cheight) ||
      ((visual_box.x2 - visual_box.x1) < (visual_box.y2 - visual_box.y1) && cwidth > cheight));
 
@@ -3293,6 +3364,8 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
     // sheet.  out_rotate is the clockwise sheet turn, the content goes
     // the other way...
     effective_rotate = ((360 - p->out_rotate) - page_rotate + 720) % 360;
+    if (fit_swap && p->out_rotate == 180)
+      effective_rotate = (effective_rotate + 90) % 360;
   }
 
   matrix_rotatex90(rotate_m, effective_rotate);
@@ -4083,14 +4156,22 @@ prepare_documents(
 	if (page_larger_than_media(outpage->input[layout], &p->media))
 	  document_large = true;
 	else if (p->num_layout == 1 && out_rotate != 0 &&
-		 !turn_matches_page(out_rotate, outpage->input[layout]) &&
-		 page_larger_turned(out_rotate, outpage->input[layout], &p->media))
+		 !turn_matches_page(out_rotate, outpage->input[layout]))
 	{
 	  // The requested orientation does not match this page, so the
 	  // content gets turned instead of the sheet: it then counts as
 	  // too large when its turned footprint sticks out of the media,
-	  // otherwise it would get clipped...
-	  document_large = true;
+	  // otherwise it would get clipped.  Upside down it can still get
+	  // turned by 90 degrees to fit, see copy_page()...
+	  pdfio_rect_t media = page_media(p, data->printer_attrs, outpage->input[layout]);
+
+	  if (out_rotate == 180 && (options->pdf_auto_rotate || !options->pagesize_requested))
+	  {
+	    if (page_larger_than_media(outpage->input[layout], &media))
+	      document_large = true;
+	  }
+	  else if (page_larger_turned(out_rotate, outpage->input[layout], &media))
+	    document_large = true;
 	}
       }
   }
@@ -4313,8 +4394,6 @@ prepare_documents(
 
       for (i = p->num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
-	pdfio_rect_t	input_media;	// Input page dimensions
-
 	if (data->iscanceledfunc && (data->iscanceledfunc)(data->iscanceleddata))
 	{
 	  if (p->logfunc)
@@ -4327,21 +4406,7 @@ prepare_documents(
 	if (p->logfunc)
 	  p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Laying out page %u/%u.", (unsigned)(outpage - p->outpages + 1), (unsigned)p->num_outpages);
 
-	outpage->media = p->media;
-	if (!p->options->pagesize_requested && p->num_layout == 1 &&
-	    outpage->input[0] &&
-	    (page_get_rect(outpage->input[0], "CropBox", &input_media) ||
-	     page_get_rect(outpage->input[0], "MediaBox", &input_media)))
-	{
-	  outpage->media.x1 = 0.0;
-	  outpage->media.y1 = 0.0;
-	  outpage->media.x2 = input_media.x2 - input_media.x1;
-	  outpage->media.y2 = input_media.y2 - input_media.y1;
-
-	  if (page_media_for_printer(data->printer_attrs, &outpage->media) &&
-	      p->logfunc)
-	    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Page size %.0fx%.0f not supported by the printer, using %.0fx%.0f.", input_media.x2 - input_media.x1, input_media.y2 - input_media.y1, outpage->media.x2, outpage->media.y2);
-	}
+	outpage->media = page_media(p, data->printer_attrs, outpage->input[0]);
 
 	outpage->pagedict = pdfioDictCreate(p->pdf);
 	outpage->resdict  = pdfioDictCreate(p->pdf);
@@ -4349,7 +4414,8 @@ prepare_documents(
 	outpage->logdata  = p->logdata;
 
 	if (out_rotate && p->num_layout == 1 &&
-	    turn_matches_page(out_rotate, outpage->input[0]))
+	    turn_matches_page(out_rotate, outpage->input[0]) &&
+	    (out_rotate == 180 || outpage->media.x2 < outpage->media.y2))
 	{
 	  // A requested orientation turns the whole page when the input
 	  // page already has the turned orientation: the media box gets
@@ -4357,7 +4423,8 @@ prepare_documents(
 	  // viewer, like libcupsfilters 2.1.x did.  Otherwise the content
 	  // would stick out of the turned sheet and get clipped, so the
 	  // page stays unturned and copy_page() rotates the content
-	  // instead...
+	  // instead.  A landscape page on a landscape sheet needs no
+	  // turn at all...
 	  if (out_rotate != 180)
 	  {
 	    double tmp = outpage->media.x2;
