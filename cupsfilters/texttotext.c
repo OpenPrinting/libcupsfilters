@@ -136,6 +136,8 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
   size_t        nconv;                  // -1 on conversion error
   int           incomplete_char = 0;    // Was last character in input buffer
 					// incomplete
+  size_t        prevsize;               // insize before calling iconv()
+  int           end_of_input = 0;       // Is all of the input processed?
   int           result = 0;             // Conversion result (-1 on error)
   char          *procptr,               // Pointer into conversion output
 					// to indicate next byte to process
@@ -876,6 +878,15 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 
     // Read from the input file
     nread = read (fd, inbuf + insize, sizeof (inbuf) - insize);
+    if (nread == (size_t) -1)
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterTextToText: Unable to read input: %s",
+		   strerror(errno));
+      exit_status = 1;
+      result = -1;
+      break;
+    }
     if (nread == 0)
     {
       // When we come here the file is completely read.
@@ -899,8 +910,17 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
     // Convert the incoming UTF-8-encoded text to the printer's encoding
     if (insize > 0) // Do we have data to convert?
     {
-      // Do the conversion.
-      nconv = iconv (cd, &inptr, &insize, &outptr, &outsize);
+      // Do the conversion. glibc also reports EILSEQ if it only dropped
+      // characters which the printer's encoding does not have. Go on then
+      // to see whether the remaining bytes are really illegal or just an
+      // incomplete character at the end of the input buffer.
+      do
+      {
+	prevsize = insize;
+	nconv = iconv (cd, &inptr, &insize, &outptr, &outsize);
+      }
+      while (nconv == (size_t) -1 && errno == EILSEQ &&
+	     insize > 0 && insize < prevsize);
       if (log && nconv == (size_t) -1)
 	log(ld, CF_LOGLEVEL_DEBUG,
 	    "cfFilterTextToText: iconv() message: %s", strerror(errno));
@@ -931,21 +951,28 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
     }
 
     // Process the output to generate the output pages
-    if (outptr == outbuf) // End of input file
+    if (outptr == outbuf)
+    {
+      // Nothing to print in this part of the input, this is only the end
+      // if there is no more input
+      if (nread > 0)
+	continue;
+      end_of_input = 1;
       *(outptr ++) = '\0';
+    }
     for (procptr = outbuf; procptr < outptr; procptr ++)
     {
       if ((column >= text_width && // Current line is full
 	   *procptr != '\n' && *procptr != '\r' && *procptr != '\f') ||
 	                           // Next character is not newline or
 	                           // formfeed
-	  (outbuf[0] == '\0' && column > 0))    // End of input file
+	  (end_of_input && column > 0))         // End of input file
       {
-	if (overlong_lines == TRUNCATE && outbuf[0] != '\0')
+	if (overlong_lines == TRUNCATE && !end_of_input)
 	  skip_rest_of_line = 1;
 	else
 	{
-	  if (overlong_lines == WORDWRAP && outbuf[0] != '\0')
+	  if (overlong_lines == WORDWRAP && !end_of_input)
 	  {
 	    if (*procptr > ' ')
 	    {
@@ -981,7 +1008,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
       }
       if ((line >= text_height && // Current page is full
 	   *procptr != '\f') ||   // Next character is not formfeed
-	  outbuf[0] == '\0' )     // End of input file
+	  end_of_input)           // End of input file
       {
 	// Do we actually print this page?
 	if (!pagination ||
@@ -997,7 +1024,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	      // Send Form Feed
 	      TEXTTOTEXT_PUT_CHAR('\f');
 	    }
-	    else if (outbuf[0] != '\0')
+	    else if (!end_of_input)
 	    {
 	      // Fill up page with blank lines
 	      for (i = 0; i < page_bottom; i ++)
@@ -1040,7 +1067,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	new_line_started = 0;
 	page ++;
       }
-      if (outbuf[0] == '\0') // End of input file
+      if (end_of_input)
 	break;
       if (column == 0 && !new_line_started &&
 	  line < text_height) // Start of new line
@@ -1142,7 +1169,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
       }
     }
   }
-  while (outbuf[0] != '\0'); // End of input file
+  while (!end_of_input);
 
   if (fd != outputfd)
   {
