@@ -1932,13 +1932,15 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
 
     while (pid > 0)
     {
-      if ((wpid = wait(&wstatus)) < 0)
+      if ((wpid = waitpid(pid, &wstatus, 0)) < 0)
       {
  	if (errno == EINTR && iscanceled && iscanceled(icd))
         {
           if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
             "pdftoraster: Job canceled, killing pdftoppm ...");
           kill(pid, SIGTERM);
+          while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR)
+            ;
           pid = -1;
           break;
         }
