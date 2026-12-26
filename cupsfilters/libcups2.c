@@ -152,17 +152,28 @@ cfResolveURI2(const char *uri,    // I - Raw URI
     // Unable to fork!
     //
 
+    close(post_proc_pipe[0]);
+    close(post_proc_pipe[1]);
     goto error;
   }
 
   close(post_proc_pipe[1]);
 
-  fp = cupsFileOpenFd(post_proc_pipe[0], "r");
+  if ((fp = cupsFileOpenFd(post_proc_pipe[0], "r")) == NULL)
+  {
+    close(post_proc_pipe[0]);
+    while (wait(&wait_status) < 0 && errno == EINTR);
+    goto error;
+  }
 
   buffer =
     (char*)malloc(CF_GET_PRINTER_ATTRIBUTES_MAX_OUTPUT_LEN * sizeof(char));
   if (buffer == NULL)
+  {
+    cupsFileClose(fp);
+    while (wait(&wait_status) < 0 && errno == EINTR);
     goto error;
+  }
   memset(buffer, 0, CF_GET_PRINTER_ATTRIBUTES_MAX_OUTPUT_LEN);
 
   while ((bytes =
@@ -206,14 +217,17 @@ cfResolveURI2(const char *uri,    // I - Raw URI
     // "localhost"?
     is_local = (*ptr == 'L');
 
+    char scheme[32];
     ptr = strchr(reg_type, '.');
-    if (!ptr) goto read_error;
-    *ptr = '\0';
+    if (!ptr || (size_t)(ptr - (reg_type + 1)) >= sizeof(scheme))
+      goto read_error;
+    memcpy(scheme, reg_type + 1, (size_t)(ptr - (reg_type + 1)));
+    scheme[ptr - (reg_type + 1)] = '\0';
 
     port = convert_to_port(ptr_to_port);
 
     httpAssembleURIf(HTTP_URI_CODING_ALL, resolved_uri,
-		     2047, reg_type + 1, NULL,
+		     2047, scheme, NULL,
 		     (is_local ? "localhost" : service_hostname), port, "/%s",
 		     resource_field);
 
