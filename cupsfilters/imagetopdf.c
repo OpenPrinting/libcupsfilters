@@ -1422,7 +1422,7 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
       if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		   "cfFilterImageToPDF: Auto orientation...");
 
-      if ((doc.xsize * doc.ysize) < (doc.xsize2 * doc.xsize2))
+      if ((doc.xsize * doc.ysize) < (doc.xsize2 * doc.ysize2))
       {
 	//
 	// Do landscape orientation...
