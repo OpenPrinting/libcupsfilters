@@ -97,6 +97,7 @@ test-analyze
 test-catalog-uri
 test-filter-allocation
 test-filter-chain-status
+test-filter-external-cancel
 test-ipp-media-sizes
 test-pclmtoraster-stream-errors
 test-pclmtoraster-colorspace

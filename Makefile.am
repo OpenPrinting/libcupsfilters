@@ -182,6 +182,7 @@ check_PROGRAMS = \
 	test-filter-allocation \
 	test-filter-chain-status \
 	test-filter-run-as-user \
+	test-filter-external-cancel \
 	test-pclmtoraster-stream-errors \
 	test-pclmtoraster-colorspace \
 	test-pdftopdf-printer-defaults \
@@ -215,6 +216,7 @@ TESTS = \
 	test-filter-allocation \
 	test-filter-chain-status \
 	test-filter-run-as-user \
+	test-filter-external-cancel \
 	test-pclmtoraster-stream-errors \
 	test-pclmtoraster-colorspace \
 	test-pdftopdf-printer-defaults \
@@ -611,6 +613,15 @@ test_filter_run_as_user_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_filter_run_as_user_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_filter_external_cancel_SOURCES = \
+	cupsfilters/test-filter-external-cancel.c
+test_filter_external_cancel_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_filter_external_cancel_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
