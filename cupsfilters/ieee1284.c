@@ -610,7 +610,8 @@ move_right_part(
   int bytes_to_be_moved,
       buf_space_available;
 
-  if (num_chars == 0)
+  if (num_chars == 0 || bufsize == 0 ||
+      start_pos < buffer || (size_t)(start_pos - buffer) >= bufsize)
     return;
 
   buf_space_available = bufsize - (start_pos - buffer);
@@ -618,16 +619,22 @@ move_right_part(
 
   if (num_chars > 0)
   {
+    if (num_chars >= buf_space_available)
+    {
+      buffer[bufsize - 1] = '\0';
+      return;
+    }
     if (bytes_to_be_moved + num_chars > buf_space_available)
     {
       // No room left to shift by num_chars without overflowing the
-      // buffer -- clamp to 0 rather than letting this go negative. A
-      // negative byte count passed to memmove()'s size_t parameter
-      // wraps around to a huge value, turning a near-full buffer into
-      // an out-of-bounds write far past its end.
-      bytes_to_be_moved = buf_space_available - num_chars;
+      // buffer -- clamp and reserve the final byte for the NUL
+      // terminator so subsequent scanning cannot run past bufsize.
+      bytes_to_be_moved = buf_space_available - num_chars - 1;
       if (bytes_to_be_moved < 0)
         bytes_to_be_moved = 0;
+      memmove(start_pos + num_chars, start_pos, bytes_to_be_moved);
+      buffer[bufsize - 1] = '\0';
+      return;
     }
     memmove(start_pos + num_chars, start_pos, bytes_to_be_moved);
   }
@@ -1291,7 +1298,7 @@ cfIEEE1284NormalizeMakeModel(
 
   // Word and component separation, number padding
   bufptr = buffer;
-  while (*bufptr)
+  while (bufptr < buffer + bufsize - 1 && *bufptr)
   {
     rightsidemoved = 0;
     if (compare) // Comparison-optimized format
@@ -1313,7 +1320,12 @@ cfIEEE1284NormalizeMakeModel(
       }
       else if (*bufptr == '+') // Model names sometimes differ only by a '+'
       {
-	// Replace with the word "plus"
+	// Replace with the word "plus" if space remains (4 bytes + NUL)
+	if ((size_t)(buffer + bufsize - 1 - bufptr) < 4)
+	{
+	  *bufptr = '\0';
+	  break;
+	}
 	move_right_part(buffer, bufsize, bufptr, 3);
 	*bufptr = 'p';
 	*(bufptr + 1) = 'l';
@@ -1333,7 +1345,10 @@ cfIEEE1284NormalizeMakeModel(
 	  // Turn to standard separator character
 	  *bufptr = sepchr;
       }
-      if (pad)
+      // When a character got removed, the one now at bufptr gets
+      // checked in the next pass; do not count it twice or a run of
+      // digits at the start of the buffer would be padded before buffer.
+      if (pad && rightsidemoved >= 0)
       {
 	if (isdigit(*bufptr))
 	  numdigits ++;
@@ -1342,12 +1357,17 @@ cfIEEE1284NormalizeMakeModel(
 		  (modelptr && modelptr == bufptr) ||
 		  (extraptr && extraptr == bufptr)))
 	{
-	  if (numdigits < 6)
+	  if (numdigits < 6 && bufptr - numdigits >= buffer)
 	  {
-	    move_right_part(buffer, bufsize,
-			  bufptr - numdigits, 6 - numdigits);
-	    memset(bufptr - numdigits, '0', 6 - numdigits);
-	    rightsidemoved += 6 - numdigits;
+	    int pad_len = 6 - numdigits;
+	    if ((size_t)(buffer + bufsize - 1 - (bufptr - numdigits)) >=
+		(size_t)pad_len)
+	    {
+	      move_right_part(buffer, bufsize,
+			      bufptr - numdigits, pad_len);
+	      memset(bufptr - numdigits, '0', pad_len);
+	      rightsidemoved += pad_len;
+	    }
 	  }
 	  numdigits = 0;
 	}
@@ -1382,14 +1402,26 @@ cfIEEE1284NormalizeMakeModel(
         if (rightsidemoved < 0 &&
             modelptr - buffer < -rightsidemoved)
             modelptr = buffer;
+        else if (rightsidemoved > (buffer + bufsize - 1) - modelptr)
+            modelptr = buffer + bufsize - 1;
         else
             modelptr += rightsidemoved;
     }
     if (extraptr && extraptr >= bufptr)
-      extraptr += rightsidemoved;
+    {
+      if (rightsidemoved < 0 &&
+          extraptr - buffer < -rightsidemoved)
+        extraptr = buffer;
+      else if (rightsidemoved > (buffer + bufsize - 1) - extraptr)
+        extraptr = buffer + bufsize - 1;
+      else
+        extraptr += rightsidemoved;
+    }
     // Advance to next character
     bufptr += (rightsidemoved > 0 ? rightsidemoved :
 	       (rightsidemoved < 0 ? 0 : 1));
+    if (bufptr > buffer + bufsize - 1)
+      bufptr = buffer + bufsize - 1;
   }
 
   // Remove separator at the end of the string
