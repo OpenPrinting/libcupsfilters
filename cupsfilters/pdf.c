@@ -18,6 +18,7 @@
 #include <cupsfilters/libcups2-private.h>
 
 #include "pdf.h"
+#include "pdf-private.h"
 
 #include <pdfio.h>
 #include <pdfio-content.h>
@@ -47,6 +48,48 @@ make_real_box(float values[4])  // I - Dimensions of the box in a float array
   rect.y2 = values[3];
 
   return rect;
+}
+
+//
+// '_cfPDFCreatePage()' - Create a page without changing the colors of the job.
+//
+// PDFio 1.6.0 and newer add calibrated default color spaces to every page.
+// Keep the device color spaces, unless the input page has its own defaults.
+//
+
+pdfio_stream_t *			// O - Contents stream
+_cfPDFCreatePage(pdfio_file_t *pdf,	// I - Output PDF file
+		 pdfio_dict_t *dict)	// I - Page dictionary
+{
+  static const char * const names[][2] =	// Default and device color spaces
+  {
+    { "DefaultCMYK", "DeviceCMYK" },
+    { "DefaultGray", "DeviceGray" },
+    { "DefaultRGB",  "DeviceRGB" }
+  };
+  pdfio_dict_t	*res,			// Resources dictionary
+		*cs;			// ColorSpace dictionary
+  size_t	i;			// Looping var
+
+  if ((res = pdfioDictGetDict(dict, "Resources")) == NULL)
+  {
+    res = pdfioDictCreate(pdf);
+    pdfioDictSetDict(dict, "Resources", res);
+  }
+
+  if ((cs = pdfioDictGetDict(res, "ColorSpace")) == NULL)
+  {
+    cs = pdfioDictCreate(pdf);
+    pdfioDictSetDict(res, "ColorSpace", cs);
+  }
+
+  for (i = 0; i < sizeof(names) / sizeof(names[0]); i ++)
+  {
+    if (pdfioDictGetType(cs, names[i][0]) == PDFIO_VALTYPE_NONE)
+      pdfioDictSetName(cs, names[i][0], names[i][1]);
+  }
+
+  return (pdfioFileCreatePage(pdf, dict));
 }
 
 //
@@ -306,7 +349,7 @@ cfPDFPrependStream1(cf_pdf_t *pdf,		// I - Pointer to PDF file
   pdfio_obj_t *page = pdfioFileGetPage((pdfio_file_t *)pdf, page_num - 1);
 
   // Create the new pdf page stream
-  pdfio_stream_t *new_stream = pdfioFileCreatePage((pdfio_file_t*)iterate_helper->pdf, iterate_helper->page_dict);
+  pdfio_stream_t *new_stream = _cfPDFCreatePage((pdfio_file_t*)iterate_helper->pdf, iterate_helper->page_dict);
 
   pdfioStreamWrite(new_stream, buf, len);
 

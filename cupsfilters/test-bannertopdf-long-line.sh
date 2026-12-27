@@ -6,6 +6,9 @@
 # A long job title is shown on a banner; the output PDF is unpacked with mutool
 # and its page content is searched for the "Tz" operator.
 #
+# The banner must also keep the device color spaces, as PDFio 1.6.0 and newer
+# add calibrated default color spaces to new pages.
+#
 set -euo pipefail
 
 if [[ ! -x ./testfilters ]]; then
@@ -68,5 +71,12 @@ if grep -a -q ' Tz$' "${WORKDIR}/short-plain.pdf"; then
   echo "short title was scaled" >&2
   exit 1
 fi
+
+for needle in /DefaultCMYK/DeviceCMYK /DefaultGray/DeviceGray /DefaultRGB/DeviceRGB; do
+  if ! grep -aqF -- "${needle}" "${WORKDIR}/short.pdf"; then
+    echo "banner: ${needle} missing" >&2
+    exit 1
+  fi
+done
 
 echo "bannertopdf squeezed the long line to ${scale}% and left the short one alone"
