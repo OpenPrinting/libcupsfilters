@@ -910,7 +910,7 @@ draw_rulers(FILE *s,
   fputs("ET\nQ\n", s);
 }
 
-static const char *
+static char *
 human_time(const char *timestamp)
 {
   time_t time;
@@ -950,8 +950,15 @@ add_opt(cf_opt_t *in_opt,
   if (!entry)
     return (in_opt);
 
+  char *val_copy = strdup(val);
+  if (!val_copy)
+  {
+    free(entry);
+    return (in_opt);
+  }
+
   entry->key = key;
-  entry->val = val;
+  entry->val = val_copy;
   entry->next = in_opt;
 
   return (entry);
@@ -998,14 +1005,16 @@ cf_opt_t *get_known_opts(cf_filter_data_t *data,
   opt = add_opt(opt, "printer-info", value);
 
   // Time at creation
-  opt = add_opt(opt, "time-at-creation",
-		human_time(cupsGetOption("time-at-creation", num_options,
-					 options)));
+  char *time_str = human_time(cupsGetOption("time-at-creation", num_options,
+					    options));
+  opt = add_opt(opt, "time-at-creation", time_str);
+  free(time_str);
 
   // Processing time
-  opt = add_opt(opt, "time-at-processing",
-		human_time(cupsGetOption("time-at-processing", num_options,
-					 options)));
+  time_str = human_time(cupsGetOption("time-at-processing", num_options,
+				      options));
+  opt = add_opt(opt, "time-at-processing", time_str);
+  free(time_str);
 
   // Billing information
   opt = add_opt(opt, "job-billing",
@@ -1044,6 +1053,7 @@ cf_opt_t *get_known_opts(cf_filter_data_t *data,
     size_t cur_size = strcspn(full_range, "-");
     char *cur_range = strndup(full_range, cur_size);
     opt = add_opt(opt, "security-context-range-cur", cur_range);
+    free(cur_range);
   }
 
   // Security context type part
@@ -1470,6 +1480,7 @@ generate_banner_pdf(banner_t *banner,
   while (opt_current != NULL)
   {
     opt_next = opt_current->next;
+    free((void *)opt_current->val);
     free(opt_current);
     opt_current = opt_next;
   }
