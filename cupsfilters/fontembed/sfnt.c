@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <limits.h>
 
 
 // TODO?
@@ -107,9 +108,9 @@ otf_read(_cf_fontembed_otf_file_t *otf,
 
   if (length == 0)
     return (buf);
-  else if (length < 0)
+  else if (length < 0 || length > INT_MAX - 3)
   {
-    DEBUG_assert(0);
+    fprintf(stderr, "Invalid SFNT table length: %d\n", length);
     return (NULL);
   }
 
@@ -121,10 +122,10 @@ otf_read(_cf_fontembed_otf_file_t *otf,
   }
 
   // (+3) & ~3 for checksum...
-  const int pad_len = (length + 3) & ~3;
+  const size_t pad_len = ((size_t)length + 3) & ~(size_t)3;
   if (!buf)
   {
-    ours = buf = malloc(sizeof(char) * pad_len);
+    ours = buf = malloc(pad_len);
     if (!buf)
     {
       fprintf(stderr, "Bad alloc: %s\n", strerror(errno));
@@ -132,11 +133,11 @@ otf_read(_cf_fontembed_otf_file_t *otf,
     }
   }
 
-  res = fread(buf, 1, pad_len, otf->f);
-  if (res != pad_len)
+  size_t nread = fread(buf, 1, pad_len, otf->f);
+  if (nread != pad_len)
   {
-    if (res == length) // file size not multiple of 4, pad with zero
-      memset(buf + res, 0, pad_len - length);
+    if (nread == (size_t)length) // file size not multiple of 4, pad with zero
+      memset(buf + nread, 0, pad_len - (size_t)length);
     else {
       fprintf(stderr, "Short read\n");
       free(ours);
