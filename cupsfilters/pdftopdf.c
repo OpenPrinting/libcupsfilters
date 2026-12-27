@@ -846,6 +846,41 @@ page_larger_turned(
 
 
 //
+// 'page_across_sheet()' - Does a requested landscape orientation put a
+//                         portrait page across a portrait sheet?
+//
+
+static bool				// O - `true` if the page lies across the sheet
+page_across_sheet(
+    xform_prepare_t *p,			// I - Preparation data
+    pdfio_obj_t     *page,		// I - Input page or NULL
+    pdfio_rect_t    *media)		// I - Output media box
+{
+  return (page && p->num_layout == 1 &&
+	  (p->out_rotate == 90 || p->out_rotate == 270) &&
+	  !page_is_landscape(page) &&
+	  media->x2 - media->x1 < media->y2 - media->y1);
+}
+
+
+//
+// 'keep_page_upright()' - Would a page across the sheet get cut off as the
+//                         job does not allow scaling?
+//
+
+static bool				// O - `true` if the content should not be turned
+keep_page_upright(
+    xform_prepare_t *p,			// I - Preparation data
+    pdfio_obj_t     *page,		// I - Input page or NULL
+    pdfio_rect_t    *media)		// I - Output media box
+{
+  return (p->options->print_scaling == CF_FILTER_SCALING_NONE &&
+	  page_across_sheet(p, page, media) &&
+	  page_larger_turned(p->out_rotate, page, media));
+}
+
+
+//
 // 'prepare_log()' - Log an informational or error message while preparing
 //                   documents for printing.
 //
@@ -3252,7 +3287,8 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
     return;
 
   out_turn = p->num_layout == 1 && p->out_rotate != 0 &&
-    turn_matches_page(p->out_rotate, outpage->input[layout]);
+    (turn_matches_page(p->out_rotate, outpage->input[layout]) ||
+     keep_page_upright(p, outpage->input[layout], &outpage->media));
 
   if (out_turn)
   {
@@ -3355,8 +3391,7 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
 
   effective_rotate = ((fit_swap ? 90 : 0) - page_rotate + 360) % 360;
 
-  if (p->num_layout == 1 && p->out_rotate != 0 &&
-      !turn_matches_page(p->out_rotate, outpage->input[layout]))
+  if (p->num_layout == 1 && p->out_rotate != 0 && !out_turn)
   {
     // The requested orientation does not match the input page, so the
     // sheet could not be turned via /Rotate (prepare_documents()): turn
@@ -3385,9 +3420,11 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
     // No scaling, keep the input page at its original size...
     scaling = 1.0;
   }
-  else if (p->options->print_scaling == CF_FILTER_SCALING_FILL)
+  else if (p->options->print_scaling == CF_FILTER_SCALING_FILL &&
+	   !(p->auto_fill && page_across_sheet(p, outpage->input[layout], &outpage->media)))
   {
-    // Scale to fill...
+    // Scale to fill, but not a page across the sheet if the job did not ask
+    // for it, this would cut off half of the page...
     if ((final_iheight * scaling) < cheight)
       scaling = cheight / final_iheight;
   }
@@ -4199,7 +4236,10 @@ prepare_documents(
     if (fidelity || document_large)
     {
       if (options->print_scaling == CF_FILTER_SCALING_AUTO && !margin_defined)
+      {
 	options->print_scaling = CF_FILTER_SCALING_FILL;
+	p->auto_fill = true;
+      }
       else
 	options->print_scaling = CF_FILTER_SCALING_FIT;
 
@@ -4432,6 +4472,13 @@ prepare_documents(
 	    outpage->media.y2 = tmp;
 	  }
 
+	  pdfioDictSetNumber(outpage->pagedict, "Rotate", (double)out_rotate);
+	}
+	else if (!data->printer_attrs && !options->pagesize_requested &&
+		 keep_page_upright(p, outpage->input[0], &outpage->media))
+	{
+	  // The sheet is as large as the page and not known to be portrait
+	  // only, so /Rotate can do the turn, like in libcupsfilters 2.1.x...
 	  pdfioDictSetNumber(outpage->pagedict, "Rotate", (double)out_rotate);
 	}
 
