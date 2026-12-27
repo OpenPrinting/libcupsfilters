@@ -1515,6 +1515,8 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
 
           if (doc.PrettyPrint)
 	  {
+	    i = column + page_column * (doc.ColumnWidth + doc.ColumnGutter);
+
 	    if ((ch == '{' || ch == '}') && !cmntState && !strState &&
 	        column < doc.ColumnWidth)
 	    {
@@ -1522,7 +1524,7 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
 	      // Highlight curley braces...
 	      //
 
-	      doc.Page[line][column].attr |= ATTR_BOLD;
+	      doc.Page[line][i].attr |= ATTR_BOLD;
 	    }
 	    else if ((ch == '/' || ch == '*') && lastch == '/' &&
 	             column < doc.ColumnWidth &&
@@ -1539,7 +1541,7 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
 	      //
 
 	      if (column > 0)
-	        doc.Page[line][column - 1].attr = attr;
+	        doc.Page[line][i - 1].attr = attr;
 	    }
 	    else if (ch == '\"' && lastch != '\\' && !cmntState &&
 		     strState == StrEnd)
