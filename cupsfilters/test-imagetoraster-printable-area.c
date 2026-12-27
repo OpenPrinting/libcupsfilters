@@ -30,6 +30,7 @@
 
 #include <config.h>
 #include <cupsfilters/filter.h>
+#include <cupsfilters/image.h>
 #include <cupsfilters/libcups2-private.h>
 #include <cups/raster.h>
 #include <fcntl.h>
@@ -136,7 +137,7 @@ put_chunk(FILE                *fp,	// I - File
 
 
 //
-// 'write_png()' - Write an 8-bit gray PNG image of 72 dpi, uncompressed
+// 'write_png()' - Write an 8-bit gray PNG image, uncompressed
 //                 ("stored" deflate block).  The image is black, or with
 //                 GRADIENT 'r' or 'c' each pixel is 4 times its line or
 //                 column number.
@@ -146,11 +147,12 @@ static int				// O - 0 on success
 write_png(const char *filename,		// I - File name
           int        width,		// I - Width in pixels
           int        height,		// I - Height in pixels
-          int        gradient)		// I - 0, 'r' or 'c'
+          int        gradient,		// I - 0, 'r' or 'c'
+          int        ppm)		// I - Pixels per meter, 2835 = 72 dpi
 {
   FILE		*fp;			// File
   unsigned char	ihdr[13],		// IHDR data
-		phys[9],		// pHYs data (72 dpi)
+		phys[9],		// pHYs data
 		*idat;			// IDAT data
   size_t	raw = (size_t)(width + 1) * height,
 					// Bytes of filtered image data
@@ -185,9 +187,8 @@ write_png(const char *filename,		// I - File name
   ihdr[12] = 0;
   put_chunk(fp, "IHDR", ihdr, sizeof(ihdr));
 
-  // 2835 pixels per meter = 72 dpi
-  phys[0] = 0; phys[1] = 0; phys[2] = 0x0b; phys[3] = 0x13;
-  phys[4] = 0; phys[5] = 0; phys[6] = 0x0b; phys[7] = 0x13;
+  phys[0] = 0; phys[1] = 0; phys[2] = (ppm >> 8) & 255; phys[3] = ppm & 255;
+  phys[4] = 0; phys[5] = 0; phys[6] = (ppm >> 8) & 255; phys[7] = ppm & 255;
   phys[8] = 1;
   put_chunk(fp, "pHYs", phys, sizeof(phys));
 
@@ -310,7 +311,7 @@ run_case(const char *dir,		// I - Directory for the files
   snprintf(input, sizeof(input), "%s/in.png", dir);
   snprintf(output, sizeof(output), "%s/out.ras", dir);
 
-  if (write_png(input, width, height, 0))
+  if (write_png(input, width, height, 0, 2835))
   {
     printf("FAIL: %s: unable to write the test image\n", name);
     return (1);
@@ -535,7 +536,7 @@ run_margin_case(const char *dir,	// I - Directory for the files
   snprintf(input, sizeof(input), "%s/in.png", dir);
   snprintf(output, sizeof(output), "%s/out.ras", dir);
 
-  if (write_png(input, 10, 10, 0))
+  if (write_png(input, 10, 10, 0, 2835))
   {
     printf("FAIL: margin, position=%s: unable to write the test image\n",
 	   position);
@@ -697,7 +698,7 @@ print_page(const char         *dir,	// I - Directory for the files
   snprintf(input, sizeof(input), "%s/in.png", dir);
   snprintf(output, sizeof(output), "%s/out.ras", dir);
 
-  if (write_png(input, 60, 60, gradient))
+  if (write_png(input, 60, 60, gradient, 2835))
     return (NULL);
 
   memset(&sample, 0, sizeof(sample));
@@ -886,7 +887,7 @@ run_copies_case(const char *dir,	// I - Directory for the files
   snprintf(input, sizeof(input), "%s/in.png", dir);
   snprintf(output, sizeof(output), "%s/out.ras", dir);
 
-  if (write_png(input, 40, height, 0))
+  if (write_png(input, 40, height, 0, 2835))
   {
     printf("FAIL: copies: unable to write the test image\n");
     return (1);
@@ -963,6 +964,39 @@ run_copies_case(const char *dir,	// I - Directory for the files
 
 
 //
+// 'run_resolution_case()' - Check that a 300 dpi image is not read as 299 dpi,
+//                           as it would get resampled on a 300 dpi printer.
+//
+
+static int				// O - 1 if the case failed
+run_resolution_case(const char *dir)	// I - Directory for the files
+{
+  char		input[1024];		// Input file
+  cf_image_t	*img = NULL;		// Image
+  unsigned	xppi = 0, yppi = 0;	// Resolution of the image
+
+
+  snprintf(input, sizeof(input), "%s/in.png", dir);
+
+  // 11811 pixels per meter are 299.9994 per inch
+  if (!write_png(input, 10, 10, 0, 11811) &&
+      (img = cfImageOpen(input, CF_IMAGE_WHITE, CF_IMAGE_WHITE, 100, 0,
+			 NULL)) != NULL)
+  {
+    xppi = cfImageGetXPPI(img);
+    yppi = cfImageGetYPPI(img);
+    cfImageClose(img);
+  }
+  unlink(input);
+
+  printf("%s: image with 11811 pixels per meter: %ux%u PPI, expected 300x300\n",
+	 xppi == 300 && yppi == 300 ? "PASS" : "FAIL", xppi, yppi);
+
+  return (xppi != 300 || yppi != 300);
+}
+
+
+//
 // 'main()' - Run the tests.
 //
 
@@ -1034,6 +1068,8 @@ main(void)
   failed |= run_copies_case(dir, 400, 3, 0, "xxx");
   failed |= run_copies_case(dir, 400, 3, 1, "x-x-x");
   failed |= run_copies_case(dir, 1200, 2, 1, "xxxx");
+
+  failed |= run_resolution_case(dir);
 
   rmdir(dir);
 

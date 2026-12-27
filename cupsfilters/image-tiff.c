@@ -18,6 +18,7 @@
 //
 
 #include "image-private.h"
+#include <limits.h>
 
 #ifdef HAVE_LIBTIFF
 #  include <tiff.h>	// TIFF image definitions
@@ -195,29 +196,29 @@ _cfImageReadTIFF(
       TIFFGetField(tif, TIFFTAG_YRESOLUTION, &yres) &&
       TIFFGetField(tif, TIFFTAG_RESOLUTIONUNIT, &resunit))
   {
-    if (resunit == RESUNIT_INCH)
+    if (resunit == RESUNIT_CENTIMETER)
     {
-      img->xppi = xres;
-      img->yppi = yres;
+      xres *= 2.54;
+      yres *= 2.54;
     }
-    else if (resunit == RESUNIT_CENTIMETER)
-    {
-      img->xppi = xres * 2.54;
-      img->yppi = yres * 2.54;
-    }
-    else
+
+    if (resunit != RESUNIT_INCH && resunit != RESUNIT_CENTIMETER)
     {
       img->xppi = 200;
       img->yppi = 200;
     }
-
-    if (img->xppi == 0 || img->yppi == 0)
+    else if (xres >= 1.0 && xres < INT_MAX && yres >= 1.0 && yres < INT_MAX)
+    {
+      img->xppi = xres + 0.5;
+      img->yppi = yres + 0.5;
+    }
+    else
     {
       DEBUG_puts("DEBUG: Bad TIFF resolution.\n");
       img->xppi = img->yppi = 128;
     }
 
-    DEBUG_printf(("DEBUG: TIFF resolution = %fx%f, units=%d\n",
+    DEBUG_printf(("DEBUG: TIFF resolution = %fx%f PPI, units=%d\n",
 		  xres, yres, resunit));
     DEBUG_printf(("DEBUG: Stored resolution = %dx%d PPI\n",
 		  img->xppi, img->yppi));

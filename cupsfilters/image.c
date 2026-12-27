@@ -38,6 +38,10 @@
 
 
 #include "image-private.h"
+#include <limits.h>
+#ifdef HAVE_EXIF
+#  include <libexif/exif-utils.h>
+#endif // HAVE_EXIF
 #include "config.h"
 
 #ifdef HAVE_LIBJXL
@@ -1057,8 +1061,15 @@ _cfImageReadEXIF(cf_image_t *img,
 
   ExifData *ed = NULL;
 
-  if (buf == NULL || bufSize <= 0 ||
-      (ed = exif_data_new_from_data(buf, bufSize)) == NULL)
+  if (buf != NULL && bufSize > 0 && (ed = exif_data_new()) != NULL)
+  {
+    // Do not let libexif add a default resolution of 72 PPI when the file
+    // has none, it would hide the one in the image header...
+    exif_data_unset_option(ed, EXIF_DATA_OPTION_FOLLOW_SPECIFICATION);
+    exif_data_load_data(ed, buf, bufSize);
+  }
+
+  if (ed == NULL)
   {
     if (buf)
       free(buf);
@@ -1083,7 +1094,7 @@ _cfImageReadEXIF(cf_image_t *img,
     return (2);
   }
 
-  int xRes = 0, yRes = 0;
+  double xRes = 0.0, yRes = 0.0;
 
   if (entryX)
   {
@@ -1095,7 +1106,7 @@ _cfImageReadEXIF(cf_image_t *img,
 
     if (*buf1)
     {
-      sscanf(buf1, "%d", &xRes);
+      sscanf(buf1, "%lf", &xRes);
     }
     else
     {
@@ -1114,7 +1125,7 @@ _cfImageReadEXIF(cf_image_t *img,
 
     if (*buf2)
     {
-      sscanf(buf2, "%d", &yRes);
+      sscanf(buf2, "%lf", &yRes);
     }
     else{
       free(buf);
@@ -1123,17 +1134,29 @@ _cfImageReadEXIF(cf_image_t *img,
     }
   }
 
-  if (xRes <= 0 || yRes <= 0)
+  // The unit is inches unless the file says centimeters...
+  ExifEntry *entryUnit =
+    exif_content_get_entry(ed->ifd[ifd], EXIF_TAG_RESOLUTION_UNIT);
+
+  if (entryUnit != NULL && entryUnit->format == EXIF_FORMAT_SHORT &&
+      entryUnit->size >= 2 &&
+      exif_get_short(entryUnit->data, exif_data_get_byte_order(ed)) == 3)
   {
-    DEBUG_printf(("DEBUG: Ignoring invalid EXIF resolution %dx%d PPI.\n",
+    xRes *= 2.54;
+    yRes *= 2.54;
+  }
+
+  if (!(xRes >= 1.0 && xRes < INT_MAX && yRes >= 1.0 && yRes < INT_MAX))
+  {
+    DEBUG_printf(("DEBUG: Ignoring invalid EXIF resolution %gx%g PPI.\n",
 		  xRes, yRes));
     free(buf);
     exif_data_unref(ed);
     return (2);
   }
 
-  img->xppi = xRes;
-  img->yppi = yRes;
+  img->xppi = (int)(xRes + 0.5);
+  img->yppi = (int)(yRes + 0.5);
 
   free(buf);
   exif_data_unref(ed);
