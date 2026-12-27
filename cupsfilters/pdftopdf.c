@@ -727,6 +727,34 @@ page_media(xform_prepare_t *p,		// I - Preparation data
 
 
 //
+// 'sheet_size_page()' - Get the input page which decides about the size of an
+//                       output page.  For a blank page this is the page on
+//                       the other side of the sheet, or the last page before
+//                       if that side is blank, too.
+//
+
+static pdfio_obj_t *			// O - Input page or NULL
+sheet_size_page(
+    xform_prepare_t *p,			// I - Preparation data
+    xform_page_t    *outpage)		// I - Output page
+{
+  size_t	i = (size_t)(outpage - p->outpages),
+					// Index of the output page
+		other = i ^ 1;		// Other side of the sheet
+
+
+  if (!outpage->input[0] && other < p->num_outpages &&
+      p->outpages[other].input[0])
+    return (p->outpages[other].input[0]);
+
+  while (i > 0 && !p->outpages[i].input[0])
+    i --;
+
+  return (p->outpages[i].input[0]);
+}
+
+
+//
 // 'turn_matches_page()' - Can a requested orientation turn be done by
 //                         turning the sheet (turned MediaBox plus
 //                         /Rotate)?  That only works when the input page
@@ -4230,30 +4258,6 @@ prepare_documents(
   if (p->num_layout > 1 && options->print_scaling != CF_FILTER_SCALING_FILL)
     options->print_scaling = CF_FILTER_SCALING_FIT;
 
-  // With two-sided printing every copy (and the end job sheet) has to start
-  // on a new sheet, so the job needs an even number of sides.  Padding the
-  // input pages above does not guarantee that once page ranges or number-up
-  // are applied, so pad the output pages with a blank page as needed.
-  // Only pad when something follows the last page of the document that has
-  // to start on a new sheet: the next copy when pdftopdf generates the
-  // copies itself, or an end job sheet.  The last page of a single copy
-  // must not get a blank back side added, the printer ejects its sheet
-  // after printing it, like the QPDF-based pdftopdf of libcupsfilters
-  // 2.1.x, which only inserted filler pages on request ("even-duplex"),
-  // for reverse output order, or for copies collated in software...
-  if (duplex && (p->num_outpages & 1) && p->num_outpages < XFORM_MAX_PAGES &&
-      (options->even_duplex ||
-       (generate_copies && options->copies > 1) ||
-       job_sheet_wanted(options->job_sheets, true)))
-  {
-    p->outpages[p->num_outpages].pdf = p->pdf;
-    p->num_outpages ++;
-  }
-
-  // Add job-sheets content...
-  if (job_sheet_wanted(options->job_sheets, false))
-    generate_job_sheets(p);
-
   // Do the pages need to come out in reverse order?  If the job asks for an
   // output order, page delivery, or output bin, this decides.  Otherwise use
   // the printer's default output bin and how it stacks the pages, as the
@@ -4276,6 +4280,33 @@ prepare_documents(
     p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG,
 	      "cfFilterPDFToPDF: Output order: %s",
 	      reverse_order ? "reverse" : "normal");
+
+  // With two-sided printing every copy (and the end job sheet) has to start
+  // on a new sheet, so the job needs an even number of sides.  Padding the
+  // input pages above does not guarantee that once page ranges or number-up
+  // are applied, so pad the output pages with a blank page as needed.
+  // Only pad when something follows the last page of the document that has
+  // to start on a new sheet: the next copy when pdftopdf generates the
+  // copies itself, an end job sheet, or in reverse output order the pages
+  // before it, which would get paired wrongly on the sheets otherwise.  The
+  // last page of a single copy must not get a blank back side added, the
+  // printer ejects its sheet after printing it, like the QPDF-based
+  // pdftopdf of libcupsfilters 2.1.x, which only inserted filler pages on
+  // request ("even-duplex"), for reverse output order, or for copies
+  // collated in software...
+  if (duplex && (p->num_outpages & 1) && p->num_outpages < XFORM_MAX_PAGES &&
+      (options->even_duplex ||
+       (reverse_order && p->num_outpages > 1) ||
+       (generate_copies && options->copies > 1) ||
+       job_sheet_wanted(options->job_sheets, true)))
+  {
+    p->outpages[p->num_outpages].pdf = p->pdf;
+    p->num_outpages ++;
+  }
+
+  // Add job-sheets content...
+  if (job_sheet_wanted(options->job_sheets, false))
+    generate_job_sheets(p);
 
   // Uncollated copies repeat each page, like the QPDF-based pdftopdf of
   // libcupsfilters 2.1.x did.  Two-sided copies stay collated, so that no
@@ -4360,21 +4391,24 @@ prepare_documents(
 	  pdfio_dict_t *pagedict = pdfioDictCreate(p->pdf);
 					// Page dictionary
 
-	  pdfio_rect_t bmedia = p->media;
+	  pdfio_obj_t  *size_page = sheet_size_page(p, outpage);
+					// Page which decides about the size
+	  pdfio_rect_t bmedia, bcrop;	// Boxes of that page
+	  int	       rotate = page_get_rotate(size_page);
+					// /Rotate of that page
+	  double       user_unit = pdfioDictGetNumber(pdfioObjGetDict(size_page), "UserUnit");
+					// /UserUnit of that page
 
-	  if (out_rotate && p->num_layout == 1)
-	  {
-	    if (out_rotate != 180)
-	    {
-	      double tmp = bmedia.x2;
-	      bmedia.x2 = bmedia.y2;
-	      bmedia.y2 = tmp;
-	    }
+	  if (!page_get_rect(size_page, "MediaBox", &bmedia))
+	    bmedia = p->media;
+	  if (!page_get_rect(size_page, "CropBox", &bcrop))
+	    bcrop = bmedia;
+	  if (rotate)
+	    pdfioDictSetNumber(pagedict, "Rotate", (double)rotate);
+	  if (user_unit > 0.0)
+	    pdfioDictSetNumber(pagedict, "UserUnit", user_unit);
 
-	    pdfioDictSetNumber(pagedict, "Rotate", (double)out_rotate);
-	  }
-
-	  pdfioDictSetRect(pagedict, "CropBox", &bmedia);
+	  pdfioDictSetRect(pagedict, "CropBox", &bcrop);
 	  pdfioDictSetRect(pagedict, "MediaBox", &bmedia);
 	  pdfioDictSetName(pagedict, "Type", "Page");
 	  pdfioStreamClose(_cfPDFCreatePage(p->pdf, pagedict));
@@ -4392,6 +4426,9 @@ prepare_documents(
 
       for (i = p->num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
+	pdfio_obj_t	*size_page = sheet_size_page(p, outpage);
+					// Page which decides about the size
+
 	if (data->iscanceledfunc && (data->iscanceledfunc)(data->iscanceleddata))
 	{
 	  if (p->logfunc)
@@ -4404,7 +4441,7 @@ prepare_documents(
 	if (p->logfunc)
 	  p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Laying out page %u/%u.", (unsigned)(outpage - p->outpages + 1), (unsigned)p->num_outpages);
 
-	outpage->media = page_media(p, data->printer_attrs, outpage->input[0]);
+	outpage->media = page_media(p, data->printer_attrs, size_page);
 
 	outpage->pagedict = pdfioDictCreate(p->pdf);
 	outpage->resdict  = pdfioDictCreate(p->pdf);
@@ -4412,7 +4449,7 @@ prepare_documents(
 	outpage->logdata  = p->logdata;
 
 	if (out_rotate && p->num_layout == 1 &&
-	    turn_matches_page(out_rotate, outpage->input[0]) &&
+	    turn_matches_page(out_rotate, size_page) &&
 	    (out_rotate == 180 || outpage->media.x2 < outpage->media.y2))
 	{
 	  // A requested orientation turns the whole page when the input
@@ -4433,7 +4470,7 @@ prepare_documents(
 	  pdfioDictSetNumber(outpage->pagedict, "Rotate", (double)out_rotate);
 	}
 	else if (!data->printer_attrs && !options->pagesize_requested &&
-		 keep_page_upright(p, outpage->input[0], &outpage->media))
+		 keep_page_upright(p, size_page, &outpage->media))
 	{
 	  // The sheet is as large as the page and not known to be portrait
 	  // only, so /Rotate can do the turn, like in libcupsfilters 2.1.x...

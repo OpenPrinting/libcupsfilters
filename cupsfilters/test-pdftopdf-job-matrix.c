@@ -123,7 +123,7 @@ main(void)
     { 1, "application/vnd.cups-raster", "two-sided-long-edge", NULL, 1, NULL, NULL, NULL, "", NULL,
       "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00]; 1 2 3 4" },
     { 3, "application/vnd.cups-raster", "two-sided-long-edge", NULL, 1, NULL, NULL, NULL, "page-ranges=1-3", NULL,
-      "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00] / 612x792; 1 2 3 0 1 2 3 0 1 2 3 0" },
+      "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00] / 595x842; 1 2 3 0 1 2 3 0 1 2 3 0" },
     { 3, "application/vnd.cups-raster", "two-sided-long-edge", NULL, 1, NULL, NULL, NULL, "sides=one-sided page-ranges=1-3", NULL,
       "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00]; 1 1 1 2 2 2 3 3 3" },
     { 3, "application/vnd.cups-raster", "two-sided-long-edge", NULL, 1, NULL, NULL, NULL, "Duplex=None page-ranges=1-3", NULL,
@@ -139,7 +139,7 @@ main(void)
     { 3, "application/vnd.cups-raster", NULL, NULL, 0, NULL, NULL, NULL, "page-ranges=1-3", "IPP_SIDES=two-sided-long-edge",
       "1 false; 595x842; 1 2 3 0 1 2 3 0 1 2 3 0" },
     { 2, "image/urf", "two-sided-short-edge", NULL, 1, NULL, NULL, NULL, "page-ranges=1-3 Collate=True", NULL,
-      "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00] / 612x792; 1 2 3 0 1 2 3 0" },
+      "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00] / 595x842; 1 2 3 0 1 2 3 0" },
     { 1, "application/vnd.cups-raster", NULL, NULL, 1, NULL, NULL, NULL, "multiple-document-handling=single-document-new-sheet sides=two-sided-long-edge", NULL,
       "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00]; 1 2 3 4" },
 
