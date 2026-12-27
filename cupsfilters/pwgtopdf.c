@@ -36,6 +36,7 @@
 
 #include <pdfio.h>
 #include <pdfio-content.h>
+#include "pdf-private.h"
 #include <zlib.h>
 #ifdef HAVE_LIBJPEG
 #  include <jpeglib.h>
@@ -1519,7 +1520,7 @@ finish_page(struct pdf_info *info,
     }
 
     pdfioPageDictAddImage(info->page_dict, "I", image);
-    info->page_stream = pdfioFileCreatePage(info->pdf, info->page_dict);  
+    info->page_stream = _cfPDFCreatePage(info->pdf, info->page_dict);
   }
   else if (info->outformat == CF_FILTER_OUT_FORMAT_PCLM)
   {
@@ -1589,7 +1590,7 @@ finish_page(struct pdf_info *info,
     }
     free(strips);
 
-    info->page_stream = pdfioFileCreatePage(info->pdf, info->page_dict);
+    info->page_stream = _cfPDFCreatePage(info->pdf, info->page_dict);
     if (!info->page_stream)
     {
       if (doc->logfunc)

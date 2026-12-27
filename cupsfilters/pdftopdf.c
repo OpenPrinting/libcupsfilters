@@ -27,6 +27,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include "pdftopdf-private.h"
+#include "pdf-private.h"
 
 #include <stdarg.h>
 #include <errno.h>
@@ -36,49 +37,6 @@
 #define XFORM_TEXT_SIZE         10.0    // Point size of plain text output
 #define XFORM_TEXT_HEIGHT       12.0    // Point height of plain text output
 #define XFORM_TEXT_WIDTH        0.6     // Width of monospaced characters
-
-
-//
-// 'create_page()' - Create a page without changing the colors of the job.
-//
-// PDFio 1.6.0 and newer add calibrated default color spaces to every page.
-// Keep the device color spaces, unless the input page has its own defaults.
-//
-
-static pdfio_stream_t *			// O - Contents stream
-create_page(pdfio_file_t *pdf,		// I - Output PDF file
-	    pdfio_dict_t *dict)		// I - Page dictionary
-{
-  static const char * const names[][2] =	// Default and device color spaces
-  {
-    { "DefaultCMYK", "DeviceCMYK" },
-    { "DefaultGray", "DeviceGray" },
-    { "DefaultRGB",  "DeviceRGB" }
-  };
-  pdfio_dict_t	*res,			// Resources dictionary
-		*cs;			// ColorSpace dictionary
-  size_t	i;			// Looping var
-
-  if ((res = pdfioDictGetDict(dict, "Resources")) == NULL)
-  {
-    res = pdfioDictCreate(pdf);
-    pdfioDictSetDict(dict, "Resources", res);
-  }
-
-  if ((cs = pdfioDictGetDict(res, "ColorSpace")) == NULL)
-  {
-    cs = pdfioDictCreate(pdf);
-    pdfioDictSetDict(res, "ColorSpace", cs);
-  }
-
-  for (i = 0; i < sizeof(names) / sizeof(names[0]); i ++)
-  {
-    if (pdfioDictGetType(cs, names[i][0]) == PDFIO_VALTYPE_NONE)
-      pdfioDictSetName(cs, names[i][0], names[i][1]);
-  }
-
-  return (pdfioFileCreatePage(pdf, dict));
-}
 
 
 //
@@ -114,7 +72,7 @@ generate_job_error_sheet(
   for (i = 0; i < count; i ++)
   {
     // Create the error sheet...
-    st = create_page(p->pdf, dict);
+    st = _cfPDFCreatePage(p->pdf, dict);
 
     // The job error sheet is a banner with the following information:
     //
@@ -203,7 +161,7 @@ generate_job_sheets(
   // Create pages...
   for (i = 0; i < count; i ++)
   {
-    st = create_page(p->pdf, dict);
+    st = _cfPDFCreatePage(p->pdf, dict);
 
     // The job sheet is a banner with the following information:
     //
@@ -3122,7 +3080,7 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
  
   // Start output page content.  No back side transform here: this is an
   // intermediate document of input pages, not of output sheet sides.
-  if ((outpage->output = create_page(outpage->pdf, outpage->pagedict)) == NULL)
+  if ((outpage->output = _cfPDFCreatePage(outpage->pdf, outpage->pagedict)) == NULL)
   {
     if (p->logfunc)
       p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: not able to create output page stream");
@@ -4419,7 +4377,7 @@ prepare_documents(
 	  pdfioDictSetRect(pagedict, "CropBox", &bmedia);
 	  pdfioDictSetRect(pagedict, "MediaBox", &bmedia);
 	  pdfioDictSetName(pagedict, "Type", "Page");
-	  pdfioStreamClose(create_page(p->pdf, pagedict));
+	  pdfioStreamClose(_cfPDFCreatePage(p->pdf, pagedict));
 	}
       }
     }
@@ -4528,7 +4486,7 @@ prepare_documents(
 
 	// Now copy the content streams to build the composite page, using the
 	// resource map for any named resources...
-	outpage->output = create_page(p->pdf, outpage->pagedict);
+	outpage->output = _cfPDFCreatePage(p->pdf, outpage->pagedict);
 
 	for (layout = 0; layout < p->num_layout; layout ++)
 	{

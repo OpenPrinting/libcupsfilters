@@ -2,7 +2,8 @@
 // Regression test: cfFilterPWGToPDF() must give every page of an sRGB
 // raster a valid ICC-based color space.  The first page got DeviceRGB
 // and the following pages no color space at all, so PDF readers drew
-// them blank.
+// them blank.  The pages must also keep the device color spaces, as PDFio
+// 1.6.0 and newer add calibrated default color spaces to new pages.
 //
 // Copyright © 2026 by OpenPrinting.
 //
@@ -126,6 +127,7 @@ check_page(pdfio_file_t *pdf,		// I - PDF file
 			*image = NULL,	// Image on the page
 			*profile;	// ICC profile
   pdfio_dict_t		*resources,	// Page resources
+			*defaults,	// Default color spaces of the page
 			*xobjects;	// XObjects of the page
   pdfio_array_t		*cs;		// Image color space
   pdfio_stream_t	*st;		// ICC profile stream
@@ -137,6 +139,19 @@ check_page(pdfio_file_t *pdf,		// I - PDF file
       (xobjects = pdfioDictGetDict(resources, "XObject")) == NULL)
   {
     printf("FAIL: page %u: no XObject resources\n", (unsigned)n + 1);
+    return (0);
+  }
+
+  if ((defaults = pdfioDictGetDict(resources, "ColorSpace")) == NULL ||
+      (name = pdfioDictGetName(defaults, "DefaultCMYK")) == NULL ||
+      strcmp(name, "DeviceCMYK") ||
+      (name = pdfioDictGetName(defaults, "DefaultGray")) == NULL ||
+      strcmp(name, "DeviceGray") ||
+      (name = pdfioDictGetName(defaults, "DefaultRGB")) == NULL ||
+      strcmp(name, "DeviceRGB"))
+  {
+    printf("FAIL: page %u: device color spaces are replaced\n",
+           (unsigned)n + 1);
     return (0);
   }
 
@@ -249,7 +264,7 @@ main(void)
   }
 
   if (passed)
-    puts("PASS: all pages have a valid sRGB ICC color space");
+    puts("PASS: all pages have a valid sRGB ICC color space and keep the device color spaces");
 
   unlink(pwg);
   unlink(out);

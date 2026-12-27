@@ -354,6 +354,7 @@ libcupsfilters_la_SOURCES = \
 	cupsfilters/pack.c \
 	cupsfilters/pclmtoraster.c \
 	cupsfilters/pdf.c \
+	cupsfilters/pdf-private.h \
 	cupsfilters/pdftopdf.c \
 	cupsfilters/pdftopdf-private.h \
 	cupsfilters/ipp-options.c \

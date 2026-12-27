@@ -312,4 +312,12 @@ if [[ ${STATUS} -ne 0 ]] || grep -q "AddressSanitizer" "${RUN_LOG}"; then
   exit 1
 fi
 
+# The page must keep the device color spaces of the strips
+for needle in /DefaultCMYK/DeviceCMYK /DefaultGray/DeviceGray /DefaultRGB/DeviceRGB; do
+  if ! grep -aqF -- "${needle}" "${OUTPUT_PDF}"; then
+    echo "PCLm page: ${needle} missing" >&2
+    exit 1
+  fi
+done
+
 exit 0
