@@ -217,7 +217,6 @@ cfResolveURI2(const char *uri,    // I - Raw URI
     // "localhost"?
     is_local = (*ptr == 'L');
 
-    char scheme[32];
     ptr = strchr(reg_type, '.');
     if (!ptr || (size_t)(ptr - (reg_type + 1)) >= sizeof(scheme))
       goto read_error;
