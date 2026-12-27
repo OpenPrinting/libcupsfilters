@@ -1735,37 +1735,51 @@ prepare_pdf_page(struct pdf_info *info,
     {
       // Convert PDF to Grayscale when using a gray profile
       case cmsSigGrayData:
-          if (color_space == CUPS_CSPACE_CMYK)
+          if (IMAGE_CMYK_8)
 	    fn = convert_pdf_cmyk_8_to_white_8;
-	  else if (color_space == CUPS_CSPACE_RGB) 
+	  else if (IMAGE_RGB_8)
 	    fn = convert_pdf_rgb_8_to_white_8;
-	  else              
+	  else if (color_space == CUPS_CSPACE_K || color_space == CUPS_CSPACE_SW)
 	    fn = convert_pdf_invert_colors;
-	  info->color_space = CUPS_CSPACE_K;
+	  else
+	    error = 1;
+	  if (!error)
+	    info->color_space = CUPS_CSPACE_K;
 	  break;
       // Convert PDF to RGB when using an RGB profile
       case cmsSigRgbData:
-          if (color_space == CUPS_CSPACE_CMYK) 
+          if (IMAGE_CMYK_8)
 	    fn = convert_pdf_cmyk_8_to_rgb_8;
-	  else if (color_space == CUPS_CSPACE_K) 
-	   fn = convert_pdf_white_8_to_rgb_8;
-	  info->color_space = CUPS_CSPACE_RGB;
+	  else if (IMAGE_WHITE_8)
+	    fn = convert_pdf_white_8_to_rgb_8;
+	  else if (color_space != CUPS_CSPACE_RGB &&
+	           color_space != CUPS_CSPACE_SRGB &&
+	           color_space != CUPS_CSPACE_ADOBERGB)
+	    error = 1;
+	  if (!error)
+	    info->color_space = CUPS_CSPACE_RGB;
 	  break;
-      // Convert PDF to CMYK when using an RGB profile
+      // Convert PDF to CMYK when using a CMYK profile
       case cmsSigCmykData:
-          if (color_space == CUPS_CSPACE_RGB)
+          if (IMAGE_RGB_8)
             fn = convert_pdf_rgb_8_to_cmyk_8;
-          else if (color_space == CUPS_CSPACE_K) 
+          else if (IMAGE_WHITE_8)
             fn = convert_pdf_white_8_to_cmyk_8;
-          info->color_space = CUPS_CSPACE_CMYK;
+          else if (color_space != CUPS_CSPACE_CMYK)
+            error = 1;
+          if (!error)
+            info->color_space = CUPS_CSPACE_CMYK;
           break;
       default:
-	  if (doc->logfunc)
-	    doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
-			 "cfFilterPWGToPDF: Unable to convert PDF from profile.");
-          cmsCloseProfile(doc->colorProfile);
-          doc->colorProfile = NULL;
           error = 1;
+    }
+    if (error && doc->colorProfile != NULL)
+    {
+      if (doc->logfunc)
+        doc->logfunc(doc->logdata, CF_LOGLEVEL_DEBUG,
+                     "cfFilterPWGToPDF: Unable to convert PDF from profile.");
+      cmsCloseProfile(doc->colorProfile);
+      doc->colorProfile = NULL;
     }
   }
   else if (!doc->cm_disabled)
