@@ -547,7 +547,8 @@ square_state(pdfio_obj_t  *page,	// I - Output page
 
 //
 // 'run_media_test()' - Run cfFilterPDFToPDF() on the mixed-size document
-//                      and check the output page sizes, with the result of
+//                      and check the output page sizes, with " turned" for
+//                      a /Rotate by 90 or 270 degrees and the result of
 //                      square_state() behind each size.
 //
 
@@ -564,6 +565,7 @@ run_media_test(const char *name,	// I - Description
 			outfd,		// Output file
 			ret;		// Filter status
   pdfio_file_t		*pdf;		// Output document
+  pdfio_dict_t		*dict;		// Output page dictionary
   pdfio_rect_t		box;		// Output page media box
   size_t		i;		// Looping var
   char			got[256] = "";	// Page sizes in output order
@@ -609,10 +611,11 @@ run_media_test(const char *name,	// I - Description
 
   for (i = 0; i < pdfioFileGetNumPages(pdf); i ++)
   {
-    if (!pdfioDictGetRect(pdfioObjGetDict(pdfioFileGetPage(pdf, i)), "MediaBox", &box))
+    dict = pdfioObjGetDict(pdfioFileGetPage(pdf, i));
+    if (!pdfioDictGetRect(dict, "MediaBox", &box))
       memset(&box, 0, sizeof(box));
 
-    snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%.0fx%.0f%s", i ? "," : "", box.x2 - box.x1, box.y2 - box.y1, square_state(pdfioFileGetPage(pdf, i), &box));
+    snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%.0fx%.0f%s%s", i ? "," : "", box.x2 - box.x1, box.y2 - box.y1, (int)pdfioDictGetNumber(dict, "Rotate") % 180 ? " turned" : "", square_state(pdfioFileGetPage(pdf, i), &box));
   }
 
   pdfioFileClose(pdf);
@@ -745,7 +748,13 @@ main(void)
       failed ++;
     if (!run_media_test("mixed sizes, A3+A4 printer, portrait", 10, "orientation-requested=3", "595x842,842x1191,595x842,595x842", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, A4+A3 printer, landscape", 2, "orientation-requested=4", "595x842 scaled,842x1191 scaled,595x842 scaled,842x595", input, output))
+    if (!run_media_test("mixed sizes, A4+A3 printer, landscape", 2, "orientation-requested=4", "595x842 scaled,842x1191 scaled,595x842 scaled,842x595 turned", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, landscape, no margins", 2, "orientation-requested=4 media-bottom-margin=0 media-left-margin=0 media-right-margin=0 media-top-margin=0", "595x842 scaled,595x842 scaled,595x842 scaled,842x595 turned", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, A4+A3 printer, landscape, print-scaling=fill", 2, "orientation-requested=4 print-scaling=fill", "595x842 cut,842x1191 cut,595x842 cut,842x595 turned", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, no printer attributes, landscape", 0, "orientation-requested=4", "595x842 turned,842x1191 turned,595x842 turned,842x595", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, Letter+custom sizes printer", 9, NULL, "595x842,612x792 scaled,595x842,595x842", input, output))
       failed ++;
@@ -770,6 +779,8 @@ main(void)
   else
   {
     if (!run_media_test("/Rotate and small page, A4 in both orientations", 8, NULL, "842x595,595x842,842x595", input, output))
+      failed ++;
+    if (!run_media_test("/Rotate and small page, A4+A3 printer, landscape, print-scaling=none", 2, "orientation-requested=4 print-scaling=none", "842x595 turned,595x842,842x595 turned", input, output))
       failed ++;
     if (!run_media_test("/Rotate and small page, A3+A4 printer, reverse portrait", 10, "orientation-requested=6", "595x842,595x842,595x842", input, output))
       failed ++;
