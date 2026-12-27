@@ -14,8 +14,8 @@
 #
 # The padding is still correct when something follows the last document
 # page that has to start on a new sheet: the next copy when pdftopdf
-# generates the copies itself (raster output, software copies), and an
-# end job sheet.
+# generates the copies itself (raster output, software copies), an end job
+# sheet, or in reverse output order the pages before it.
 #
 # Like testfilters.sh, this runs from the top-level build directory.
 #
@@ -52,6 +52,7 @@ CHECKER="${WORKDIR}/check"
 # Test documents: an odd number of pages, one page being the reported case
 "${CHECKER}" make "${WORKDIR}/input-1pg.pdf" 1
 "${CHECKER}" make "${WORKDIR}/input-3pg.pdf" 3
+"${CHECKER}" make "${WORKDIR}/input-5pg.pdf" 5
 
 status=0
 
@@ -78,7 +79,15 @@ check() {
 # the fast-copy and the layout path
 check "${WORKDIR}/input-1pg.pdf" 1 application/pdf "sides=two-sided-long-edge print-scaling=none" 1
 check "${WORKDIR}/input-1pg.pdf" 1 application/pdf "sides=two-sided-long-edge media-size=letter print-scaling=auto" 1
-check "${WORKDIR}/input-3pg.pdf" 1 application/pdf "sides=two-sided-long-edge media-size=letter print-scaling=auto" 3
+check "${WORKDIR}/input-3pg.pdf" 1 application/pdf "sides=two-sided-long-edge media-size=letter print-scaling=auto outputorder=normal" 3
+
+# Reverse output order: the last page comes first and must not take the
+# page before it as its back side, a one-page job needs no blank page
+check "${WORKDIR}/input-1pg.pdf" 1 application/pdf "sides=two-sided-long-edge media-size=letter outputorder=reverse" 1
+check "${WORKDIR}/input-3pg.pdf" 1 application/pdf "sides=two-sided-long-edge media-size=letter outputorder=reverse" 4
+
+# Also if the last side of a booklet has nothing in its first cell
+check "${WORKDIR}/input-5pg.pdf" 1 application/pdf "sides=two-sided-long-edge media-size=letter outputorder=reverse booklet=on page-ranges=1-3" 4
 
 # Software copies have to start on a new sheet, so each copy is padded
 check "${WORKDIR}/input-1pg.pdf" 3 application/vnd.cups-raster "sides=two-sided-long-edge" 6

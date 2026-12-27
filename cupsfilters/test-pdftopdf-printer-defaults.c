@@ -659,9 +659,9 @@ main(void)
     { "face-up bin, page-delivery=same-order-face-down", BIN_FACE_UP, NULL, "page-delivery=same-order-face-down", 1, "1,2,3" },
 
     // No duplex mode requested: the printer's "sides" default decides,
-    // copies are padded to whole sheets, single copies are not
+    // copies are padded to whole sheets, single copies only in reverse order
     { "duplex default, face-down bin", BIN_FACE_DOWN, "two-sided-long-edge", NULL, 1, "1,2,3" },
-    { "duplex default, lastToFirst bin", BIN_STACKING_LAST_TO_FIRST, "two-sided-long-edge", NULL, 1, "3,2,1" },
+    { "duplex default, lastToFirst bin", BIN_STACKING_LAST_TO_FIRST, "two-sided-long-edge", NULL, 1, "0,3,2,1" },
     { "duplex default, face-down bin, 2 copies", BIN_FACE_DOWN, "two-sided-long-edge", NULL, 2, "1,2,3,0,1,2,3,0" },
     { "duplex default, sides=one-sided", BIN_FACE_DOWN, "two-sided-long-edge", "sides=one-sided", 1, "1,2,3" },
     { "duplex default, Duplex=None", BIN_FACE_DOWN, "two-sided-long-edge", "Duplex=None", 1, "1,2,3" },
@@ -717,6 +717,12 @@ main(void)
     if (!run_media_test("mixed sizes, Letter+A4 printer, print-scaling=fit", 1, "print-scaling=fit", "595x842,595x842 scaled,595x842,595x842", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, Letter+A4 printer, media=na_letter_8.5x11in", 1, "media=na_letter_8.5x11in", "612x792 scaled,612x792 scaled,612x792 scaled,612x792 scaled", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, Letter+A4 printer, padded duplex job", 1, "sides=two-sided-long-edge even-duplex=true page-ranges=1-3", "595x842,595x842 scaled,595x842,595x842", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, Letter+A4 printer, padded duplex job, print-scaling=none", 1, "sides=two-sided-long-edge even-duplex=true page-ranges=1-3 print-scaling=none", "595x842,842x1191,595x842,595x842", input, output))
+      failed ++;
+    if (!run_media_test("mixed sizes, Letter+A4 printer, padded duplex job in reverse order", 1, "sides=two-sided-long-edge outputorder=reverse page-ranges=1-3", "595x842,595x842,595x842 scaled,595x842", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, no printer attributes, no media", 0, NULL, "595x842,842x1191,595x842,842x595", input, output))
       failed ++;
