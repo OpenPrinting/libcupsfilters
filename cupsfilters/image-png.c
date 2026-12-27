@@ -196,10 +196,10 @@ _cfImageReadPNG(
   if (temp != 1 && (xppm = png_get_x_pixels_per_meter(pp, info)) != 0 &&
       (yppm = png_get_y_pixels_per_meter(pp, info)) != 0)
   {
-    img->xppi = (int)((float)xppm * 0.0254);
-    img->yppi = (int)((float)yppm * 0.0254);
+    img->xppi = (int)(xppm * 0.0254 + 0.5);
+    img->yppi = (int)(yppm * 0.0254 + 0.5);
 
-    if (img->xppi == 0 || img->yppi == 0)
+    if (xppm * 0.0254 < 1.0 || yppm * 0.0254 < 1.0)
     {
       DEBUG_printf(("DEBUG: PNG image has invalid resolution %dx%d PPI\n",
 		    img->xppi, img->yppi));

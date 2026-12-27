@@ -5,8 +5,9 @@
 # The C harness (test-image-jpeg-exif-orientation.c) writes a small
 # grayscale JPEG with each Exif Orientation (none, 1 to 8, 6 little-endian,
 # and an invalid 9), opens it with cfImageOpen() and checks the image size
-# and where its blocks end up.  Where AddressSanitizer can run, the harness
-# is built with it.
+# and where its blocks end up.  It also checks that the resolution is read
+# from the Exif data or the JFIF header.  Where AddressSanitizer can run, the
+# harness is built with it.
 #
 # Skips (Automake exit 77) when libcupsfilters is built without JPEG or Exif
 # support.

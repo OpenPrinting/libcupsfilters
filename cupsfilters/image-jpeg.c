@@ -317,8 +317,8 @@ _cfImageReadJPEG(
     }
     else
     {
-      img->xppi = (int)((float)cinfo.X_density * 2.54);
-      img->yppi = (int)((float)cinfo.Y_density * 2.54);
+      img->xppi = (int)(cinfo.X_density * 2.54 + 0.5);
+      img->yppi = (int)(cinfo.Y_density * 2.54 + 0.5);
     }
 
     if (img->xppi == 0 || img->yppi == 0)

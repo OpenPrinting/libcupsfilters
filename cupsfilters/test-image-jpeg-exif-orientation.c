@@ -1,6 +1,6 @@
 //
 // Test that _cfImageReadJPEG() applies the Exif Orientation of a JPEG
-// image (issue #536).
+// image (issue #536) and reads its resolution.
 //
 // Copyright © 2026 by OpenPrinting.
 //
@@ -12,6 +12,9 @@
 // with an Exif APP1 marker holding only the given Orientation, opens it with
 // cfImageOpen() and checks the image size and the gray level at the center
 // of every block where the orientation puts it.
+//
+// The resolution must come from the Exif data, or from the JFIF header if the
+// Exif data has none.
 //
 
 #include <cupsfilters/image.h>
@@ -41,13 +44,17 @@ block_level(int x,			// I - Column in the JPEG image
 //
 // 'write_jpeg()' - Write the test image with an Exif Orientation.
 //
-// An orientation of 0 writes no Exif marker.
+// An orientation of 0 writes no Exif marker, unless there is an Exif
+// resolution unit: then the marker has a resolution of 236.22 instead.
 //
 
 static int				// O - 0 on success, -1 on error
 write_jpeg(const char *filename,	// I - File to write
            int        orientation,	// I - Exif Orientation or 0
-           int        little_endian)	// I - Write the Exif data little-endian
+           int        little_endian,	// I - Write the Exif data little-endian
+           int        jfif_unit,	// I - 0 = none, 1 = inch, 2 = cm
+           int        jfif_density,	// I - Resolution in the JFIF header
+           int        exif_unit)	// I - 0 = no resolution, 2 = inch, 3 = cm
 {
   struct jpeg_compress_struct cinfo;	// Compressor
   struct jpeg_error_mgr	jerr;		// Error handler
@@ -72,6 +79,9 @@ write_jpeg(const char *filename,	// I - File to write
 
   jpeg_set_defaults(&cinfo);
   jpeg_set_quality(&cinfo, 100, TRUE);
+  cinfo.density_unit = (UINT8)jfif_unit;
+  cinfo.X_density    = (UINT16)jfif_density;
+  cinfo.Y_density    = (UINT16)jfif_density;
   jpeg_start_compress(&cinfo, TRUE);
 
   if (orientation)
@@ -99,6 +109,24 @@ write_jpeg(const char *filename,	// I - File to write
     exif[little_endian ? 24 : 25] = (unsigned char)orientation;
 
     jpeg_write_marker(&cinfo, JPEG_APP0 + 1, exif, sizeof(exif));
+  }
+  else if (exif_unit)
+  {
+    // IFD0 with XResolution and YResolution, both 23622/100 at offset 50, and
+    // ResolutionUnit
+    unsigned char res[] =
+    {
+      'E', 'x', 'i', 'f', 0, 0,
+      'M', 'M', 0, 42, 0, 0, 0, 8,
+      0, 3,
+      0x01, 0x1a, 0, 5, 0, 0, 0, 1, 0, 0, 0, 50,
+      0x01, 0x1b, 0, 5, 0, 0, 0, 1, 0, 0, 0, 50,
+      0x01, 0x28, 0, 3, 0, 0, 0, 1, 0, (unsigned char)exif_unit, 0, 0,
+      0, 0, 0, 0,
+      0, 0, 0x5c, 0x46, 0, 0, 0, 100
+    };
+
+    jpeg_write_marker(&cinfo, JPEG_APP0 + 1, res, sizeof(res));
   }
 
   for (y = 0; y < TEST_HEIGHT; y ++)
@@ -138,7 +166,7 @@ check_orientation(const char *filename,	// I - Scratch file
 		failures = 0;		// Number of failures
 
 
-  if (write_jpeg(filename, orientation, little_endian))
+  if (write_jpeg(filename, orientation, little_endian, 0, 1, 0))
   {
     printf("FAIL: Exif Orientation %d: unable to write %s\n", orientation,
            filename);
@@ -222,6 +250,40 @@ check_orientation(const char *filename,	// I - Scratch file
 
 
 //
+// 'check_resolution()' - Write a test image with a resolution and read it back.
+//
+
+static int				// O - Number of failures
+check_resolution(const char *filename,	// I - Scratch file
+                 const char *name,	// I - Name of the case
+                 int        orientation,// I - Exif Orientation or 0
+                 int        jfif_unit,	// I - 0 = none, 1 = inch, 2 = cm
+                 int        jfif_density,// I - Resolution in the JFIF header
+                 int        exif_unit,	// I - 0 = no resolution, 2 = inch, 3 = cm
+                 unsigned   ppi)	// I - Expected resolution
+{
+  cf_image_t	*img = NULL;		// Image
+  unsigned	xppi = 0, yppi = 0;	// Resolution of the image
+
+
+  if (!write_jpeg(filename, orientation, 0, jfif_unit, jfif_density,
+                  exif_unit) &&
+      (img = cfImageOpen(filename, CF_IMAGE_WHITE, CF_IMAGE_WHITE, 100, 0,
+			 NULL)) != NULL)
+  {
+    xppi = cfImageGetXPPI(img);
+    yppi = cfImageGetYPPI(img);
+    cfImageClose(img);
+  }
+
+  printf("%s: %s: %ux%u PPI, expected %u\n",
+	 xppi == ppi && yppi == ppi ? "PASS" : "FAIL", name, xppi, yppi, ppi);
+
+  return (xppi != ppi || yppi != ppi);
+}
+
+
+//
 // 'main()' - Run the cases.
 //
 
@@ -247,6 +309,17 @@ main(void)
 
   // Not a valid orientation: the image as it is stored
   failures += check_orientation(filename, 9, 0, 1);
+
+  failures += check_resolution(filename, "JFIF 118 per cm", 0, 2, 118, 0, 300);
+  failures += check_resolution(filename,
+			       "JFIF 600 per inch, Exif without resolution",
+			       1, 1, 600, 0, 600);
+  failures += check_resolution(filename,
+			       "JFIF 300 per inch, Exif 236.22 per inch",
+			       0, 1, 300, 2, 236);
+  failures += check_resolution(filename,
+			       "JFIF 300 per inch, Exif 236.22 per cm",
+			       0, 1, 300, 3, 600);
 
   unlink(filename);
 

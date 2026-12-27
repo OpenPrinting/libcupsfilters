@@ -90,6 +90,9 @@ write_tiff(const char *filename,	// I - File to write
   TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_NONE);
   TIFFSetField(tif, TIFFTAG_ORIENTATION, orientation);
   TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TEST_HEIGHT);
+  TIFFSetField(tif, TIFFTAG_XRESOLUTION, 118.11);
+  TIFFSetField(tif, TIFFTAG_YRESOLUTION, 118.11);
+  TIFFSetField(tif, TIFFTAG_RESOLUTIONUNIT, RESUNIT_CENTIMETER);
 
   if (samples > colors)
   {
@@ -173,6 +176,15 @@ check_image(const char *name,		// I - Case name
   {
     printf("FAIL: %s: image is %ux%u, depth %d\n", name,
            cfImageGetWidth(img), cfImageGetHeight(img), cfImageGetDepth(img));
+    cfImageClose(img);
+    return (1);
+  }
+
+  // 118.11 pixels per cm are 299.9994 per inch
+  if (cfImageGetXPPI(img) != 300 || cfImageGetYPPI(img) != 300)
+  {
+    printf("FAIL: %s: image has %ux%u PPI, expected 300x300\n", name,
+           cfImageGetXPPI(img), cfImageGetYPPI(img));
     cfImageClose(img);
     return (1);
   }
