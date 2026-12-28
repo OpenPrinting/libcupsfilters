@@ -217,19 +217,24 @@ get_profile_for_device_path(cf_filter_data_t *data,
            split[QUAL_COLORSPACE],
            split[QUAL_MEDIA],
            split[QUAL_RESOLUTION]);
-  key[i++] = strdup(str);
+  if ((key[i++] = strdup(str)) == NULL)
+    goto out;
   snprintf(str, sizeof(str), "%s.%s.*",
            split[QUAL_COLORSPACE],
            split[QUAL_MEDIA]);
-  key[i++] = strdup(str);
+  if ((key[i++] = strdup(str)) == NULL)
+    goto out;
   snprintf(str, sizeof(str), "%s.*.%s",
            split[QUAL_COLORSPACE],
            split[QUAL_RESOLUTION]);
-  key[i++] = strdup(str);
+  if ((key[i++] = strdup(str)) == NULL)
+    goto out;
   snprintf(str, sizeof(str), "%s.*.*",
            split[QUAL_COLORSPACE]);
-  key[i++] = strdup(str);
-  key[i++] = strdup("*");
+  if ((key[i++] = strdup(str)) == NULL)
+    goto out;
+  if ((key[i++] = strdup("*")) == NULL)
+    goto out;
   dbus_message_iter_open_container(&args,
                                    DBUS_TYPE_ARRAY,
                                    "s",

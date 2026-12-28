@@ -113,7 +113,30 @@ parse_pdf_header_options(FILE *fp,
   }
 }
 
-static void
+//
+// 'add_mutool_arg()' - Copy a string and append it to the mutool argument
+//                      array. Returns 0 on success, -1 on failure.
+//
+
+static int
+add_mutool_arg(cups_array_t *mupdf_args,
+	       const char *arg)
+{
+  char *copy;
+
+  if ((copy = strdup(arg)) == NULL)
+    return (-1);
+
+  if (!cupsArrayAdd(mupdf_args, copy))
+  {
+    free(copy);
+    return (-1);
+  }
+
+  return (0);
+}
+
+static int
 header_to_gs_args(mupdf_page_header *h,
 		  cf_filter_out_format_t outformat,
 		  cups_array_t *mupdf_args)
@@ -124,19 +147,23 @@ header_to_gs_args(mupdf_page_header *h,
   {
     snprintf(tmpstr, sizeof(tmpstr), "-r%dx%d", h->HWResolution[0], 
 	     h->HWResolution[1]); 
-    cupsArrayAdd(mupdf_args, strdup(tmpstr));
+    if (add_mutool_arg(mupdf_args, tmpstr))
+      return (-1);
   }
   else
   {
     snprintf(tmpstr, sizeof(tmpstr), "-r100x100");
-    cupsArrayAdd(mupdf_args, strdup(tmpstr));
+    if (add_mutool_arg(mupdf_args, tmpstr))
+      return (-1);
   }
 
   snprintf(tmpstr, sizeof(tmpstr), "-w%d", h->cupsWidth);
-  cupsArrayAdd(mupdf_args, strdup(tmpstr));
+  if (add_mutool_arg(mupdf_args, tmpstr))
+    return (-1);
 
   snprintf(tmpstr, sizeof(tmpstr), "-h%d", h->cupsHeight);
-  cupsArrayAdd(mupdf_args, strdup(tmpstr));
+  if (add_mutool_arg(mupdf_args, tmpstr))
+    return (-1);
 
   switch (h->cupsColorSpace)
   {
@@ -169,7 +196,10 @@ header_to_gs_args(mupdf_page_header *h,
         snprintf(tmpstr, sizeof(tmpstr), "-cmono");
 	break;
   }
-  cupsArrayAdd(mupdf_args, strdup(tmpstr));
+  if (add_mutool_arg(mupdf_args, tmpstr))
+    return (-1);
+
+  return (0);
 }
 
 static int
@@ -463,6 +493,7 @@ cfFilterMuPDFToPWG(int inputfd,         // I - File descriptor input stream
   char buf[BUFSIZ];
   char *icc_profile = NULL;
   char tmpstr[1024];
+  char *argument;
   cups_array_t *mupdf_args = NULL;
   FILE *fp = NULL;
   char infilename[1024];
@@ -580,15 +611,18 @@ cfFilterMuPDFToPWG(int inputfd,         // I - File descriptor input stream
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
 	       "cfFilterMuPDFToPWG: command: %s",
 	       CUPS_MUTOOL);
-  snprintf(tmpstr, sizeof(tmpstr), "%s", CUPS_MUTOOL);
-  cupsArrayAdd(mupdf_args, strdup(tmpstr));
-  cupsArrayAdd(mupdf_args, strdup("draw"));
-  cupsArrayAdd(mupdf_args, strdup("-L"));
-  cupsArrayAdd(mupdf_args, strdup("-o-"));
-  cupsArrayAdd(mupdf_args, strdup("-smtf"));
-
-  // mutool output parameters
-  cupsArrayAdd(mupdf_args, strdup("-Fpwg"));
+  if (add_mutool_arg(mupdf_args, CUPS_MUTOOL) ||
+      add_mutool_arg(mupdf_args, "draw") ||
+      add_mutool_arg(mupdf_args, "-L") ||
+      add_mutool_arg(mupdf_args, "-o-") ||
+      add_mutool_arg(mupdf_args, "-smtf") ||
+      // mutool output parameters
+      add_mutool_arg(mupdf_args, "-Fpwg"))
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterMuPDFToPWG: Unable to allocate memory for mutool arguments");
+    goto out;
+  }
 
   // Note that MuPDF only creates PWG Raster so we select this as header format,
   // We also supply the final output format (to which will be converted with
@@ -628,10 +662,13 @@ cfFilterMuPDFToPWG(int inputfd,         // I - File descriptor input stream
 	       "Print rendering intent = %s", h.cupsRenderingIntent);
 
   // get all the data from the header and pass it to mutool
-  header_to_gs_args(&h, outformat, mupdf_args);
-
-  snprintf(tmpstr, sizeof(tmpstr), "%s", infilename);
-  cupsArrayAdd(mupdf_args, strdup(tmpstr));
+  if (header_to_gs_args(&h, outformat, mupdf_args) ||
+      add_mutool_arg(mupdf_args, infilename))
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterMuPDFToPWG: Unable to allocate memory for mutool arguments");
+    goto out;
+  }
 
   // Execute mutool command line ...
   snprintf(tmpstr, sizeof(tmpstr), "%s", CUPS_MUTOOL);
@@ -656,8 +693,15 @@ out:
     close(outputfd);
   if (fp)
     fclose(fp);
-  if (mupdf_args) 
+  if (mupdf_args)
+  {
+    while ((argument = cupsArrayGetFirst(mupdf_args)) != NULL)
+    {
+      cupsArrayRemove(mupdf_args, argument);
+      free(argument);
+    }
     cupsArrayDelete(mupdf_args);
+  }
 
   free(icc_profile);
 

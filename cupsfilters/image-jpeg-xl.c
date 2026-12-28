@@ -77,9 +77,13 @@ _cfImageReadJPEGXL( cf_image_t      *img,
   // Read entire file into memory
   //
 
-  fseek(fp, 0, SEEK_END);
-  jxl_size = ftell(fp);
-  fseek(fp, 0, SEEK_SET);
+  if (fseek(fp, 0, SEEK_END) != 0 ||
+      (jxl_size = ftell(fp)) <= 0 ||
+      fseek(fp, 0, SEEK_SET) != 0)
+  {
+    fclose(fp);
+    return 1;
+  }
   jxl_data = (uint8_t*)malloc(jxl_size);
   if (!jxl_data)
   {
