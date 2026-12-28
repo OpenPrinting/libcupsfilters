@@ -22,6 +22,7 @@
 //
 
 #include "image-private.h"
+#include <limits.h>
 
 
 //
@@ -88,21 +89,8 @@ _cfImageZoomNew(
   int		flip;			// Flip on X axis?
 
 
-  if (xsize > CF_IMAGE_MAX_WIDTH ||
-      ysize > CF_IMAGE_MAX_HEIGHT ||
-      (xc1 - xc0) > CF_IMAGE_MAX_WIDTH ||
-      (yc1 - yc0) > CF_IMAGE_MAX_HEIGHT ||
-      xsize == 0 || ysize == 0)
-    return (NULL);		// Protect against integer overflow and divide by zero
-
-  if ((z = (cf_izoom_t *)calloc(1, sizeof(cf_izoom_t))) == NULL)
+  if (xsize == 0 || ysize == 0 || xsize == INT_MIN || ysize == INT_MIN)
     return (NULL);
-
-  z->img     = img;
-  z->row     = 0;
-  z->depth   = cfImageGetDepth(img);
-  z->rotated = rotated;
-  z->type    = type;
 
   if (xsize < 0)
   {
@@ -114,15 +102,28 @@ _cfImageZoomNew(
     flip  = 0;
   }
 
+  int yflip = 0;
   if (ysize < 0)
   {
-    z->yflip = 1;
-    ysize    = -ysize;
+    yflip = 1;
+    ysize = -ysize;
   }
-  else
-  {
-    z->yflip = 0;
-  }
+
+  if (xsize > CF_IMAGE_MAX_WIDTH ||
+      ysize > CF_IMAGE_MAX_HEIGHT ||
+      (xc1 - xc0) > CF_IMAGE_MAX_WIDTH ||
+      (yc1 - yc0) > CF_IMAGE_MAX_HEIGHT)
+    return (NULL);		// Protect against integer overflow and divide by zero
+
+  if ((z = (cf_izoom_t *)calloc(1, sizeof(cf_izoom_t))) == NULL)
+    return (NULL);
+
+  z->img     = img;
+  z->row     = 0;
+  z->depth   = cfImageGetDepth(img);
+  z->rotated = rotated;
+  z->type    = type;
+  z->yflip   = yflip;
 
   if (rotated)
   {
