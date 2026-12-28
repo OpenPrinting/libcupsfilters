@@ -56,6 +56,77 @@ check_pixel(
 
 
 //
+// 'check_cube_size()' - Check that all samples of a larger cube are used.
+//                       The channels are the inverted input color, so an
+//                       unset cube entry shows up as a wrong color.
+//
+
+static int				// O - 1 if OK, 0 if not
+check_cube_size(int cube_size)		// I - Size of the cube
+{
+  int		i, v;			// Looping vars
+  int		num_samples;		// Number of samples
+  int		index[3];		// Position in the cube
+  int		ok = 1;			// Result
+  cf_sample_t	*samples;		// Samples of the cube
+  cf_rgb_t	*rgbptr;		// Color separation
+  unsigned char	rgb[3],			// Input color
+		output[3];		// Separated color
+
+
+  num_samples = cube_size * cube_size * cube_size;
+
+  if ((samples = calloc(num_samples, sizeof(cf_sample_t))) == NULL)
+  {
+    puts("FAIL: Unable to allocate the samples");
+    return (0);
+  }
+
+  for (i = 0; i < num_samples; i ++)
+  {
+    index[0] = i / (cube_size * cube_size);
+    index[1] = i / cube_size % cube_size;
+    index[2] = i % cube_size;
+
+    for (v = 0; v < 3; v ++)
+    {
+      // Same rounding as in ppdRGBLoad() of libppd
+      samples[i].rgb[v]    = (int)(255.0 * index[v] / (cube_size - 1) + 0.5);
+      samples[i].colors[v] = 255 - samples[i].rgb[v];
+    }
+  }
+
+  rgbptr = cfRGBNew(num_samples, samples, cube_size, 3);
+  free(samples);
+
+  if (rgbptr == NULL)
+  {
+    printf("FAIL: cfRGBNew() returned NULL for cube size %d\n", cube_size);
+    return (0);
+  }
+
+  for (v = 0; v < 256 && ok; v ++)
+  {
+    rgb[0] = rgb[1] = rgb[2] = v;
+    cfRGBDoRGB(rgbptr, rgb, output, 1);
+
+    for (i = 0; i < 3; i ++)
+      if (abs(output[i] - (255 - cf_srgb_lut[v])) > TOLERANCE)
+      {
+	printf("FAIL: cube size %d: input %d: channel %d is %d, expected %d\n",
+	       cube_size, v, i, output[i], 255 - cf_srgb_lut[v]);
+	ok = 0;
+	break;
+      }
+  }
+
+  cfRGBDelete(rgbptr);
+
+  return (ok);
+}
+
+
+//
 // 'main()' - Separate colors with a cube whose corners are the input
 //            colors themselves, plus a channel which is the same for all
 //            colors. The interpolation has to reproduce both.
@@ -111,9 +182,13 @@ main(void)
 
   cfRGBDelete(rgbptr);
 
+  for (i = 2; i <= 16; i ++)
+    if (!check_cube_size(i))
+      failed ++;
+
   if (failed)
   {
-    printf("%d colors failed\n", failed);
+    printf("%d checks failed\n", failed);
     return (1);
   }
 
