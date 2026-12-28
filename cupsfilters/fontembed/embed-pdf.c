@@ -162,7 +162,7 @@ emb_pdf_fd_new(const char *fontname,
   len += strlen(fontname) + 1;
   if (subset_tag)
   {
-    snprintf(ret->fontname, 6, "%s", subset_tag);
+    memcpy(ret->fontname, subset_tag, 6);
     ret->fontname[6] = '+';
     strcpy(ret->fontname + 7, fontname);
     len += 7;
@@ -180,7 +180,7 @@ emb_pdf_fd_new(const char *fontname,
 
     ret->ordering = ret->data + len;
     strcpy(ret->ordering, cid_ordering);
-    len += strlen(cid_registry) + 1;
+    len += strlen(cid_ordering) + 1;
   }
   ret->supplement = cid_supplement;
 
