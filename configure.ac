@@ -555,6 +555,18 @@ AS_IF([test "x$cross_compiling" != "xyes" && ! test -f "$with_test_font_path"],
 )
 AC_DEFINE_UNQUOTED([TESTFONT], ["$with_test_font_path"], [Path to font used in tests])
 
+# ==============================================
+# Check for Landlock to sandbox filter functions
+# ==============================================
+AC_ARG_ENABLE([sandbox],
+	[AS_HELP_STRING([--disable-sandbox], [Do not restrict what the filter functions can access, on Linux with Landlock.])],
+	[enable_sandbox="$enableval"],
+	[enable_sandbox=yes]
+)
+AS_IF([test "x$enable_sandbox" = "xyes"], [
+	AC_CHECK_HEADERS([linux/landlock.h], [], [enable_sandbox=no])
+])
+
 # ================
 # Check for CFLAGS
 # ================
@@ -622,6 +634,7 @@ Build configuration:
 	fontconfig:      ${with_fontconfig}
 	texttopdf:       ${enable_texttopdf}
 	dbus:            ${enable_dbus}
+	sandbox:         ${enable_sandbox}
 	werror:          ${enable_werror}
 	test-font:       ${with_test_font_path}
 	cjk-fonts:       ${CJKFONTS}
