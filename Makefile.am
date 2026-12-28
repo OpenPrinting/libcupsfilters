@@ -179,6 +179,7 @@ check_PROGRAMS = \
 	test-rgb-separation \
 	test-image-rgbadjust \
 	test-convert-bits \
+	test-image-density \
 	test-cmyk-api \
 	test-ipp-media-sizes \
 	test-filter-allocation \
@@ -213,6 +214,7 @@ TESTS = \
 	test-rgb-separation \
 	test-image-rgbadjust \
 	test-convert-bits \
+	test-image-density \
 	test-cmyk-api \
 	test-ipp-media-sizes \
 	test-filter-allocation \
@@ -495,6 +497,15 @@ test_convert_bits_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_convert_bits_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_image_density_SOURCES = \
+	cupsfilters/test-image-density.c
+test_image_density_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_image_density_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
