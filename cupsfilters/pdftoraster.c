@@ -1749,7 +1749,7 @@ copy_image_rows(cups_raster_t *raster,           // I - CUPS raster output
                 unsigned char *blank,            // I - scratch source row
                 unsigned char white)             // I - white source byte
 {
-  unsigned char *dp;
+  unsigned char *dp = lineBuf;
   convert_line_func convertLine;
 
   if ((pageNo & 1) == 0)
@@ -1775,11 +1775,14 @@ copy_image_rows(cups_raster_t *raster,           // I - CUPS raster output
 
         for (unsigned int band = 0; band < doc->nbands; band ++)
         {
-          dp = convertLine(src, lineBuf, h - 1, plane + band,
-                           copy_width,
+          dp = convertLine(src, lineBuf + (size_t)band * doc->bytesPerLine,
+                           h - 1, plane + band, copy_width,
                            doc->bytesPerLine, doc, convert->convertCSpace);
-          cupsRasterWritePixels(raster, dp, doc->bytesPerLine);
         }
+        // A line of banded output holds all bands, put it out in one go
+        if (doc->nbands > 1)
+          dp = lineBuf;
+        cupsRasterWritePixels(raster, dp, doc->header.cupsBytesPerLine);
 
         if (src == bp)
           bp -= image_rowsize;
@@ -1803,10 +1806,14 @@ copy_image_rows(cups_raster_t *raster,           // I - CUPS raster output
 
         for (unsigned int band = 0; band < doc->nbands; band++)
         {
-          dp = convertLine(src, lineBuf, h, plane + band, copy_width,
+          dp = convertLine(src, lineBuf + (size_t)band * doc->bytesPerLine,
+                           h, plane + band, copy_width,
                            doc->bytesPerLine, doc, convert->convertCSpace);
-          cupsRasterWritePixels(raster, dp, doc->bytesPerLine);
         }
+        // A line of banded output holds all bands, put it out in one go
+        if (doc->nbands > 1)
+          dp = lineBuf;
+        cupsRasterWritePixels(raster, dp, doc->header.cupsBytesPerLine);
 
         if (src == bp)
           bp += image_rowsize;
@@ -2084,7 +2091,7 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
   // Allocate line buffer if needed
   if (doc->allocLineBuf) 
   {
-    lineBuf = (unsigned char *)malloc(doc->bytesPerLine);
+    lineBuf = (unsigned char *)malloc(doc->header.cupsBytesPerLine);
     if (!lineBuf) 
     {
       if (doc->logfunc) doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
@@ -2360,6 +2367,8 @@ out_page(pdftoraster_doc_t *doc,		// I - conversion attributes
     size_t bytes_per_line = ((size_t)doc->header.cupsBitsPerPixel *
                               (size_t)doc->header.cupsWidth + 7) / 8;
 
+    size_t bytes_per_band = bytes_per_line;
+
     if (doc->header.cupsColorOrder == CUPS_ORDER_BANDED)
       bytes_per_line *= doc->header.cupsNumColors;
 
@@ -2372,7 +2381,8 @@ out_page(pdftoraster_doc_t *doc,		// I - conversion attributes
       return (1);
     }
 
-    doc->bytesPerLine = doc->header.cupsBytesPerLine = (unsigned)bytes_per_line;
+    doc->bytesPerLine = (unsigned)bytes_per_band;
+    doc->header.cupsBytesPerLine = (unsigned)bytes_per_line;
   }
 
   if (log) log(ld,CF_LOGLEVEL_DEBUG,
