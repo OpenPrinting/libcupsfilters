@@ -273,6 +273,7 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
   int			slowcollate,	// Collate copies the slow way
 			slowcopies;	// Make copies the "slow" way?
   float			g;		// Gamma correction value
+  int			g_set = 0;	// Gamma, brightness or profile set?
   float			b;		// Brightness factor
   float			zoom;		// Zoom facter
   int			xppi, yppi;	// Pixels-per-inch
@@ -606,7 +607,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     // Get gamma value from 1 to 10000...
     //
 
-    g = atoi(val) * 0.001f;
+    g     = atoi(val) * 0.001f;
+    g_set = 1;
 
     if (g < 0.001f)
       g = 0.001f;
@@ -620,7 +622,8 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     // Get brightness value from 10 to 1000.
     //
 
-    b = atoi(val) * 0.01f;
+    b     = atoi(val) * 0.01f;
+    g_set = 1;
 
     if (b < 0.1f)
       b = 0.1f;
@@ -857,9 +860,27 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     matrix[2][2] *= 0.001f;
 
     cfImageSetProfile(density, gamma, matrix);
+    g_set = 1;
   }
 
   cfImageSetRasterColorSpace(header.cupsColorSpace);
+
+  //
+  // 1-bit output is dithered with scattered pixels, which spread more on
+  // paper than the clustered dots of Ghostscript, so the print gets much
+  // darker than with gstoraster (Issue #495). If the user has set neither
+  // gamma, brightness nor a profile, use a gamma of 2.0 by default. The
+  // best value depends on the dot size of the printer, the "gamma" option
+  // overrides it.
+  //
+
+  if (header.cupsBitsPerColor == 1 && !g_set)
+  {
+    g = 2.0f;
+    if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		 "cfFilterImageToRaster: 1-bit output, using default gamma "
+		 "of 2.0.");
+  }
 
   //
   // Create a gamma/brightness LUT...
