@@ -377,9 +377,9 @@ cfRGBNew(int           num_samples,	// I - Number of samples
 
   for (i = 0; i < num_samples; i ++)
   {
-    r = samples[i].rgb[0] * (cube_size - 1) / 255;
-    g = samples[i].rgb[1] * (cube_size - 1) / 255;
-    b = samples[i].rgb[2] * (cube_size - 1) / 255;
+    r = (samples[i].rgb[0] * (cube_size - 1) + 127) / 255;
+    g = (samples[i].rgb[1] * (cube_size - 1) + 127) / 255;
+    b = (samples[i].rgb[2] * (cube_size - 1) + 127) / 255;
 
     memcpy(tempr[r][g][b], samples[i].colors, num_channels);
   }
