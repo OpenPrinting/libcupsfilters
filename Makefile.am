@@ -178,6 +178,7 @@ check_PROGRAMS = \
 	test-raster-color-mode \
 	test-rgb-separation \
 	test-image-rgbadjust \
+	test-convert-bits \
 	test-cmyk-api \
 	test-ipp-media-sizes \
 	test-filter-allocation \
@@ -211,6 +212,7 @@ TESTS = \
 	test-raster-color-mode \
 	test-rgb-separation \
 	test-image-rgbadjust \
+	test-convert-bits \
 	test-cmyk-api \
 	test-ipp-media-sizes \
 	test-filter-allocation \
@@ -484,6 +486,15 @@ test_image_rgbadjust_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
 test_image_rgbadjust_LDADD = \
+	libcupsfilters.la \
+	$(CUPS_LIBS)
+
+test_convert_bits_SOURCES = \
+	cupsfilters/test-convert-bits.c
+test_convert_bits_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(CUPS_CFLAGS)
+test_convert_bits_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
