@@ -90,8 +90,8 @@ cfConvertBits(unsigned char *src,        // I - Input string
 	  for (unsigned int i = 0; i < cupsNumColors; i++)
 	  {
 	    c <<= 1;
-	    // ordered dithering
-	    if (src[i] > dither1[y & 0xf][x & 0xf])
+	    // ordered dithering, the largest threshold is 255
+	    if (src[i] == 0xff || src[i] > dither1[y & 0xf][x & 0xf])
 	      c |= 0x1;
 	  }
 	  *dst = c;
@@ -470,6 +470,9 @@ unsigned char                             // O - Output pixel
   cfImageRGBToCMYK(src, cmyk, 1);
   c = 0;
   d = dither1[y & 0xf][x & 0xf];
+  // The largest threshold is 255, lower it so that full ink always prints
+  if (d == 0xff)
+    d = 0xfe;
   // K
   if (cmyk[3] > d)
     c |= 0x20;
