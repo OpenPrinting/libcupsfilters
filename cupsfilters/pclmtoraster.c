@@ -1355,9 +1355,9 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
   double scale_x = 0.0, scale_y = 0.0;
   int max_w = 0, sum_h = 0;
 
-  for (size_t i = 0; i < layout.num_strips; i++)
+  for (size_t si = 0; si < layout.num_strips; si++)
   {
-    if (!decode_pclm_strip(&layout.strips[i]))
+    if (!decode_pclm_strip(&layout.strips[si]))
     {
       if (log) log(ld, CF_LOGLEVEL_ERROR,
                    "cfFilterPCLmToRaster: Unable to read image streams on page %d",
@@ -1365,7 +1365,7 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
       free_pclm_layout(&layout);
       return (1);
     }
-    pclm_strip_t *st = &layout.strips[i];
+    pclm_strip_t *st = &layout.strips[si];
     if (!strcmp(st->colorspace, "/DeviceCMYK"))
       has_cmyk = true;
     else if (!strcmp(st->colorspace, "/DeviceGray"))
@@ -1432,9 +1432,9 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
     data->header.cupsHeight = (unsigned)page_h;
 
     int cur_y = 0;
-    for (size_t i = 0; i < layout.num_strips; i++)
+    for (size_t si = 0; si < layout.num_strips; si++)
     {
-      pclm_strip_t *st = &layout.strips[i];
+      pclm_strip_t *st = &layout.strips[si];
       int dst_x = 0, dst_y = cur_y;
       if (layout.has_placement && scale_x > 0.0 && scale_y > 0.0 &&
           st->sx > 0.0 && st->sy > 0.0)
@@ -1459,23 +1459,23 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
           if (px < 0 || px >= page_w)
             continue;
           const unsigned char *sp = srow + (size_t)col * (size_t)src_bpp;
-          unsigned char *dp = drow + (size_t)px * (size_t)out_bpp;
+          unsigned char *dstp = drow + (size_t)px * (size_t)out_bpp;
           if (src_bpp == out_bpp)
-            memcpy(dp, sp, (size_t)out_bpp);
+            memcpy(dstp, sp, (size_t)out_bpp);
           else if (src_bpp == 1 && out_bpp == 3)
           {
-            dp[0] = dp[1] = dp[2] = sp[0];
+            dstp[0] = dstp[1] = dstp[2] = sp[0];
           }
           else if (src_bpp == 1 && out_bpp == 4)
           {
-            dp[0] = dp[1] = dp[2] = 0;
-            dp[3] = 255 - sp[0];
+            dstp[0] = dstp[1] = dstp[2] = 0;
+            dstp[3] = 255 - sp[0];
           }
           else if (src_bpp == 3 && out_bpp == 4)
           {
             unsigned char c = 255 - sp[0], m = 255 - sp[1], y = 255 - sp[2];
             unsigned char k = c < m ? (c < y ? c : y) : (m < y ? m : y);
-            dp[0] = c - k; dp[1] = m - k; dp[2] = y - k; dp[3] = k;
+            dstp[0] = c - k; dstp[1] = m - k; dstp[2] = y - k; dstp[3] = k;
           }
         }
       }
