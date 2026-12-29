@@ -188,9 +188,9 @@ cfResolveURI2(const char *uri,    // I - Raw URI
       goto read_error;
 
     // First, build the DNS-SD-service-name-based URI ...
-    while (ptr && !isalnum(*ptr & 255)) ptr ++;
+    while (*ptr && !isalnum(*ptr & 255)) ptr ++;
 
-    if (!ptr) goto read_error;
+    if (!*ptr) goto read_error;
 
     service_hostname = ptr; 
     ptr = memchr(ptr, '\t',
