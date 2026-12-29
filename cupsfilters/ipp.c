@@ -1940,7 +1940,8 @@ dimensions_for_name(char *size_name,
 
 static int                              // O - 1 if a collection describes the size
 pwg_size_in_collections(ipp_t *response, // I - Printer attributes
-                       const pwg_media_t *media) // I - Media size
+                       int width,        // I - Media width
+                       int length)       // I - Media length
 {
   static const char * const col_attrs[] =
   {
@@ -1964,13 +1965,13 @@ pwg_size_in_collections(ipp_t *response, // I - Printer attributes
                                                         IPP_TAG_INTEGER), 0),
                             ippGetInteger(ippFindAttribute(size, "y-dimension",
                                                         IPP_TAG_INTEGER), 0));
-      if (pwg && pwg->width == media->width && pwg->length == media->length)
+      if (pwg && pwg->width == width && pwg->length == length)
         return (1);
 
       name = ippFindAttribute(col, "media-size-name", IPP_TAG_ZERO);
       entry_name = ippGetString(name, 0, NULL);
       pwg = entry_name ? pwgMediaForPWG(entry_name) : NULL;
-      if (pwg && pwg->width == media->width && pwg->length == media->length)
+      if (pwg && pwg->width == width && pwg->length == length)
         return (1);
     }
   }
@@ -2379,8 +2380,16 @@ cfGenerateSizes(ipp_t *response,        // I - Printer attributes
       //if (ippGetValueTag(x_dim) == IPP_TAG_RANGE ||
       //    ippGetValueTag(y_dim) == IPP_TAG_RANGE)
       //{
+      temp.width = temp.length = 0;
       pwg         = pwgMediaForSize(ippGetInteger(x_dim, 0),
 				    ippGetInteger(y_dim, 0));
+      if (pwg)
+      {
+	// Save the dimensions, for sizes which are not in its table libcups
+	// always uses the same record, the look-up by name overwrites it
+	temp.width  = pwg->width;
+	temp.length = pwg->length;
+      }
       name        = ippFindAttribute(media_col, "media-size-name",
 				     IPP_TAG_ZERO);
       pwg_by_name = NULL;
@@ -2395,14 +2404,6 @@ cfGenerateSizes(ipp_t *response,        // I - Printer attributes
       {
 	if (!sizes && mode == CF_GEN_SIZES_DEFAULT)
 	  continue;
-
-	if (pwg)
-	{
-	  temp.width  = pwg->width;
-	  temp.length = pwg->length;
-	}
-	else
-	  temp.width = temp.length = 0;
 
 	if (pwg_by_name)
 	{
@@ -2573,8 +2574,12 @@ cfGenerateSizes(ipp_t *response,        // I - Printer attributes
 	  continue;
 
 	// Collections already describe the variants and margins of this size.
-	if (pwg_size_in_collections(response, pwg))
+	if (pwg_size_in_collections(response, pwg->width, pwg->length))
 	  continue;
+
+	// Look up again, the check can have overwritten the record
+	pwg = pwgMediaForSize(ippGetInteger(x_dim, 0),
+			      ippGetInteger(y_dim, 0));
 
 	temp.width  = pwg->width;
 	temp.length = pwg->length;
@@ -2669,6 +2674,7 @@ cfGenerateSizes(ipp_t *response,        // I - Printer attributes
       const char  *pwg_size = ippGetString(attr, i, NULL);
       // PWG size name
       cf_size_t temp, *temp2; // Current size, found size
+      int in_collections;     // Size described by a collection?
 
       if ((pwg = pwgMediaForPWG(pwg_size)) != NULL)
       {
@@ -2691,7 +2697,13 @@ cfGenerateSizes(ipp_t *response,        // I - Printer attributes
 	  if (!sizes && mode == CF_GEN_SIZES_DEFAULT)
 	    continue;
 
-	  if (pwg_size_in_collections(response, pwg))
+	  in_collections = pwg_size_in_collections(response, pwg->width,
+						   pwg->length);
+
+	  // Look up again, the check can have overwritten the record
+	  pwg = pwgMediaForPWG(pwg_size);
+
+	  if (in_collections)
 	  {
 	    // Keep the original IPP keyword on every existing size variant.
 	    if (sizes)
