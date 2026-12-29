@@ -14,6 +14,7 @@
 
 #include "config.h"
 #include "filter.h"
+#include "sandbox-private.h"
 #include <limits.h>
 #include <math.h>
 #include <errno.h>
@@ -503,6 +504,12 @@ cfFilterPOpen(cf_filter_function_t filter_func,
     }
 
     //
+    // Give up the access to the system which a conversion does not need...
+    //
+
+    _cfSandboxRestrict(filter_func, parameters, infd, outfd, log, ld);
+
+    //
     // Execute filter function...
     //
 
@@ -868,6 +875,13 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
 
       if (outfd < 0)
 	outfd = open("/dev/null", O_WRONLY);
+
+      //
+      // Give up the access to the system which a conversion does not need...
+      //
+
+      _cfSandboxRestrict(filter->function, filter->parameters, infd, outfd,
+			 log, ld);
 
       //
       // Execute filter function...
