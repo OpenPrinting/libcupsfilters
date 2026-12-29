@@ -104,6 +104,8 @@ typedef struct xform_prepare_s          // Preparation data
   xform_page_t  outpages[XFORM_MAX_PAGES];  // Output pages
   size_t        num_layout;             // Number of layout rectangles
   pdfio_rect_t  layout[XFORM_MAX_LAYOUT]; // Layout rectangles
+  int           layout_turn;            // Turn of the pages in the layout
+                                        // rectangles, counter-clockwise
   bool 		has_form;    		// does PDF have Acroform(is flattening required?)
   bool 		has_annotations;   	// does PDF have annotations in Acroform(is flattenning required?)
   bool 		needAppearances;	// does PDF need appearances?

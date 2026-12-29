@@ -1482,6 +1482,49 @@ pdfio_password_cb(void       *cb_data,  // I - Document number
 }
 
 //
+// 'get_layout_turn()' - Get the turn of the pages in the layout cells.
+//
+// Pages that don't fit the cell shape are turned 90 degrees counter-clockwise
+// and the reverse orientations turn the whole sheet upside down.  Only the
+// first page is checked, like for the whole sheet layout.
+//
+
+static int				// O - Turn in degrees, counter-clockwise
+get_layout_turn(xform_prepare_t *p,	// I - Preparation data
+                pdfio_obj_t     *page,	// I - First input page or NULL
+                double          width,	// I - Width of the cells
+                double          height)	// I - Height of the cells
+{
+  int		turn = 0;		// Turn of the pages
+  pdfio_rect_t	prect;			// Input page rectangle
+  double	pwidth,			// Input page width
+		pheight;		// Input page height
+
+
+  if (p->options->orientation_requested == CF_FILTER_ORIENT_REVERSE_LANDSCAPE ||
+      p->options->orientation_requested == CF_FILTER_ORIENT_REVERSE_PORTRAIT)
+    turn = 180;
+
+  if (page &&
+      (page_get_rect(page, "CropBox", &prect) || page_get_rect(page, "MediaBox", &prect)))
+  {
+    pwidth  = prect.x2 - prect.x1;
+    pheight = prect.y2 - prect.y1;
+    if (page_get_rotate(page) % 180)
+    {
+      pwidth  = prect.y2 - prect.y1;
+      pheight = prect.x2 - prect.x1;
+    }
+
+    if ((pwidth > pheight && width < height) || (pwidth < pheight && width > height))
+      turn += 90;
+  }
+
+  return (turn);
+}
+
+
+//
 // 'prepare_number_up()' - Prepare the layout rectangles based on the number-up and orientation-requested values.
 //
 
@@ -1496,14 +1539,9 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
 		rrows,			// Number of rows as read
 		col,			// Column as read
 		row;			// Row as read
-  pdfio_rect_t	*r,			// Current layout rectangle...
-		prect;			// Input page rectangle
+  pdfio_rect_t	*r;			// Current layout rectangle...
   double	width,			// Width of layout rectangle
-		height,			// Height of layout rectangle
-		pwidth,			// Input page width
-		pheight;		// Input page height
-  cf_filter_orient_t orient = p->options->orientation_requested;
-					// Orientation used for the layout
+		height;			// Height of layout rectangle
   const char	*nul = p->options->number_up_layout;
 					// "number-up-layout" value
 
@@ -1516,6 +1554,15 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
     p->layout[0].y2 = p->media.y2 / 2.0;
     p->layout[1]    = p->media;
     p->layout[1].y1 = p->media.y2 / 2.0;
+    p->layout_turn  = get_layout_turn(p, page, p->media.x2, p->media.y2 / 2.0);
+
+    if (p->layout_turn == 0 || p->layout_turn == 270)
+    {
+      pdfio_rect_t temp = p->layout[0];	// Swapper
+
+      p->layout[0] = p->layout[1];
+      p->layout[1] = temp;
+    }
 
     if (p->options->number_up != 1)
       prepare_log(p, false, "Ignoring \"number-up\" = '%d'.", p->options->number_up);
@@ -1592,23 +1639,8 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
   width  = (p->crop.x2 - p->crop.x1) / cols;
   height = (p->crop.y2 - p->crop.y1) / rows;
 
-  // copy_page() turns pages that don't fit the cell shape 90 degrees
-  // counter-clockwise, so the sheet is then read like reverse landscape.
-  // Only the first page is checked, like for the whole sheet layout.
-  if ((orient == CF_FILTER_ORIENT_PORTRAIT || orient == CF_FILTER_ORIENT_NONE) && page &&
-      (page_get_rect(page, "CropBox", &prect) || page_get_rect(page, "MediaBox", &prect)))
-  {
-    pwidth  = prect.x2 - prect.x1;
-    pheight = prect.y2 - prect.y1;
-    if (page_get_rotate(page) % 180)
-    {
-      pwidth  = prect.y2 - prect.y1;
-      pheight = prect.x2 - prect.x1;
-    }
-
-    if ((pwidth > pheight && width < height) || (pwidth < pheight && width > height))
-      orient = CF_FILTER_ORIENT_REVERSE_LANDSCAPE;
-  }
+  // The sheet is read in the direction in which copy_page() turns the pages...
+  p->layout_turn = get_layout_turn(p, page, width, height);
 
   if (strlen(nul) != 4 || !strstr("lrtb lrbt rltb rlbt tblr tbrl btlr btrl", nul))
   {
@@ -1617,7 +1649,7 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
   }
 
   // Columns and rows as seen when reading the pages...
-  if (orient == CF_FILTER_ORIENT_LANDSCAPE || orient == CF_FILTER_ORIENT_REVERSE_LANDSCAPE)
+  if (p->layout_turn % 180)
   {
     rcols = rows;
     rrows = cols;
@@ -1649,26 +1681,26 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
 
     j = p->num_layout == cols * rows ? row * rcols + col : i;
 
-    switch (orient)
+    switch (p->layout_turn)
     {
-      default : // Portrait or "none"...
+      default : // Not turned...
           r->x1 = p->crop.x1 + width * (j % cols);
           r->y1 = p->crop.y1 + height * (rows - 1 - j / cols);
           break;
 
-      case CF_FILTER_ORIENT_LANDSCAPE : // Landscape
-          r->x1 = p->crop.x1 + width * (cols - 1 - j / rows);
-          r->y1 = p->crop.y1 + height * (rows - 1 - (j % rows));
+      case 90 : // Counter-clockwise
+          r->x1 = p->crop.x1 + width * (j / rows);
+          r->y1 = p->crop.y1 + height * (j % rows);
           break;
 
-      case CF_FILTER_ORIENT_REVERSE_PORTRAIT : // Reverse portrait
+      case 180 : // Upside down
           r->x1 = p->crop.x1 + width * (cols - 1 - (j % cols));
           r->y1 = p->crop.y1 + height * (j / cols);
           break;
 
-      case CF_FILTER_ORIENT_REVERSE_LANDSCAPE : // Reverse landscape
-          r->x1 = p->crop.x1 + width * (j / rows);
-          r->y1 = p->crop.y1 + height * (j % rows);
+      case 270 : // Clockwise
+          r->x1 = p->crop.x1 + width * (cols - 1 - j / rows);
+          r->y1 = p->crop.y1 + height * (rows - 1 - (j % rows));
           break;
     }
 
@@ -3400,6 +3432,16 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
      ((visual_box.x2 - visual_box.x1) < (visual_box.y2 - visual_box.y1) && cwidth > cheight));
 
   effective_rotate = ((fit_swap ? 90 : 0) - page_rotate + 360) % 360;
+
+  if (p->num_layout > 1)
+  {
+    // Without "pdfAutoRotate" all pages on the sheet get the same turn, see
+    // prepare_number_up()...
+    if (!p->options->pdf_auto_rotate)
+      effective_rotate = (p->layout_turn - page_rotate + 360) % 360;
+    else if (p->layout_turn >= 180)
+      effective_rotate = (effective_rotate + 180) % 360;
+  }
 
   if (p->num_layout == 1 && p->out_rotate != 0 && !out_turn)
   {
