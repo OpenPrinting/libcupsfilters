@@ -862,91 +862,290 @@ select_convert_func(int			pgno,	 // I - Page number
     convert->convertline = convert_line;
 }
 
-//
-// 'process_image()' - Callback for processing images found in PDF dictionaries
-//
 
-static bool					  // O - 1 if success, 0 if fail
-process_image(pdfio_dict_t *dict, 		// I - dictionary where images are there
-	      const char *key, 			// I - key names of xobjects
-	      void *cb_data)			// I - conversion data
+typedef struct
 {
-  const char          *subtype;
-  const char          *cs;
-  pclmtoraster_data_t *data;
-  pdfio_obj_t         *image;
-  pdfio_dict_t        *imgdict;
-  pdfio_stream_t      *img_str;
-  ssize_t             bytes;
-  unsigned char       buffer[8192];
+  pdfio_obj_t   *image;
+  double        sx;
+  double        sy;
+  double        tx;
+  double        ty;
+  int           width;
+  int           height;
+  int           bpc;
+  char          colorspace[64];
+  unsigned char *pixels;
+  size_t        pixel_bytes;
+} pclm_strip_t;
 
+typedef struct
+{
+  pclm_strip_t *strips;
+  size_t       num_strips;
+  size_t       cap_strips;
+  int          has_placement;
+} pclm_page_layout_t;
 
-  data = (pclmtoraster_data_t *)cb_data;
+static void
+free_pclm_layout(pclm_page_layout_t *layout)
+{
+  if (!layout)
+    return;
+  for (size_t i = 0; i < layout->num_strips; i++)
+    free(layout->strips[i].pixels);
+  free(layout->strips);
+  layout->strips = NULL;
+  layout->num_strips = 0;
+  layout->cap_strips = 0;
+}
 
-  if ((image = pdfioDictGetObj(dict, key)) == NULL)
+static bool
+append_pclm_strip(pclm_page_layout_t *layout,
+                  pdfio_obj_t        *image,
+                  double             sx,
+                  double             sy,
+                  double             tx,
+                  double             ty)
+{
+  if (layout->num_strips == layout->cap_strips)
+  {
+    size_t ncap = layout->cap_strips ? layout->cap_strips * 2 : 16;
+    pclm_strip_t *tmp = (pclm_strip_t *)realloc(layout->strips, ncap * sizeof(pclm_strip_t));
+    if (!tmp)
+      return (false);
+    layout->strips = tmp;
+    layout->cap_strips = ncap;
+  }
+  pclm_strip_t *st = &layout->strips[layout->num_strips++];
+  memset(st, 0, sizeof(*st));
+  st->image = image;
+  st->sx = sx;
+  st->sy = sy;
+  st->tx = tx;
+  st->ty = ty;
+  return (true);
+}
+
+static void
+mul_ctm(double dst[6], const double a[6], const double b[6])
+{
+  double r[6];
+  r[0] = a[0] * b[0] + a[1] * b[2];
+  r[1] = a[0] * b[1] + a[1] * b[3];
+  r[2] = a[2] * b[0] + a[3] * b[2];
+  r[3] = a[2] * b[1] + a[3] * b[3];
+  r[4] = a[4] * b[0] + a[5] * b[2] + b[4];
+  r[5] = a[4] * b[1] + a[5] * b[3] + b[5];
+  memcpy(dst, r, sizeof(r));
+}
+
+static bool
+collect_fallback_strip(pdfio_dict_t *dict, const char *key, void *cb_data)
+{
+  pclm_page_layout_t *layout = (pclm_page_layout_t *)cb_data;
+  pdfio_obj_t *image = pdfioDictGetObj(dict, key);
+  const char *subtype = image ? pdfioObjGetSubtype(image) : NULL;
+  if (!subtype || strcmp(subtype, "Image"))
+    return (true);
+  return (append_pclm_strip(layout, image, 0.0, 0.0, 0.0, 0.0));
+}
+
+static bool
+parse_content_stream_strips(pdfio_obj_t        *page,
+                            pdfio_dict_t       *xobjects,
+                            pclm_page_layout_t *layout)
+{
+  size_t nstreams = pdfioPageGetNumStreams(page);
+  if (nstreams == 0)
+  {
+    if (xobjects)
+      pdfioDictIterateKeys(xobjects, collect_fallback_strip, layout);
+    return (true);
+  }
+
+  layout->has_placement = 1;
+  double ctm_stack[32][6];
+  int depth = 0;
+  ctm_stack[0][0] = 1.0; ctm_stack[0][1] = 0.0;
+  ctm_stack[0][2] = 0.0; ctm_stack[0][3] = 1.0;
+  ctm_stack[0][4] = 0.0; ctm_stack[0][5] = 0.0;
+
+  double nums[16];
+  int n_nums = 0;
+  char last_name[512] = "";
+  char tok[512];
+
+  for (size_t s = 0; s < nstreams; s++)
+  {
+    pdfio_stream_t *st = pdfioPageOpenStream(page, s, true);
+    if (!st)
+      continue;
+    while (pdfioStreamGetToken(st, tok, sizeof(tok)))
+    {
+      if (tok[0] == '/')
+      {
+        snprintf(last_name, sizeof(last_name), "%s", tok);
+        n_nums = 0;
+      }
+      else if (!strcmp(tok, "q"))
+      {
+        if (depth < 31)
+        {
+          memcpy(ctm_stack[depth + 1], ctm_stack[depth], sizeof(ctm_stack[0]));
+          depth++;
+        }
+        n_nums = 0;
+      }
+      else if (!strcmp(tok, "Q"))
+      {
+        if (depth > 0)
+          depth--;
+        n_nums = 0;
+      }
+      else if (!strcmp(tok, "cm"))
+      {
+        if (n_nums >= 6)
+        {
+          double m[6] = { nums[n_nums - 6], nums[n_nums - 5], nums[n_nums - 4],
+                        nums[n_nums - 3], nums[n_nums - 2], nums[n_nums - 1] };
+          mul_ctm(ctm_stack[depth], m, ctm_stack[depth]);
+        }
+        n_nums = 0;
+      }
+      else if (!strcmp(tok, "Do"))
+      {
+        if (last_name[0] == '/' && xobjects)
+        {
+          pdfio_obj_t *img = pdfioDictGetObj(xobjects, last_name + 1);
+          const char *subtype = img ? pdfioObjGetSubtype(img) : NULL;
+          if (subtype && !strcmp(subtype, "Image"))
+          {
+            if (!append_pclm_strip(layout, img,
+                                   ctm_stack[depth][0], ctm_stack[depth][3],
+                                   ctm_stack[depth][4], ctm_stack[depth][5]))
+            {
+              pdfioStreamClose(st);
+              return (false);
+            }
+          }
+        }
+        last_name[0] = '\0';
+        n_nums = 0;
+      }
+      else
+      {
+        char *endp = NULL;
+        double val = strtod(tok, &endp);
+        if (endp && endp != tok && *endp == '\0')
+        {
+          if (n_nums < 16)
+            nums[n_nums++] = val;
+        }
+        else
+        {
+          n_nums = 0;
+        }
+      }
+    }
+    pdfioStreamClose(st);
+  }
+  return (true);
+}
+
+typedef struct
+{
+  pclm_page_layout_t *layout;
+  bool valid;
+} pclm_xobject_check_t;
+
+static bool
+validate_unreferenced_xobject(pdfio_dict_t *dict, const char *key, void *cb_data)
+{
+  pclm_xobject_check_t *chk = (pclm_xobject_check_t *)cb_data;
+  pdfio_obj_t *image = pdfioDictGetObj(dict, key);
+  const char *subtype = image ? pdfioObjGetSubtype(image) : NULL;
+  if (!subtype || strcmp(subtype, "Image"))
     return (true);
 
-  if ((subtype = pdfioObjGetSubtype(image)) == NULL)
-    return (true);
+  for (size_t i = 0; i < chk->layout->num_strips; i++)
+  {
+    if (chk->layout->strips[i].image == image)
+      return (true);
+  }
 
-  if (strcmp(subtype, "Image"))
-    return (true);
+  pdfio_stream_t *img_str = pdfioObjOpenStream(image, true);
+  if (!img_str)
+  {
+    chk->valid = false;
+    return (false);
+  }
+  unsigned char buf[4096];
+  ssize_t n;
+  while ((n = pdfioStreamRead(img_str, buf, sizeof(buf))) > 0)
+    ;
+  if (!pdfioStreamClose(img_str) || n < 0)
+  {
+    chk->valid = false;
+    return (false);
+  }
+  return (true);
+}
 
-  if ((imgdict = pdfioObjGetDict(image)) == NULL)
-    return (true);
+static bool
+decode_pclm_strip(pclm_strip_t *st)
+{
+  pdfio_dict_t *imgdict = pdfioObjGetDict(st->image);
+  if (!imgdict)
+    return (false);
 
-  // The color space is a property of the image, not of the page
-  if ((cs = pdfioDictGetName(imgdict, "ColorSpace")) != NULL)
-    snprintf(data->colorspace, sizeof(data->colorspace), "/%s", cs);
+  const char *cs = pdfioDictGetName(imgdict, "ColorSpace");
+  if (cs)
+    snprintf(st->colorspace, sizeof(st->colorspace), "/%s", cs);
+  else
+    snprintf(st->colorspace, sizeof(st->colorspace), "/DeviceRGB");
 
-  int width = (int)pdfioDictGetNumber(imgdict, "Width");
-  int height = (int)pdfioDictGetNumber(imgdict, "Height");
+  st->width = (int)pdfioDictGetNumber(imgdict, "Width");
+  st->height = (int)pdfioDictGetNumber(imgdict, "Height");
+  st->bpc = (int)pdfioDictGetNumber(imgdict, "BitsPerComponent");
+  if (st->bpc <= 0)
+    st->bpc = 8;
 
-  // Read the complete decoded image stream
-  if ((img_str = pdfioObjOpenStream(image, true)) == NULL)
-    goto fail;
+  pdfio_stream_t *img_str = pdfioObjOpenStream(st->image, true);
+  if (!img_str)
+    return (false);
 
+  unsigned char buffer[8192];
+  ssize_t bytes;
   while ((bytes = pdfioStreamRead(img_str, buffer, sizeof(buffer))) > 0)
   {
-    unsigned char *tmp;
-
-    if (bytes > INT_MAX - data->pixel_count)
+    if ((size_t)bytes > SIZE_MAX - st->pixel_bytes)
     {
       pdfioStreamClose(img_str);
-      goto fail;
+      return (false);
     }
-
-    if (data->pixel_count == 0)
-      tmp = (unsigned char *)malloc(bytes);
-    else
-      tmp = (unsigned char *)realloc(data->bitmap,
-            data->pixel_count + bytes);
-
+    unsigned char *tmp = (unsigned char *)realloc(st->pixels, st->pixel_bytes + (size_t)bytes);
     if (!tmp)
     {
       pdfioStreamClose(img_str);
-      goto fail;
+      return (false);
     }
-
-    data->bitmap = tmp;
-    memcpy(data->bitmap + data->pixel_count, buffer, bytes);
-    data->pixel_count += (int)bytes;
+    st->pixels = tmp;
+    memcpy(st->pixels + st->pixel_bytes, buffer, (size_t)bytes);
+    st->pixel_bytes += (size_t)bytes;
   }
 
   if (!pdfioStreamClose(img_str) || bytes < 0)
-    goto fail;
+    return (false);
 
-  data->header.cupsHeight += height;
-
-  // Track maximum width
-  if (width > (int)data->header.cupsWidth)
-    data->header.cupsWidth = width;
+  int bpp = !strcmp(st->colorspace, "/DeviceCMYK") ? 4 :
+            (!strcmp(st->colorspace, "/DeviceGray") ? 1 : 3);
+  if (st->width <= 0 || st->height <= 0 ||
+      (size_t)st->width > SIZE_MAX / (size_t)bpp ||
+      (size_t)st->height > SIZE_MAX / ((size_t)st->width * (size_t)bpp) ||
+      st->pixel_bytes < (size_t)st->width * (size_t)st->height * (size_t)bpp)
+    return (false);
 
   return (true);
-
-  fail:
-  data->image_error = 1;
-  return (false);
 }
 
 //
@@ -1126,27 +1325,163 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
   data->header.cupsWidth = 0;
   data->header.cupsHeight = 0;
 
-  // Loop over all raster images in a page and store them in bitmap.
-  
+  // Parse page content stream for XObject image placements (or fallback if no stream)
   pdfio_dict_t *resources = pdfioDictGetDict(pdfioObjGetDict(page), "Resources");
   pdfio_dict_t *xobjects = pdfioDictGetDict(resources, "XObject");
- 
-  // Iterate over the XObject dictionary to find images
+
   data->pixel_count = 0;
   data->bitmap = NULL;
   data->image_error = 0;
   data->colorspace[0] = '\0';
-  pdfioDictIterateKeys(xobjects, process_image, data);
-  if (data->image_error)
+
+  pclm_page_layout_t layout = {0};
+  pclm_xobject_check_t xchk = { &layout, true };
+  if (!parse_content_stream_strips(page, xobjects, &layout))
   {
-    if (log) log(ld, CF_LOGLEVEL_ERROR,
-		 "cfFilterPCLmToRaster: Unable to read image streams on page %d",
-		 pgno + 1);
-    free(data->bitmap);
-    data->bitmap = NULL;
-    data->pixel_count = 0;
+    free_pclm_layout(&layout);
     return (1);
   }
+  if (xobjects)
+  {
+    pdfioDictIterateKeys(xobjects, validate_unreferenced_xobject, &xchk);
+    if (!xchk.valid)
+    {
+      free_pclm_layout(&layout);
+      return (1);
+    }
+  }
+
+  bool has_rgb = false, has_cmyk = false, has_gray = false;
+  double scale_x = 0.0, scale_y = 0.0;
+  int max_w = 0, sum_h = 0;
+
+  for (size_t i = 0; i < layout.num_strips; i++)
+  {
+    if (!decode_pclm_strip(&layout.strips[i]))
+    {
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+                   "cfFilterPCLmToRaster: Unable to read image streams on page %d",
+                   pgno + 1);
+      free_pclm_layout(&layout);
+      return (1);
+    }
+    pclm_strip_t *st = &layout.strips[i];
+    if (!strcmp(st->colorspace, "/DeviceCMYK"))
+      has_cmyk = true;
+    else if (!strcmp(st->colorspace, "/DeviceGray"))
+      has_gray = true;
+    else
+      has_rgb = true;
+
+    if (st->width > max_w)
+      max_w = st->width;
+    sum_h += st->height;
+    if (scale_x <= 0.0 && st->sx > 0.0 && st->sy > 0.0)
+    {
+      scale_x = (double)st->width / st->sx;
+      scale_y = (double)st->height / st->sy;
+    }
+  }
+
+  if (has_cmyk)
+    snprintf(data->colorspace, sizeof(data->colorspace), "/DeviceCMYK");
+  else if (has_rgb || !has_gray)
+    snprintf(data->colorspace, sizeof(data->colorspace), "/DeviceRGB");
+  else
+    snprintf(data->colorspace, sizeof(data->colorspace), "/DeviceGray");
+
+  int out_bpp = !strcmp(data->colorspace, "/DeviceCMYK") ? 4 :
+                (!strcmp(data->colorspace, "/DeviceGray") ? 1 : 3);
+
+  if (layout.num_strips > 0)
+  {
+    int page_w = max_w;
+    int page_h = sum_h;
+    double media_w = mediaBox[2] - mediaBox[0];
+    double media_h = mediaBox[3] - mediaBox[1];
+    if (layout.has_placement && scale_x > 0.0 && scale_y > 0.0 &&
+        media_w > 0.0 && media_h > 0.0)
+    {
+      int mw = (int)(media_w * scale_x + 0.5);
+      int mh = (int)(media_h * scale_y + 0.5);
+      if (mw > 0 && mh > 0)
+      {
+        page_w = mw;
+        page_h = mh;
+      }
+    }
+
+    if ((size_t)page_w > SIZE_MAX / (size_t)out_bpp ||
+        (size_t)page_h > SIZE_MAX / ((size_t)page_w * (size_t)out_bpp) ||
+        (size_t)page_w * (size_t)page_h * (size_t)out_bpp > (size_t)INT_MAX)
+    {
+      free_pclm_layout(&layout);
+      return (1);
+    }
+
+    size_t total_bytes = (size_t)page_w * (size_t)page_h * (size_t)out_bpp;
+    data->bitmap = (unsigned char *)malloc(total_bytes);
+    if (!data->bitmap)
+    {
+      free_pclm_layout(&layout);
+      return (1);
+    }
+    memset(data->bitmap, has_cmyk ? 0x00 : 0xff, total_bytes);
+    data->pixel_count = (int)total_bytes;
+    data->header.cupsWidth = (unsigned)page_w;
+    data->header.cupsHeight = (unsigned)page_h;
+
+    int cur_y = 0;
+    for (size_t i = 0; i < layout.num_strips; i++)
+    {
+      pclm_strip_t *st = &layout.strips[i];
+      int dst_x = 0, dst_y = cur_y;
+      if (layout.has_placement && scale_x > 0.0 && scale_y > 0.0 &&
+          st->sx > 0.0 && st->sy > 0.0)
+      {
+        dst_x = (int)((st->tx - mediaBox[0]) * scale_x + 0.5);
+        dst_y = (int)((mediaBox[3] - (st->ty + st->sy)) * scale_y + 0.5);
+      }
+      cur_y += st->height;
+
+      int src_bpp = !strcmp(st->colorspace, "/DeviceCMYK") ? 4 :
+                    (!strcmp(st->colorspace, "/DeviceGray") ? 1 : 3);
+      for (int row = 0; row < st->height; row++)
+      {
+        int py = dst_y + row;
+        if (py < 0 || py >= page_h)
+          continue;
+        const unsigned char *srow = st->pixels + (size_t)row * (size_t)st->width * (size_t)src_bpp;
+        unsigned char *drow = data->bitmap + (size_t)py * (size_t)page_w * (size_t)out_bpp;
+        for (int col = 0; col < st->width; col++)
+        {
+          int px = dst_x + col;
+          if (px < 0 || px >= page_w)
+            continue;
+          const unsigned char *sp = srow + (size_t)col * (size_t)src_bpp;
+          unsigned char *dp = drow + (size_t)px * (size_t)out_bpp;
+          if (src_bpp == out_bpp)
+            memcpy(dp, sp, (size_t)out_bpp);
+          else if (src_bpp == 1 && out_bpp == 3)
+          {
+            dp[0] = dp[1] = dp[2] = sp[0];
+          }
+          else if (src_bpp == 1 && out_bpp == 4)
+          {
+            dp[0] = dp[1] = dp[2] = 0;
+            dp[3] = 255 - sp[0];
+          }
+          else if (src_bpp == 3 && out_bpp == 4)
+          {
+            unsigned char c = 255 - sp[0], m = 255 - sp[1], y = 255 - sp[2];
+            unsigned char k = c < m ? (c < y ? c : y) : (m < y ? m : y);
+            dp[0] = c - k; dp[1] = m - k; dp[2] = y - k; dp[3] = k;
+          }
+        }
+      }
+    }
+  }
+  free_pclm_layout(&layout);
 
   // Swap width and height in landscape images
   if(rotate == 270 || rotate == 90)
