@@ -9,6 +9,9 @@
 # The banner must also keep the device color spaces, as PDFio 1.6.0 and newer
 # add calibrated default color spaces to new pages.
 #
+# The page must be repeated to fill the sheet with N-up and duplex, but not for
+# the copies of the job, as pdftopdf makes them.
+#
 set -euo pipefail
 
 if [[ ! -x ./testfilters ]]; then
@@ -78,5 +81,20 @@ for needle in /DefaultCMYK/DeviceCMYK /DefaultGray/DeviceGray /DefaultRGB/Device
     exit 1
   fi
 done
+
+while read -r copies option expected; do
+  printf '%s\tapplication/vnd.cups-pdf-banner\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tuser\ttitle\t%s\t%s\tbannertopdf\n' \
+    "${BANNER}" "${WORKDIR}/pages.pdf" "${copies}" "${option}" > "${CASES}"
+  ./testfilters "${CASES}"
+  pages="$(mutool info "${WORKDIR}/pages.pdf" 2>/dev/null | sed -n 's/^Pages: //p')"
+  if [[ "${pages}" != "${expected}" ]]; then
+    echo "copies=${copies} ${option}: ${pages} pages, expected ${expected}" >&2
+    exit 1
+  fi
+done <<'EOF2'
+3 sides=one-sided 1
+3 sides=two-sided-long-edge 2
+1 number-up=2 2
+EOF2
 
 echo "bannertopdf squeezed the long line to ${scale}% and left the short one alone"
