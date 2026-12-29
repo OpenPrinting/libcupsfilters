@@ -1440,14 +1440,24 @@ select_convert_func(cups_raster_t *raster,		// I - CUPS Raster data
 	  break;
     }
     doc->bitspercolor = 0; // convert bits in convertCSpace
-    if (doc->colour_profile->popplerColorProfile == NULL)
-      doc->colour_profile->popplerColorProfile = cmsCreate_sRGBProfile();
+    cmsUInt32Number src_fmt;
+    if (doc->popplerNumColors == 1)
+    {
+      if (doc->colour_profile->popplerColorProfile == NULL)
+        doc->colour_profile->popplerColorProfile = sgray_profile();
+      src_fmt = COLORSPACE_SH(PT_GRAY) | CHANNELS_SH(1) | BYTES_SH(1);
+    }
+    else
+    {
+      if (doc->colour_profile->popplerColorProfile == NULL)
+        doc->colour_profile->popplerColorProfile = cmsCreate_sRGBProfile();
+      src_fmt = COLORSPACE_SH(PT_RGB) | CHANNELS_SH(3) | BYTES_SH(1);
+    }
     unsigned int dcst =
       get_cms_color_space_type(cmsGetColorSpace(doc->colour_profile->colorProfile));
     if ((doc->colour_profile->colorTransform =
 	 cmsCreateTransform(doc->colour_profile->popplerColorProfile,
-			    COLORSPACE_SH(PT_RGB) | CHANNELS_SH(3) |
-			    BYTES_SH(1),
+			    src_fmt,
 			    doc->colour_profile->colorProfile,
 			    COLORSPACE_SH(dcst) |
 			    CHANNELS_SH(doc->header.cupsNumColors) |
@@ -1639,7 +1649,9 @@ read_pgm_data(FILE *img, 		// I - Image file
 	      unsigned int maxval)	// I - max value
 {
   *rowsize = width;
-  size_t data_size = width * height;
+  if (height > 0 && (size_t)width > SIZE_MAX / (size_t)height / 2)
+    return NULL;
+  size_t data_size = (size_t)width * (size_t)height;
   unsigned char *data = (unsigned char *)malloc(data_size);
 
   if (!data) return NULL;
@@ -1670,7 +1682,7 @@ read_pgm_data(FILE *img, 		// I - Image file
     // Convert to 8-bit
     for (size_t i = 0; i < data_size; i++) 
     {
-      data[i] = temp[i] >> 8;  // Take MSB
+      data[i] = ((const unsigned char *)temp)[2 * i];  // Big-endian PNM MSB
     }
     free(temp);
   }
@@ -1689,7 +1701,9 @@ read_ppm_data(FILE *img, 		// I - Image file
 	      unsigned int maxval)	// I - maximum value
 {
   *rowsize = width * 3;
-  size_t data_size = width * height * 3;
+  if (height > 0 && (size_t)width > SIZE_MAX / 6 / (size_t)height)
+    return NULL;
+  size_t data_size = (size_t)width * (size_t)height * 3;
   unsigned char *data = (unsigned char *)malloc(data_size);
 
   if (!data) return NULL;
@@ -1720,7 +1734,7 @@ read_ppm_data(FILE *img, 		// I - Image file
     // Convert to 8-bit
     for (size_t i = 0; i < data_size; i++) 
     {
-      data[i] = temp[i] >> 8;  // Take MSB
+      data[i] = ((const unsigned char *)temp)[2 * i];  // Big-endian PNM MSB
     }
     free(temp);
   }
@@ -1757,11 +1771,29 @@ copy_image_rows(cups_raster_t *raster,           // I - CUPS raster output
   else
     convertLine = convert->convertLineOdd;
 
+  unsigned int y_off = (doc->pwgraster == 0 && doc->bitmapoffset[1] > 0) ? doc->bitmapoffset[1] : 0;
+  unsigned int x_off_bytes = 0;
+  if (doc->pwgraster == 0 && doc->bitmapoffset[0] > 0 && doc->header.cupsBitsPerColor >= 8)
+  {
+    unsigned int bpp = (doc->popplerNumColors == 1) ? 1 : 3;
+    if (doc->bitmapoffset[0] * bpp < image_rowsize)
+    {
+      x_off_bytes = doc->bitmapoffset[0] * bpp;
+      unsigned int max_w = (image_rowsize - x_off_bytes) / bpp;
+      if (max_w < copy_width)
+        copy_width = max_w;
+    }
+  }
+  if (y_off >= copy_height)
+    copy_height = 0;
+  else
+    copy_height -= y_off;
+
   if (doc->header.Duplex && (pageNo & 1) == 0 && doc->swap_image_y)
   {
     for (unsigned int plane = 0; plane < doc->nplanes; plane ++)
     {
-      unsigned char *bp = colordata + (copy_height - 1) * image_rowsize;
+      unsigned char *bp = colordata + (y_off + (copy_height ? copy_height - 1 : 0)) * image_rowsize + x_off_bytes;
       
       for (unsigned int h = doc->header.cupsHeight; h > 0; h--)
       {
@@ -1793,7 +1825,7 @@ copy_image_rows(cups_raster_t *raster,           // I - CUPS raster output
   {
     for (unsigned int plane = 0; plane < doc->nplanes; plane++)
     {
-      unsigned char *bp = colordata;
+      unsigned char *bp = colordata + y_off * image_rowsize + x_off_bytes;
       for (unsigned int h = 0; h < doc->header.cupsHeight; h++)
       {
         unsigned char *src = bp;
@@ -1901,11 +1933,12 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     }
     close(out_fd); // We don't need this descriptor anymore
 
-    // pdftoppm, -rx, N, -ry, N, -f, N, -l, N, [-mono|-gray], file, NULL
-    char *argv[16];
+    // pdftoppm, -cropbox, -rx, N, -ry, N, -f, N, -l, N, [-mono|-gray], file, NULL
+    char *argv[20];
     int arg_index = 0;
 
     argv[arg_index++] = "pdftoppm";
+    argv[arg_index++] = "-cropbox";
     argv[arg_index++] = "-rx";
     argv[arg_index++] = rx_str;
     argv[arg_index++] = "-ry";
