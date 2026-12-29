@@ -126,6 +126,54 @@ static void write_inline_img_pdf(const char *path) {
   fclose(f);
 }
 
+/* Form with /NeedAppearances: a check box, a text field without value, and a
+ * text field with type and value in its parent and the font in the form.
+ */
+static void write_fields_pdf(const char *path) {
+  FILE *f = fopen(path, "wb");
+  const char *objs[] = {
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /NeedAppearances true /DA (/F1 12 Tf 0 g) /DR << /Font << /F1 10 0 R >> >> /Fields [ 4 0 R 5 0 R 6 0 R ] >> >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 612 792 ] /Annots [ 4 0 R 5 0 R 7 0 R ] >>\nendobj\n",
+    "4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Btn /T (check) /V /Yes /AS /Yes /Rect [ 0 0 20 20 ] /F 4 /AP << /N << /Yes 8 0 R >> >> >>\nendobj\n",
+    "5 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (empty) /Rect [ 0 30 100 50 ] /F 4 /AP << /N 9 0 R >> >>\nendobj\n",
+    "6 0 obj\n<< /FT /Tx /T (parent) /V (Inherited) /Kids [ 7 0 R ] >>\nendobj\n",
+    "7 0 obj\n<< /Type /Annot /Subtype /Widget /Parent 6 0 R /Rect [ 0 60 100 80 ] /F 4 >>\nendobj\n",
+    "8 0 obj\n<< /Type /XObject /Subtype /Form /BBox [ 0 0 20 20 ] /Length 15 >>\nstream\n0 0 20 20 re f\n\nendstream\nendobj\n",
+    "9 0 obj\n<< /Type /XObject /Subtype /Form /BBox [ 0 0 100 20 ] /Length 16 >>\nstream\n0 0 100 20 re S\n\nendstream\nendobj\n",
+    "10 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
+  };
+  long offsets[10];
+  fprintf(f, "%%PDF-1.7\n");
+  for (int i = 0; i < 10; i++) {
+    offsets[i] = ftell(f);
+    fputs(objs[i], f);
+  }
+  long xref = ftell(f);
+  fprintf(f, "xref\n0 11\n0000000000 65535 f \n");
+  for (int i = 0; i < 10; i++)
+    fprintf(f, "%010ld 00000 n \n", offsets[i]);
+  fprintf(f, "trailer\n<< /Size 11 /Root 1 0 R >>\nstartxref\n%ld\n%%%%EOF\n", xref);
+  fclose(f);
+}
+
+/* Is there an appearance with these drawing commands on the page? */
+static int has_appearance(pdfio_obj_t *page, const char *commands) {
+  pdfio_dict_t *res = pdfioDictGetDict(pdfioObjGetDict(page), "Resources");
+  pdfio_dict_t *xobj = pdfioDictGetDict(res, "XObject");
+  for (size_t i = 0; i < pdfioDictGetNumPairs(xobj); i++) {
+    pdfio_stream_t *st = pdfioObjOpenStream(pdfioDictGetObj(xobj, pdfioDictGetKey(xobj, i)), true);
+    char buf[1024];
+    ssize_t n = st ? pdfioStreamRead(st, buf, sizeof(buf) - 1) : 0;
+    pdfioStreamClose(st);
+    buf[n > 0 ? n : 0] = '\0';
+    if (strstr(buf, commands))
+      return 1;
+  }
+  fprintf(stderr, "Missing appearance on the page: %s\n", commands);
+  return 0;
+}
+
 int main(int argc, char **argv) {
   cf_filter_data_t data;
   int infd, outfd, ret;
@@ -226,6 +274,34 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
+
+  /* Case 3: No form field must get lost with /NeedAppearances */
+  if (argc >= 7) {
+    int found;
+    write_fields_pdf(argv[5]);
+    infd = open(argv[5], O_RDONLY);
+    outfd = open(argv[6], O_CREAT | O_TRUNC | O_WRONLY, 0644);
+    if (infd < 0 || outfd < 0)
+      return 2;
+    memset(&data, 0, sizeof(data));
+    data.copies = 1;
+    data.logfunc = cfCUPSLogFunc;
+    ret = cfFilterPDFToPDF(infd, outfd, 1, &data, NULL);
+    if (ret != 0) {
+      fprintf(stderr, "cfFilterPDFToPDF(form fields) failed with %d\n", ret);
+      return 1;
+    }
+    pdf = pdfioFileOpen(argv[6], NULL, NULL, NULL, NULL);
+    if (!pdf)
+      return 1;
+    page = pdfioFileGetPage(pdf, 0);
+    found = has_appearance(page, "0 0 20 20 re f") +
+            has_appearance(page, "0 0 100 20 re S") +
+            has_appearance(page, "(Inherited) Tj");
+    pdfioFileClose(pdf);
+    if (found != 3)
+      return 1;
+  }
   return 0;
 }
 EOF
@@ -241,6 +317,7 @@ EOF
 set +e
 ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0,abort_on_error=1}" \
   "${LIBTOOL}" --mode=execute "${HARNESS_BIN}" "${INPUT_PDF}" "${OUTPUT_PDF}" "${WORKDIR}/inline_in.pdf" "${WORKDIR}/inline_out.pdf" \
+  "${WORKDIR}/fields_in.pdf" "${WORKDIR}/fields_out.pdf" \
   >"${RUN_LOG}" 2>&1
 STATUS=$?
 set -e
