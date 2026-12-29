@@ -165,7 +165,7 @@ sandbox_allow_path(sandbox_t  *sb,	// I - Sandbox
 		   const char *path,	// I - Path
 		   uint64_t   access)	// I - Allowed accesses
 {
-  struct landlock_path_beneath_attr rule;
+  struct landlock_path_beneath_attr rule = { 0 };
 					// Rule for the path
 
 
