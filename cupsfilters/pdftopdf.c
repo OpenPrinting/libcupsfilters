@@ -2655,6 +2655,31 @@ extractFontDetails(const char *da,    // I - input string
   return found_key;
 }
 
+//
+// 'field_get_string()' - Get a name or string of a form field. Fields inherit
+//                        most of their properties from their parents.
+//
+
+static const char *			// O - Value or NULL if there is none
+field_get_string(pdfio_dict_t *field,	// I - Form field
+		 const char   *key)	// I - Key
+{
+  const char	*value;			// Value
+  int		depth;			// Loop guard against cyclic /Parent
+
+
+  for (depth = 0; field && depth < 64; depth ++)
+  {
+    if ((value = pdfioDictGetName(field, key)) != NULL ||
+	(value = pdfioDictGetString(field, key)) != NULL)
+      return (value);
+
+    field = pdfioObjGetDict(pdfioDictGetObj(field, "Parent"));
+  }
+
+  return (NULL);
+}
+
 static bool
 flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	    xform_page_ext_t *outpage,          // I - Output page
@@ -2696,6 +2721,9 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
     bool 	  is_widget,		// is the Annot a Widget?
 		  process;		// does the annotation require Appearances?
     size_t 	  obj_no;		// what Annot number are we on?
+    const char	  *field_type = NULL,	// Type of a form field
+		  *field_value = NULL,	// Text of a text or choice field
+		  *da_string = NULL;	// Font, size, and color of this text
 
     Annot_obj = pdfioArrayGetObj(annotsArray, i); 
     obj_no = pdfioObjGetNumber(Annot_obj); 
@@ -2711,8 +2739,18 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
     is_widget = (pdfioObjGetSubtype(Annot_obj) &&
                  strcmp(pdfioObjGetSubtype(Annot_obj), "Widget") == 0);
 
+    if (is_widget && (field_type = field_get_string(Annot_dict, "FT")) != NULL &&
+	(!strcmp(field_type, "Tx") || !strcmp(field_type, "Ch")))
+    {
+      field_value = field_get_string(Annot_dict, "V");
+      if ((da_string = field_get_string(Annot_dict, "DA")) == NULL)
+	da_string = pdfioDictGetString(pdfioDictGetDict(pdfioFileGetCatalog(p->inpdf), "AcroForm"), "DA");
+    }
+
+    // Only the text of the fields can be drawn anew, buttons, signatures, ...
+    // have nothing but the appearance in the file...
     process = true;
-    if(p->needAppearances && is_widget) 
+    if(p->needAppearances && field_value && da_string)
     { 
       if (p->logfunc)
         p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: skip widget need appearances");
@@ -2918,23 +2956,6 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       //
       // Text and choice fields that still carry a value are synthesized
       // below.  The XObject name is a PDFio-owned string.
-      const char	*field_type,
-			*field_value = NULL,
-			*da_string = NULL;
-
-      field_type = pdfioDictGetName(Annot_dict, "FT");
-      if (field_type && (strcmp(field_type, "Tx") == 0 ||
-			 strcmp(field_type, "Ch") == 0))
-      {
-	field_value = pdfioDictGetName(Annot_dict, "V");
-	if (!field_value)
-	  field_value = pdfioDictGetString(Annot_dict, "V");
-
-	da_string = pdfioDictGetName(Annot_dict, "DA");
-	if (!da_string)
-	  da_string = pdfioDictGetString(Annot_dict, "DA");
-      }
-
       if (!field_value || !da_string)
       {
 	if (p->logfunc)
