@@ -228,11 +228,22 @@ main(void)
       8, CUPS_CSPACE_SW },
 
     //
-    // ...and with sgray_1 instead of black_1 it is 1-bit sGray.
+    // sgray_1 is for bi-level. Regular grayscale needs the shades in
+    // sgray_8 when the printer offers both, in either order.
     //
 
     { 0, "sgray_1,sgray_8",  "monochrome", "FastGray",        NULL,
       1, CUPS_CSPACE_SW },
+    { 0, "sgray_1,sgray_8",  "monochrome", "Gray",            NULL,
+      8, CUPS_CSPACE_SW },
+    { 1, "sgray_8,sgray_1",  "monochrome", NULL,              NULL,
+      8, CUPS_CSPACE_SW },
+    { 0, "sgray_1,sgray_8",  "monochrome", "FastGray",        "monochrome",
+      8, CUPS_CSPACE_SW },
+    { 0, "sgray_1",          "monochrome", "Gray",            NULL,
+      1, CUPS_CSPACE_SW },
+    { 0, "black_16,black_1", "monochrome", "FastGray",        NULL,
+      1, CUPS_CSPACE_K },
 
     //
     // A printer which only has black_N types gets black in a depth it
