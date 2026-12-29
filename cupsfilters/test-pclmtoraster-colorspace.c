@@ -1,7 +1,7 @@
 //
 // PCLm image color space regression test: the color space of the image
 // XObject (DeviceGray, DeviceCMYK) has to be honored when converting to
-// raster.
+// raster.  The same for PWG Raster input and raster drivers.
 //
 // Copyright © 2026 by OpenPrinting.
 //
@@ -31,6 +31,21 @@ typedef struct
   unsigned bytes;			// Bytes per line expected in the output
   unsigned char expected[6];		// Expected first output line
 } test_case_t;
+
+
+typedef struct
+{
+  const char *name;
+  cups_cspace_t in_cspace;		// Color space of the PWG Raster input
+  unsigned in_bits;			// Bits per color of the input
+  unsigned in_width;			// Width of the input, 10 fill the page
+  cups_cspace_t cspace;			// Color space for the driver
+  unsigned bits;			// Bits per color for the driver
+  cups_order_t order;			// Color order for the driver
+  unsigned resolution;			// Resolution for the driver
+  unsigned bytes;			// Bytes per line expected in the output
+  const char *expected;			// Expected output lines
+} pwg_case_t;
 
 
 static int
@@ -131,6 +146,89 @@ run_case(const char *directory, const test_case_t *test)
 }
 
 
+static int
+run_pwg_case(const char *directory, const pwg_case_t *test)
+{
+  char input[1024], output[1024];
+  cf_filter_data_t data;
+  cups_raster_t *ras;
+  cups_page_header_t in, header;
+  unsigned char line[32];
+  unsigned x, y = 0;
+  int fd, outputfd, status, failed = 1;
+
+  // 10x4 points at 72 dpi, left half black, right half white
+  memset(&in, 0, sizeof(in));
+  in.HWResolution[0] = in.HWResolution[1] = 72;
+  in.PageSize[0] = 10;
+  in.cupsWidth = test->in_width;
+  in.PageSize[1] = in.cupsHeight = 4;
+  in.cupsColorSpace = test->in_cspace;
+  in.cupsNumColors = test->in_cspace == CUPS_CSPACE_SRGB ? 3 : 1;
+  in.cupsBitsPerColor = test->in_bits;
+  in.cupsBitsPerPixel = in.cupsNumColors * test->in_bits;
+  in.cupsBytesPerLine = (in.cupsWidth * in.cupsBitsPerPixel + 7) / 8;
+  memset(line, 0, sizeof(line));
+  for (x = 0; x < in.cupsWidth * in.cupsBitsPerPixel; x ++)
+    if ((x < 5 * in.cupsBitsPerPixel) == (test->in_cspace == CUPS_CSPACE_K))
+      line[x / 8] |= 0x80 >> (x & 7);
+
+  snprintf(input, sizeof(input), "%s/%s.pwg", directory, test->name);
+  snprintf(output, sizeof(output), "%s/%s.ras", directory, test->name);
+  if ((fd = open(input, O_CREAT | O_TRUNC | O_WRONLY, 0600)) < 0 ||
+      (ras = cupsRasterOpen(fd, CUPS_RASTER_WRITE_PWG)) == NULL)
+    return (1);
+  cupsRasterWriteHeader(ras, &in);
+  for (y = 0; y < in.cupsHeight; y ++)
+    cupsRasterWritePixels(ras, line, in.cupsBytesPerLine);
+  cupsRasterClose(ras);
+  close(fd);
+
+  header = in;
+  header.HWResolution[0] = header.HWResolution[1] = test->resolution;
+  header.cupsColorSpace = test->cspace;
+  header.cupsColorOrder = test->order;
+  header.cupsNumColors = test->cspace == CUPS_CSPACE_CMYK ? 4 :
+			 test->cspace == CUPS_CSPACE_RGB ? 3 : 1;
+  header.cupsBitsPerColor = test->bits;
+  header.cupsBitsPerPixel = test->bits;
+
+  memset(&data, 0, sizeof(data));
+  data.copies = 1;
+  data.content_type = "image/pwg-raster";
+  data.final_content_type = "application/vnd.cups-raster";
+  data.header = &header;
+  data.logfunc = cfCUPSLogFunc;
+  fd = open(input, O_RDONLY);
+  outputfd = open(output, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+  if (fd < 0 || outputfd < 0)
+    return (1);
+  status = cfFilterPWGToRaster(fd, outputfd, 1, &data, NULL);
+
+  y = 0;
+  if (status == 0 && (fd = open(output, O_RDONLY)) >= 0)
+  {
+    ras = cupsRasterOpen(fd, CUPS_RASTER_READ);
+    if (ras && cupsRasterReadHeader(ras, &header) &&
+	header.cupsHeight == 4 * test->resolution / 72 &&
+	header.cupsBytesPerLine == test->bytes)
+    {
+      for (failed = 0; !failed && y < header.cupsHeight; y ++)
+	failed = cupsRasterReadPixels(ras, line, test->bytes) != test->bytes ||
+		 memcmp(line, test->expected, test->bytes);
+    }
+    if (ras)
+      cupsRasterClose(ras);
+    close(fd);
+  }
+  printf("%s: status=%d, %u lines: %s\n", test->name, status, y,
+	 failed ? "FAIL" : "PASS");
+  unlink(input);
+  unlink(output);
+  return (failed);
+}
+
+
 int
 main(void)
 {
@@ -154,11 +252,22 @@ main(void)
     { "cmyk-srgb8", "DeviceCMYK", 4, { 0, 0, 0, 0, 0, 0, 0, 255 },
       "srgb_8", "color", 6, { 255, 255, 255, 0, 0, 0 } }
   };
+  static const pwg_case_t pwg_tests[] =
+  {
+    { "rgb-rgb8-banded", CUPS_CSPACE_SRGB, 8, 10, CUPS_CSPACE_RGB, 8,
+      CUPS_ORDER_BANDED, 72, 30,
+      "\0\0\0\0\0\377\377\377\377\377\0\0\0\0\0\377\377\377\377\377"
+      "\0\0\0\0\0\377\377\377\377\377" },
+    { "rgb-cmyk1-banded", CUPS_CSPACE_SRGB, 8, 10, CUPS_CSPACE_CMYK, 1,
+      CUPS_ORDER_BANDED, 72, 8, "\0\0\0\0\0\0\370\0" }
+  };
 
   if (!mkdtemp(directory))
     return (1);
   for (i = 0; i < sizeof(tests) / sizeof(tests[0]); i ++)
     failed |= run_case(directory, tests + i);
+  for (i = 0; i < sizeof(pwg_tests) / sizeof(pwg_tests[0]); i ++)
+    failed |= run_pwg_case(directory, pwg_tests + i);
   rmdir(directory);
   return (failed);
 }

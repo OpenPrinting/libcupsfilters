@@ -1495,6 +1495,7 @@ out_page(pwgtoraster_doc_t *doc,
     size_t bytes_per_line = ((size_t)doc->outheader.cupsBitsPerPixel *
                               (size_t)doc->outheader.cupsWidth + 7) / 8;
 
+    doc->bytesPerLine = (unsigned int)bytes_per_line;
     if (doc->outheader.cupsColorOrder == CUPS_ORDER_BANDED)
       bytes_per_line *= doc->outheader.cupsNumColors;
 
@@ -1507,8 +1508,7 @@ out_page(pwgtoraster_doc_t *doc,
       return (false);
     }
 
-    doc->bytesPerLine = doc->outheader.cupsBytesPerLine =
-      (unsigned int)bytes_per_line;
+    doc->outheader.cupsBytesPerLine = (unsigned int)bytes_per_line;
   }
 
   if (!cupsRasterWriteHeader(outras, &(doc->outheader)))
