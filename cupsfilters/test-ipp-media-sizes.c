@@ -261,6 +261,71 @@ check_custom(int search_width, int search_length, int expect_width,
 }
 
 
+// Sizes which are not in the table of libcups, all of them come back from its
+// look-up functions in the same record
+static int
+check_non_standard(void)
+{
+  ipp_t *printer = make_printer(NULL, 0, 0, 0);
+  ipp_t *media[2], *supported[2];
+  cups_array_t *sizes = NULL;
+  char name[IPP_MAX_NAME] = "";
+  int width = 12000, length = 19000;
+  int left = 300, bottom = 300, right = 300, top = 300;
+  int i, failed = 0;
+  static const char * const names[] =
+  {
+    "om_test_120x200mm", "om_other_140x250mm"
+  };
+
+  // The second one is a variant of the first one, with its own dimensions
+  media[0] = make_media(12000, 20000, 500);
+  media[1] = make_media(12000, 19000, 300);
+  supported[0] = make_size(12000, 20000);
+  supported[1] = make_size(13000, 22000);
+  for (i = 0; i < 2; i ++)
+    ippAddString(media[i], IPP_TAG_ZERO, IPP_TAG_KEYWORD, "media-size-name",
+                 NULL, names[0]);
+  ippAddCollections(printer, IPP_TAG_PRINTER, "media-col-database", 2,
+                    (const ipp_t **)media);
+  ippAddCollections(printer, IPP_TAG_PRINTER, "media-size-supported", 2,
+                    (const ipp_t **)supported);
+  ippAddStrings(printer, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "media-supported",
+                2, NULL, names);
+  for (i = 0; i < 2; i ++)
+  {
+    ippDelete(media[i]);
+    ippDelete(supported[i]);
+  }
+
+  cfGenerateSizes(printer, CF_GEN_SIZES_SEARCH, NULL, NULL,
+                   &width, &length, &left, &bottom, &right, &top,
+                   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, name, NULL);
+  if (width != 12000 || length != 19000 || left != 300)
+  {
+    fprintf(stderr, "Variant of a non-standard size: got %dx%d, margin %d\n",
+            width, length, left);
+    failed = 1;
+  }
+
+  // 120x200mm, 130x220mm, and 140x250mm
+  cfGenerateSizes(printer, CF_GEN_SIZES_DEFAULT, &sizes, NULL, NULL, NULL,
+                   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                   NULL, NULL, NULL, NULL, NULL, NULL);
+  if (cupsArrayGetCount(sizes) != 3)
+  {
+    fprintf(stderr, "Non-standard sizes: expected 3, got %d\n",
+            (int)cupsArrayGetCount(sizes));
+    failed = 1;
+  }
+
+  printf("Non-standard sizes: %s\n", failed ? "FAIL" : "PASS");
+  cupsArrayDelete(sizes);
+  ippDelete(printer);
+  return (failed);
+}
+
+
 static int
 check_header_default(void)
 {
@@ -392,6 +457,7 @@ main(void)
   failed |= check_custom(15000, 20000, 15000, 20000);
   failed |= check_custom(7600, 20000, 7620, 20000);
   failed |= check_custom(5000, 5000, 0, 0);
+  failed |= check_non_standard();
   failed |= check_header_default();
   failed |= check_back_side("image/pwg-raster", CF_BACKSIDE_ROTATED);
   failed |= check_back_side("image/urf", CF_BACKSIDE_FLIPPED);
