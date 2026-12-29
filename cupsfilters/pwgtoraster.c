@@ -1328,16 +1328,16 @@ out_page(pwgtoraster_doc_t *doc,
   if (iscanceled && iscanceled(icd))
   {
     // Canceled
-    log(ld, CF_LOGLEVEL_DEBUG,
-	"cfFilterPWGToRaster: Job canceled on input page %d", pageNo);
+    if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		 "cfFilterPWGToRaster: Job canceled on input page %d", pageNo);
     return (false);
   }
 
   if (!cupsRasterReadHeader(inras, &(doc->inheader)))
   {
     // Done
-    log(ld, CF_LOGLEVEL_DEBUG,
-	"cfFilterPWGToRaster: Job completed");
+    if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		 "cfFilterPWGToRaster: Job completed");
     return (false);
   }
 
@@ -1640,18 +1640,18 @@ out_page(pwgtoraster_doc_t *doc,
     if (doc->inheader.HWResolution[i] == 0 ||
 	doc->outheader.HWResolution[i] == 0)
     {
-      log(ld, CF_LOGLEVEL_ERROR,
-	  "cfFilterPWGToRaster: %s resolution must not be zero (input: %d dpi, output: %d dpi)",
-	  i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i],
-	  doc->outheader.HWResolution[i]);
+      if (log) log(ld, CF_LOGLEVEL_ERROR,
+		   "cfFilterPWGToRaster: %s resolution must not be zero (input: %d dpi, output: %d dpi)",
+		   i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i],
+		   doc->outheader.HWResolution[i]);
       return (false);
     }
 
     if (doc->outheader.HWResolution[i] == doc->inheader.HWResolution[i])
     {
-      log(ld, CF_LOGLEVEL_DEBUG,
-	  "cfFilterPWGToRaster: %s resolution: %d dpi",
-	  i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i]);
+      if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		   "cfFilterPWGToRaster: %s resolution: %d dpi",
+		   i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i]);
       continue;
     }
 
@@ -1659,42 +1659,42 @@ out_page(pwgtoraster_doc_t *doc,
     {
       if (doc->outheader.HWResolution[i] % doc->inheader.HWResolution[i])
       {
-	log(ld, CF_LOGLEVEL_ERROR,
-	    "cfFilterPWGToRaster: %s output resolution %d dpi is not an integer multiple of %s input resolution %d dpi",
-	    i == 0 ? "Horizontal" : "Vertical", doc->outheader.HWResolution[i],
-	    i == 0 ? "horizontal" : "vertical", doc->inheader.HWResolution[i]);
+	if (log) log(ld, CF_LOGLEVEL_ERROR,
+		     "cfFilterPWGToRaster: %s output resolution %d dpi is not an integer multiple of %s input resolution %d dpi",
+		     i == 0 ? "Horizontal" : "Vertical", doc->outheader.HWResolution[i],
+		     i == 0 ? "horizontal" : "vertical", doc->inheader.HWResolution[i]);
 	return (false);
       }
       else
       {
 	res_up_factor[i] =
 	  doc->outheader.HWResolution[i] / doc->inheader.HWResolution[i];
-	log(ld, CF_LOGLEVEL_DEBUG,
-	    "cfFilterPWGToRaster: %s input resolution: %d dpi; %s output resolution: %d dpi -> Raising by factor %d",
-	    i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i],
-	    i == 0 ? "Horizontal" : "Vertical", doc->outheader.HWResolution[i],
-	    res_up_factor[i]);
+	if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		     "cfFilterPWGToRaster: %s input resolution: %d dpi; %s output resolution: %d dpi -> Raising by factor %d",
+		     i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i],
+		     i == 0 ? "Horizontal" : "Vertical", doc->outheader.HWResolution[i],
+		     res_up_factor[i]);
       }
     }
     else if (doc->outheader.HWResolution[i] < doc->inheader.HWResolution[i])
     {
       if (doc->inheader.HWResolution[i] % doc->outheader.HWResolution[i])
       {
-	log(ld, CF_LOGLEVEL_ERROR,
-	    "cfFilterPWGToRaster: %s input resolution %d dpi is not an integer multiple of %s output resolution %d dpi",
-	    i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i],
-	    i == 0 ? "horizontal" : "vertical", doc->outheader.HWResolution[i]);
+	if (log) log(ld, CF_LOGLEVEL_ERROR,
+		     "cfFilterPWGToRaster: %s input resolution %d dpi is not an integer multiple of %s output resolution %d dpi",
+		     i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i],
+		     i == 0 ? "horizontal" : "vertical", doc->outheader.HWResolution[i]);
 	return (false);
       }
       else
       {
 	res_down_factor[i] =
 	  doc->inheader.HWResolution[i] / doc->outheader.HWResolution[i];
-	log(ld, CF_LOGLEVEL_DEBUG,
-	    "cfFilterPWGToRaster: %s input resolution: %d dpi; %s output resolution: %d dpi -> Reducing by factor %d",
-	    i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i],
-	    i == 0 ? "Horizontal" : "Vertical", doc->outheader.HWResolution[i],
-	    res_down_factor[i]);
+	if (log) log(ld, CF_LOGLEVEL_DEBUG,
+		     "cfFilterPWGToRaster: %s input resolution: %d dpi; %s output resolution: %d dpi -> Reducing by factor %d",
+		     i == 0 ? "Horizontal" : "Vertical", doc->inheader.HWResolution[i],
+		     i == 0 ? "Horizontal" : "Vertical", doc->outheader.HWResolution[i],
+		     res_down_factor[i]);
       }
     }
   }
