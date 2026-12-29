@@ -1418,8 +1418,7 @@ cfJoinResolutionArrays(cups_array_t **current,    // IO - Current array of commo
     *current = *new_arr;
     if (current_default)
     {
-      if (*current_default)
-	free(*current_default);
+      free(*current_default);
       *current_default = (new_default ? *new_default : NULL);
     }
     return 1;
