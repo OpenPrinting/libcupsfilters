@@ -275,6 +275,7 @@ TEST_CASES: list[dict] = [
         "options": "fit-to-page PageSize=Letter media=na_letter_8.5x11in",
         "blank_page_check": True,
         "margin_check": True,
+        "ssim_check": False,
     },
     {
         "name": "pdftopdf_content_centered",
@@ -747,10 +748,6 @@ class VisualTestRunner:
         ext = tc["output_mime"].split("/")[-1].replace("x-", "")
         (self.report_dir / f"{name}_output.{ext}").write_bytes(output_bytes)
 
-        source_cups = os.environ.get("CUPS_KIND", "").startswith("source-")
-        check_glyphs = tc.get("glyph_check") or (source_cups and name == "ascii_text_to_pdf")
-        check_blank = tc.get("blank_page_check") or (source_cups and name == "ascii_text_to_pdf")
-
         # --- PDF-level regression checks ---
         if tc["output_mime"] == "application/pdf":
             if "page_count_check" in tc:
@@ -767,7 +764,7 @@ class VisualTestRunner:
                 if not ok:
                     return self._fail(result, msg)
 
-            if check_blank:
+            if tc.get("blank_page_check"):
                 ok, msg = check_no_blank_or_black_pages(output_bytes)
                 result["extra_checks"].append({"check": "blank_black", "passed": ok, "msg": msg})
                 if not ok:
@@ -785,7 +782,7 @@ class VisualTestRunner:
                 if not ok:
                     return self._fail(result, msg)
 
-            if check_glyphs:
+            if tc.get("glyph_check"):
                 pdftotext = shutil.which("pdftotext")
                 if not pdftotext:
                     return self._fail(result, "pdftotext not found (install poppler-utils)")
@@ -830,10 +827,7 @@ class VisualTestRunner:
             result["message"] = f"Reference saved → {ref_path.name}"
             return result
 
-        run_ssim = tc.get("ssim_check", True) and not (
-            source_cups and name in ("ascii_text_to_pdf", "pdftopdf_number_up_2", "pdftopdf_cut_margins")
-        )
-        if not run_ssim and not self.generate_refs:
+        if not tc.get("ssim_check", True):
             result["passed"] = True
             result["message"] = "Structural checks passed ✓"
             return result

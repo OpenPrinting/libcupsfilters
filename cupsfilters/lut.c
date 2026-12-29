@@ -28,8 +28,7 @@
 void
 cfLutDelete(cf_lut_t *lut)		// I - Lookup table to free
 {
-  if (lut != NULL)
-    free(lut);
+  free(lut);
 }
 
 

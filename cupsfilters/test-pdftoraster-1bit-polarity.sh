@@ -6,9 +6,10 @@
 # a set bit for black.  K, GOLD and SILVER want a set bit for ink, W, SW and
 # WHITE a set bit for white, so a page that is one quarter black must come
 # out with about 25% or 75% of its bits set.  CMYK is rendered from RGB and
-# only sets K.  The narrow and tall cases render a page smaller than the
-# raster page: the rest must be written as white, and ASan (when usable
-# here) catches line converters running past the rendered rows.
+# only sets K.  Banded output must hold all bands of a row in one line.  The
+# narrow and tall cases render a page smaller than the raster page: the rest
+# must be written as white, and ASan (when usable here) catches line
+# converters running past the rendered rows.
 #
 set -euo pipefail
 
@@ -88,7 +89,8 @@ make_pdf(const char *path)
 // Fraction of set bits on the first output page, -1 on error.
 static double
 set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
-             unsigned width, unsigned height, unsigned colors)
+             unsigned width, unsigned height, unsigned colors,
+             cups_order_t order)
 {
   cups_page_header_t header, out;
   cf_filter_data_t   data;
@@ -105,8 +107,9 @@ set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
   header.cupsPageSize[0] = (float)width;
   header.cupsPageSize[1] = (float)height;
   header.cupsBitsPerColor = 1;
-  header.cupsBitsPerPixel = header.cupsNumColors = colors;
-  header.cupsColorOrder = CUPS_ORDER_CHUNKED;
+  header.cupsNumColors = colors;
+  header.cupsBitsPerPixel = order == CUPS_ORDER_CHUNKED ? colors : 1;
+  header.cupsColorOrder = order;
   header.cupsColorSpace = cspace;
 
   memset(&data, 0, sizeof(data));
@@ -142,6 +145,10 @@ set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
   {
     if (!cupsRasterReadPixels(r, line, out.cupsBytesPerLine))
       return (-1.0);
+    // A row of banded output holds one band per color
+    if (order == CUPS_ORDER_BANDED &&
+        out.cupsBytesPerLine != (out.cupsWidth + 7) / 8 * colors)
+      return (-1.0);
     for (unsigned x = 0; x < out.cupsWidth * colors; x ++)
       set += (line[x / 8] >> (7 - x % 8)) & 1;
   }
@@ -159,6 +166,7 @@ main(int argc, char **argv)
     const char    *name;
     unsigned      width, height, colors;
     double        expected;
+    cups_order_t  order;
   } tests[] =
   {
     { CUPS_CSPACE_K,     "K",         72,  72,  1, 0.25 },
@@ -169,7 +177,9 @@ main(int argc, char **argv)
     { CUPS_CSPACE_K,     "K narrow",  144, 72,  1, 0.125 },
     { CUPS_CSPACE_SW,    "SW narrow", 144, 72,  1, 0.875 },
     { CUPS_CSPACE_K,     "K tall",    72,  144, 1, 0.125 },
-    { CUPS_CSPACE_W,     "W tall",    72,  144, 1, 0.875 }
+    { CUPS_CSPACE_W,     "W tall",    72,  144, 1, 0.875 },
+    { CUPS_CSPACE_RGB,   "RGB band",  72,  144, 3, 0.875, CUPS_ORDER_BANDED },
+    { CUPS_CSPACE_CMYK,  "CMYK band", 72,  72,  4, 0.0625, CUPS_ORDER_BANDED }
   };
   char pdf[1024], ras[1024];
   int  failed = 0;
@@ -184,7 +194,7 @@ main(int argc, char **argv)
   for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i ++)
   {
     double f = set_fraction(pdf, ras, tests[i].cspace, tests[i].width,
-                            tests[i].height, tests[i].colors);
+                            tests[i].height, tests[i].colors, tests[i].order);
 
     printf("%-10s set=%.3f expected=%.3f\n", tests[i].name, f,
            tests[i].expected);
