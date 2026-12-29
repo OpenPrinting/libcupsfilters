@@ -1444,11 +1444,9 @@ generate_banner_pdf(banner_t *banner,
     }
   }
 
-  if (data->copies > 0)
-    copies = (unsigned)data->copies;
-  else
-    copies = get_int_option("copies", num_options, options, 1);
-
+  // Repeat the page to fill the sheet. The copies of the job are made by the
+  // filters after this one.
+  copies = get_int_option("number-up", num_options, options, 1);
   if (copies == 0)
     copies = 1;
   else if (copies > 1000)
