@@ -2041,10 +2041,8 @@ raster_base_header(cups_page_header_t *h,  // O - Raster header
   else
     h->cupsRenderingIntent[0] = '\0';
 
-  if (media_source != NULL)
-    free(media_source);
-  if (media_type != NULL)
-    free(media_type);
+  free(media_source);
+  free(media_type);
   cupsFreeOptions(num_options, options);
 
   return (0);
