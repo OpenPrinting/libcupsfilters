@@ -438,6 +438,11 @@ cfRasterPrepareHeader(cups_page_header_t *h,   // I  - Raster header
 				 options)) == NULL)
       quality = cfIPPAttrEnumValForPrinter(printer_attrs, job_attrs,
 					   "print-quality");
+    // IPP print-quality-default is an enum, not a keyword.
+    if (!quality &&
+        (attr = ippFindAttribute(printer_attrs, "print-quality-default",
+                                 IPP_TAG_ENUM)) != NULL)
+      quality = ippEnumString("print-quality", ippGetInteger(attr, 0));
     if (!quality)
     {
       quality = "normal";

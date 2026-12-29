@@ -139,6 +139,53 @@ run_test(const test_case_t *test)	// I - Test case
 }
 
 
+//
+// Check the printer's IPP quality default and an optional job override
+// on a printer supporting two PWG Raster depths.
+//
+
+static int
+test_quality(int job_quality, int no_high_depth, int expected_bits)
+{
+  cf_filter_data_t  data = { 0 };
+  cups_page_header_t h = { 0 };
+  cups_cspace_t     cspace = -1;
+  const char        *types[] = { "sgray_8", "sgray_16" };
+  int               ret;
+
+
+  data.printer_attrs = ippNew();
+  ippAddStrings(data.printer_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+                "pwg-raster-document-type-supported", 2, NULL, types);
+  ippAddString(data.printer_attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD,
+               "print-color-mode-default", NULL, "monochrome");
+  ippAddInteger(data.printer_attrs, IPP_TAG_PRINTER, IPP_TAG_ENUM,
+                "print-quality-default", IPP_QUALITY_HIGH);
+  if (job_quality)
+  {
+    data.job_attrs = ippNew();
+    ippAddInteger(data.job_attrs, IPP_TAG_JOB, IPP_TAG_ENUM,
+                  "print-quality", job_quality);
+  }
+
+  ret = cfRasterPrepareHeader(&h, &data, CF_FILTER_OUT_FORMAT_PWG_RASTER,
+                              CF_FILTER_OUT_FORMAT_PWG_RASTER, no_high_depth,
+                              &cspace);
+  ippDelete(data.job_attrs);
+  ippDelete(data.printer_attrs);
+
+  if (ret == 0 && h.cupsColorSpace == CUPS_CSPACE_SW &&
+      (int)h.cupsBitsPerColor == expected_bits)
+    return (1);
+
+  printf("FAIL: High default, job quality=%d, no_high_depth=%d: "
+         "expected %d-bit sGray, got %d bits, space %d, return value %d\n",
+         job_quality, no_high_depth, expected_bits, (int)h.cupsBitsPerColor,
+         (int)h.cupsColorSpace, ret);
+  return (0);
+}
+
+
 int
 main(void)
 {
@@ -242,6 +289,13 @@ main(void)
     if (!run_test(tests + i))
       failed ++;
   }
+
+  if (!test_quality(0, 0, 16))
+    failed ++;
+  if (!test_quality(IPP_QUALITY_NORMAL, 0, 8))
+    failed ++;
+  if (!test_quality(0, 1, 8))
+    failed ++;
 
   //
   // Regression test for issue #523: PCLm with cspace = -1 and NULL
