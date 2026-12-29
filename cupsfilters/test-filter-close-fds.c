@@ -3,6 +3,8 @@
 // file descriptors when they are done, so that a caller which passes the
 // write end of a pipe does not wait forever for the end of the data.
 //
+// Also checked here: cfFilterPWGToRaster() works without a log function.
+//
 // Copyright © 2026 by OpenPrinting.
 //
 // Licensed under Apache License v2.0.  See the file "LICENSE" for more
@@ -933,6 +935,33 @@ child_texttopdf_both1(void *ctx)
 
 
 //
+// 'child_pwgtoraster_no_log()' - The log function is optional.
+//
+
+static int
+child_pwgtoraster_no_log(void *ctx)
+{
+  io_paths_t		*p = (io_paths_t *)ctx;
+  cf_filter_data_t	data;
+  cf_filter_out_format_t format = CF_FILTER_OUT_FORMAT_PWG_RASTER;
+  int			infd, outfd, ret;
+
+  init_data(&data, "image/pwg-raster", "image/pwg-raster");
+  data.logfunc = NULL;
+  // Output at the resolution of the input, so that the page gets converted
+  data.num_options = cupsAddOption("Resolution", "72dpi", 0, &data.options);
+  infd  = open(p->input, O_RDONLY);
+  outfd = open(p->output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (infd < 0 || outfd < 0)
+    return (2);
+
+  ret = cfFilterPWGToRaster(infd, outfd, 1, &data, &format);
+  cupsFreeOptions(data.num_options, data.options);
+  return (ret ? 3 : 0);
+}
+
+
+//
 // 'have_banner_data()' / 'have_charset_data()' - Check optional runtime data.
 //
 
@@ -1012,6 +1041,7 @@ main(void)
   cf_filter_external_t	ext_true  = { .filter = "/bin/true" };
   cf_filter_run_as_user_t rau     = { .function = dummy_passthrough, .root = 1 };
   io_paths_t		io        = { txt, out };
+  io_paths_t		pwg_io    = { pwg, out };
   static const unsigned char sample_text[] = "Hello close-fds\n";
   static const unsigned char bad_data[]    = "NOT-A-VALID-FILE\n";
 
@@ -1198,6 +1228,8 @@ main(void)
     printf("SKIP: cfFilterTextToPDF (inputfd==outputfd==1) (no charsets/pdf.utf-8)\n");
   }
 #endif
+  passed &= run_in_child("cfFilterPWGToRaster (no log function)",
+                         child_pwgtoraster_no_log, &pwg_io);
   passed &= test_filter_popen(txt);
   passed &= test_filter_chain();
   passed &= run_in_child("cfFilterExternal (outputfd==0)",
