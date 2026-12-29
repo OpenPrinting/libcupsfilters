@@ -4,7 +4,8 @@
 #
 # Generates a minimal 1-page AcroForm PDF with an indirect /AP /N /Resources
 # dictionary (/Font /F1) and /AcroForm /DR (/Font /F2), runs cfFilterPDFToPDF(),
-# and verifies both fonts are preserved in the flattened page's /Resources/Font.
+# and verifies both fonts are preserved in the flattened page's /Resources/Font
+# and the drawing commands of the appearance stream in the flattened content.
 #
 set -euo pipefail
 
@@ -131,6 +132,9 @@ int main(int argc, char **argv) {
   pdfio_file_t *pdf;
   pdfio_obj_t *page;
   pdfio_dict_t *pdict, *res, *font;
+  pdfio_stream_t *st;
+  char appearance[256];
+  ssize_t bytes;
 
   if (argc < 3)
     return 2;
@@ -170,6 +174,17 @@ int main(int argc, char **argv) {
     pdfioFileClose(pdf);
     return 1;
   }
+
+  st = pdfioObjOpenStream(pdfioDictGetObj(pdfioDictGetDict(res, "XObject"), "Fxo1"), true);
+  bytes = st ? pdfioStreamRead(st, appearance, sizeof(appearance) - 1) : -1;
+  appearance[bytes > 0 ? bytes : 0] = '\0';
+  if (strncmp(appearance, "0 0 100 20 re f", 15)) {
+    fprintf(stderr, "Appearance stream was not copied correctly: \"%s\"\n", appearance);
+    pdfioStreamClose(st);
+    pdfioFileClose(pdf);
+    return 1;
+  }
+  pdfioStreamClose(st);
 
   pdfioFileClose(pdf);
 

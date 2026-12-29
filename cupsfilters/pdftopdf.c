@@ -2707,7 +2707,7 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
     N_object = getAppearance(Annot_dict, "N", p->logfunc, p->logdata); 
 
     N_object_dict = pdfioObjGetDict(N_object);
-    N_stream = pdfioObjOpenStream(N_object, true);
+    N_stream = NULL;
     is_widget = (pdfioObjGetSubtype(Annot_obj) &&
                  strcmp(pdfioObjGetSubtype(Annot_obj), "Widget") == 0);
 
@@ -2719,7 +2719,7 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
       process = false; 
     } 
     
-    if(process && N_stream) 
+    if(process && pdfioObjGetLength(N_object) > 0)
     { 
       char 		*content;
 
@@ -2815,7 +2815,6 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	  if (p->logfunc)
 	    p->logfunc(p->logdata, CF_LOGLEVEL_ERROR, "cfFilterPDFToPDF: Annotation appearance object is missing its dictionary.");
 	  free(content);
-	  pdfioStreamClose(N_stream);
 	  noAppearanceobjectCount++;
 	  continue;
 	} 
@@ -2867,8 +2866,12 @@ flatten_pdf(xform_prepare_t *p,			// I - Preparation data
 	   
 	form_xobj = pdfioFileCreateObj(outpage->pdf, form_xobj_dict);
 	
+	// PDFio cannot load other objects of the file (fonts, images, ...) while
+	// a stream is open, so open it only after copying the resources...
+	N_stream = pdfioObjOpenStream(N_object, true);
+
 	copied = false;
-	if (form_xobj &&
+	if (form_xobj && N_stream &&
 	    (dst_stream = pdfioObjCreateStream(form_xobj, PDFIO_FILTER_NONE)) != NULL)
 	{
 	  while ((bytes = pdfioStreamRead(N_stream, buffer, sizeof(buffer))) > 0)
