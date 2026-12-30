@@ -871,7 +871,7 @@ cfFilterImageToPDF(int inputfd,         // I - File descriptor input stream
       (val = cupsGetOption("output-order", num_options, options)) != NULL ||
       (val = cupsGetOption("page-delivery", num_options, options)) != NULL)
     doc.Reverse = (strcasecmp(val, "Reverse") == 0 ||
-		   strcasecmp(val, "reverse-order") == 0);
+		   strncasecmp(val, "reverse-order", 13) == 0);
   else
     doc.Reverse = cfIPPReverseOutput(printer_attrs, job_attrs);
 
