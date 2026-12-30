@@ -8,10 +8,11 @@
 //   "COPIES COLLATE; GEOMETRY; PAGES[; TEXT]"
 //
 // COPIES and COLLATE are the values of the "%%PDFTOPDFNumCopies" and
-// "%%PDFTOPDFCollate" comments, GEOMETRY lists the different media sizes
-// and "cm" matrices of the pages, PAGES lists the input pages on each
-// output page (0 for none), and TEXT lists the text pdftopdf added, such
-// as job sheets and page labels.
+// "%%PDFTOPDFCollate" comments, GEOMETRY lists the different media sizes,
+// "cm" matrices and page borders ("border[RECTANGLES LINE-WIDTH]") of
+// the pages, PAGES lists the input pages on each output page (0 for
+// none), and TEXT lists the text pdftopdf added, such as job sheets and
+// page labels.
 //
 // Copyright © 2026 by OpenPrinting.
 //
@@ -181,7 +182,11 @@ main(void)
     { 1, "application/vnd.cups-raster", NULL, NULL, 0, NULL, NULL, NULL, "booklet=on", NULL,
       "1 false; 595x842 cm[0.00 0.71 -0.71 0.00 595.28 0.15] cm[0.00 0.71 -0.71 0.00 595.28 421.09]; 4,1 2,3" },
     { 1, "application/vnd.cups-raster", NULL, NULL, 1, NULL, NULL, NULL, "number-up=6 number-up-layout=tblr page-border=double-thick", NULL,
-      "1 false; 612x792 cm[0.00 0.34 -0.34 0.00 306.00 54.24] cm[0.00 0.34 -0.34 0.00 594.00 54.24] cm[0.00 0.34 -0.34 0.00 306.00 294.24] cm[0.00 0.34 -0.34 0.00 594.00 294.24]; 1,2,3,4" },
+      "1 false; 612x792 border[2 2.00] cm[0.00 0.34 -0.34 0.00 306.00 54.24] border[2 2.00] cm[0.00 0.34 -0.34 0.00 594.00 54.24] border[2 2.00] cm[0.00 0.34 -0.34 0.00 306.00 294.24] border[2 2.00] cm[0.00 0.34 -0.34 0.00 594.00 294.24]; 1,2,3,4" },
+    { 1, "application/vnd.cups-raster", NULL, NULL, 0, NULL, NULL, NULL, "page-border=dobule", NULL,
+      "1 false; 595x842; 1 2 3 4" },
+    { 1, "application/vnd.cups-raster", NULL, NULL, 0, NULL, NULL, NULL, "page-border=Double", NULL,
+      "1 false; 595x842 border[2 0.50] cm[1.00 0.00 0.00 1.00 0.00 0.00]; 1 2 3 4" },
     { 1, "image/pwg-raster", NULL, NULL, 1, NULL, NULL, NULL, "outputorder=reverse page-set=even", NULL,
       "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00]; 4 2" },
     { 1, "application/vnd.cups-raster", NULL, NULL, 1, NULL, NULL, NULL, "page-label=Secret mirror=true", NULL,
@@ -192,6 +197,10 @@ main(void)
       "1 false; 595x842 cm[0.00 0.71 -0.71 0.00 595.00 210.77]; 1 2 3 4" }
   };
 
+
+  // The boxes pdftopdf draws with IPPTRANSFORM_DEBUG set would count as
+  // page borders
+  unsetenv("IPPTRANSFORM_DEBUG");
 
   if ((fd = mkstemp(input)) < 0)
   {
@@ -250,8 +259,8 @@ add(char       *s,			// I - String
 
 
 //
-// 'add_content()' - Add the "cm" matrices, input pages and text of a
-//                   content stream to a page.
+// 'add_content()' - Add the "cm" matrices, borders, input pages and text
+//                   of a content stream to a page.
 //
 // pdftopdf copies the input pages into the output page, so their
 // "/CFPageN" tags tell which input pages an output page holds.
@@ -265,7 +274,9 @@ add_content(page_t         *page,	// I - Page
 		*ptr,			// Pointer into data
 		*start,			// Start of token
 		number[6][32];		// Last 6 numbers
-  int		num_numbers = 0;	// Number of numbers
+  int		num_numbers = 0,	// Number of numbers
+		num_rects = 0;		// Rectangles in the current path
+  double	width = 1.0;		// Line width
   size_t	total = 0,		// Bytes read
 		len;			// Length of token
   ssize_t	bytes;			// Bytes read this time
@@ -331,7 +342,13 @@ add_content(page_t         *page,	// I - Page
       add(page->geometry, sizeof(page->geometry), " cm[%.2f %.2f %.2f %.2f %.2f %.2f]", strtod(number[0], NULL), strtod(number[1], NULL), strtod(number[2], NULL), strtod(number[3], NULL), strtod(number[4], NULL), strtod(number[5], NULL));
     else if (len > 7 && !strncmp(start, "/CFPage", 7))
       add(page->pages, sizeof(page->pages), "%s%.*s", page->pages[0] ? "," : "", (int)(len - 7), start + 7);
+    else if (len == 1 && *start == 'w' && num_numbers > 0)
+      width = strtod(number[num_numbers - 1], NULL);
+    else if (len == 1 && *start == 'S' && num_rects > 0)
+      add(page->geometry, sizeof(page->geometry), " border[%d %.2f]", num_rects, width);
 
+    // Only stroked rectangles ("re ... re S") are borders
+    num_rects   = (len == 2 && !strncmp(start, "re", 2)) ? num_rects + 1 : 0;
     num_numbers = 0;
   }
 }
