@@ -612,8 +612,11 @@ cfCatalogLookUpOption(char *name,                 // I - Option name
   if (!name || !options)
     return (NULL);
 
+  // The printer's catalog can have an option only for its choices, without
+  // text for the option itself
   if (printer_options &&
-      (opt = cfCatalogFindOption(printer_options, name)) != NULL)
+      (opt = cfCatalogFindOption(printer_options, name)) != NULL &&
+      opt->human_readable)
     return (opt->human_readable);
   if ((opt = cfCatalogFindOption(options, name)) != NULL)
     return (opt->human_readable);
@@ -671,6 +674,7 @@ cfCatalogLoad(const char *location,             // I - Catalog file location (pa
 		 //  1: "msgstr"
 		 //  2: "..." = "..."
 		 // 10: EOF, save last entry
+  int new_entry = 0; // Does the line start a new entry?
   int digit;
   int found_in_catalog = 0;
 
@@ -727,10 +731,15 @@ cfCatalogLoad(const char *location,             // I - Catalog file location (pa
       if (*(end - 1) == '\\') continue;
       start2 = NULL;
       end2 = NULL;
+      new_entry = 0;
       if (start > ptr)
       {
 	if (*(start - 1) == '\\') continue;
-	if (strncasecmp(ptr, "msgid", 5) == 0) part = 0;
+	if (strncasecmp(ptr, "msgid", 5) == 0)
+	{
+	  part = 0;
+	  new_entry = 1;
+	}
 	if (strncasecmp(ptr, "msgstr", 6) == 0) part = 1;
       }
       else
@@ -752,6 +761,7 @@ cfCatalogLoad(const char *location,             // I - Catalog file location (pa
 	  start2 ++;
 	  *end2 = '\0';
 	  part = 2;
+	  new_entry = 1;
 	}
 	else
 	  // Continuation line in message catalog file
@@ -787,7 +797,8 @@ cfCatalogLoad(const char *location,             // I - Catalog file location (pa
       if (part == 10)
 	break;
       // IPP attribute has to be defined with a single msgid line,
-      // no continuation lines
+      // no continuation lines. If this line starts a new entry, the
+      // previous one is only untranslated
       if (opt_name)
       {
 	free (opt_name);
@@ -797,8 +808,11 @@ cfCatalogLoad(const char *location,             // I - Catalog file location (pa
 	  free (choice_name);
 	  choice_name = NULL;
 	}
-	part = -1;
-	continue;
+	if (!new_entry)
+	{
+	  part = -1;
+	  continue;
+	}
       }
       // No continuation line in text/strings format
       if (part == 2 && (start2 == NULL || end2 == NULL))
