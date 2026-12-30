@@ -4,6 +4,9 @@
 #
 # 2.1.x accepted both names, the PDFio pdftopdf only read "mirror".
 #
+# And with number-up the whole sheet must be mirrored: each page moves to
+# the mirrored cell, together with the clip of its cell.
+#
 # Like testfilters.sh, this runs from the top-level build directory.
 #
 
@@ -16,8 +19,8 @@ if [[ ! -x "${TESTFILTERS}" ]]; then
   exit 99
 fi
 
-# The checker of the landscape-centered test follows the "cm" operators,
-# reuse it...
+# The checker of the landscape-centered test follows the "cm" operators
+# and the clip rectangles, reuse it...
 CHECKER_SRC="cupsfilters/test-pdftopdf-landscape-centered.c"
 if [[ ! -f "${CHECKER_SRC}" ]]; then
   echo "test file not found: ${CHECKER_SRC}" >&2
@@ -72,3 +75,22 @@ for c in ${CASES_LIST}; do
     }
   }'
 done
+
+# With number-up each page is clipped to its cell: the first page must
+# move from the left to the right half of the sheet, and the clip of its
+# cell with it...
+printf '%s\tapplication/pdf\t%s\tapplication/pdf\tGeneric\tPDF Color 2\t1\t1\tapplication/pdf\t42\tmirror-print-user\tmirror-print-4up\t1\tPageSize=Letter number-up=4 mirror=true\tpdftopdf\n' \
+  "${WORKDIR}/input.pdf" "${WORKDIR}/4up.out.pdf" > "${CASES}"
+"${TESTFILTERS}" "${CASES}"
+box="$("${CHECKER}" box "${WORKDIR}/4up.out.pdf" 612 792)"
+got="$("${CHECKER}" visible "${WORKDIR}/4up.out.pdf" 612 792)"
+echo "number-up=4 mirror=true: page placed on ${box}, visible part ${got}"
+awk -v b="${box}" -v g="${got}" 'BEGIN {
+  if (split(b, p, " ") != 4 || split(g, v, " ") != 4)
+    exit 1;
+  for (i = 1; i <= 4; i ++)
+    if (v[i] - p[i] > 0.01 || p[i] - v[i] > 0.01)
+      exit 1;
+}' || { echo "page is cut off by the clip of its cell" >&2; exit 1; }
+awk -v b="${box}" 'BEGIN { split(b, p, " "); exit !(p[1] > 305.99) }' ||
+  { echo "page is not in the mirrored cell" >&2; exit 1; }

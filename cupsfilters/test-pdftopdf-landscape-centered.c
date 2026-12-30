@@ -17,6 +17,11 @@
 //       input page's content starts on the first output page: at the first
 //       "BT" operator (pdftopdf copies the content inline) or "Do" operator.
 //
+//   test-pdftopdf-landscape-centered visible OUTPUT.pdf WIDTH HEIGHT
+//       Like "box", but print only the part of the rectangle which is
+//       inside the clipping rectangles ("re W n") in effect there, or
+//       "hidden" if none of it is.
+//
 //   test-pdftopdf-landscape-centered up OUTPUT.pdf
 //       Print the directions "dx dy dx dy" that the top and the right side
 //       of the input page's content point to on the first output page,
@@ -124,7 +129,8 @@ static int				// O - Exit status
 print_box(const char *filename,		// I - pdftopdf output
           double     width,		// I - Input page width
           double     height,		// I - Input page height
-          bool       up)		// I - Print the content's up direction?
+          bool       up,		// I - Print the content's up direction?
+          bool       visible)		// I - Print only the part inside the clip?
 {
   pdfio_file_t	*pdf;			// Output file
   pdfio_obj_t	*page;			// First page
@@ -138,6 +144,10 @@ print_box(const char *filename,		// I - pdftopdf output
 		ctm[6] = { 1.0, 0.0, 0.0, 1.0, 0.0, 0.0 },
 					// Current transformation matrix
 		stack[16][6],		// Saved matrices (q/Q)
+		clip[4] = { -1.0e9, -1.0e9, 1.0e9, 1.0e9 },
+					// Clipping box "x0 y0 x1 y1"
+		cstack[16][4],		// Saved clipping boxes (q/Q)
+		rect[4] = { 0.0 },	// Box of the last "re"
 		corners[4][2],		// Corners of the input page
 		x0, y0, x1, y1;		// Placed rectangle
   int		have = 0,		// Number of valid operands in last[]
@@ -216,13 +226,48 @@ print_box(const char *filename,		// I - pdftopdf output
         return (1);
       }
 
+      memcpy(cstack[depth], clip, sizeof(clip));
       memcpy(stack[depth ++], ctm, sizeof(ctm));
       have = 0;
     }
     else if (!strcmp(tok, "Q"))
     {
       if (depth > 0)
+      {
         memcpy(ctm, stack[-- depth], sizeof(ctm));
+        memcpy(clip, cstack[depth], sizeof(clip));
+      }
+      have = 0;
+    }
+    else if (!strcmp(tok, "re") && have >= 4)
+    {
+      // Box of the rectangle in page coordinates...
+      for (i = 0; i < 4; i ++)
+      {
+        double rx = last[2] + (i & 1) * last[4], ry = last[3] + (i >> 1) * last[5],
+               x = ctm[0] * rx + ctm[2] * ry + ctm[4],
+               y = ctm[1] * rx + ctm[3] * ry + ctm[5];
+
+        if (!i || x < rect[0])
+          rect[0] = x;
+        if (!i || y < rect[1])
+          rect[1] = y;
+        if (!i || x > rect[2])
+          rect[2] = x;
+        if (!i || y > rect[3])
+          rect[3] = y;
+      }
+      have = 0;
+    }
+    else if (!strcmp(tok, "W") || !strcmp(tok, "W*"))
+    {
+      for (i = 0; i < 2; i ++)
+      {
+        if (rect[i] > clip[i])
+          clip[i] = rect[i];
+        if (rect[i + 2] < clip[i + 2])
+          clip[i + 2] = rect[i + 2];
+      }
       have = 0;
     }
     else if (!strcmp(tok, "cm"))
@@ -284,6 +329,20 @@ print_box(const char *filename,		// I - pdftopdf output
       y1 = y;
   }
 
+  if (visible)
+  {
+    // The part of the page inside the clipping box...
+    x0 = x0 > clip[0] ? x0 : clip[0];
+    y0 = y0 > clip[1] ? y0 : clip[1];
+    x1 = x1 < clip[2] ? x1 : clip[2];
+    y1 = y1 < clip[3] ? y1 : clip[3];
+    if (x0 >= x1 || y0 >= y1)
+    {
+      puts("hidden");
+      return (0);
+    }
+  }
+
   printf("%.3f %.3f %.3f %.3f\n", x0, y0, x1, y1);
 
   return (0);
@@ -301,12 +360,15 @@ main(int  argc,				// I - Number of command-line args
   if ((argc == 5 || argc == 6) && !strcmp(argv[1], "make"))
     return (make_input(argv[2], atof(argv[3]), atof(argv[4]), argc == 6 ? atoi(argv[5]) : 0));
   else if (argc == 5 && !strcmp(argv[1], "box"))
-    return (print_box(argv[2], atof(argv[3]), atof(argv[4]), false));
+    return (print_box(argv[2], atof(argv[3]), atof(argv[4]), false, false));
+  else if (argc == 5 && !strcmp(argv[1], "visible"))
+    return (print_box(argv[2], atof(argv[3]), atof(argv[4]), false, true));
   else if (argc == 3 && !strcmp(argv[1], "up"))
-    return (print_box(argv[2], 0.0, 0.0, true));
+    return (print_box(argv[2], 0.0, 0.0, true, false));
 
   fprintf(stderr, "Usage: %s make INPUT.pdf WIDTH HEIGHT [ROTATE]\n"
                   "       %s box OUTPUT.pdf WIDTH HEIGHT\n"
-                  "       %s up OUTPUT.pdf\n", argv[0], argv[0], argv[0]);
+                  "       %s visible OUTPUT.pdf WIDTH HEIGHT\n"
+                  "       %s up OUTPUT.pdf\n", argv[0], argv[0], argv[0], argv[0]);
   return (1);
 }
