@@ -103,6 +103,16 @@ of this library are not affected, also not if they are in the same chain. The
 log function and the is-canceled function of the caller get called in the
 sandbox, too.
 
+A library or program can have its own filter functions restricted, too, if they
+only convert print data. For this it adds an array of them, with a NULL pointer
+at the end, to the filter data, with its own name after
+`CF_FILTER_SANDBOX_DATA_EXT`:
+
+    static const cf_filter_function_t functions[] = { myFilterAToB, NULL };
+
+    cfFilterDataAddExt(data, CF_FILTER_SANDBOX_DATA_EXT "myapp",
+                       (void *)functions);
+
 To turn off the sandbox, set the environment variable `CUPS_FILTERS_SANDBOX` to
 `off`. To build without sandbox support, use the `--disable-sandbox` option of
 `./configure`.

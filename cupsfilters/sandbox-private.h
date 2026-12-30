@@ -22,7 +22,7 @@ extern "C" {
 
 extern int	_cfSandboxRestrict(cf_filter_function_t function,
 				   void *parameters, int inputfd, int outputfd,
-				   cf_logfunc_t log, void *ld);
+				   cf_filter_data_t *data);
 
 #  ifdef __cplusplus
 }
