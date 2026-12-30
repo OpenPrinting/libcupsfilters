@@ -3469,12 +3469,6 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
     p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Page %u, cell %u/%u, cm=[%g %g %g %g %g %g], input=%p", (unsigned)(outpage - p->outpages + 1), (unsigned)layout + 1, (unsigned)p->num_layout, cm[0][0], cm[0][1], cm[1][0], cm[1][1], cm[2][0], cm[2][1], (void *)outpage->input[layout]);
 
 
-  if (p->options->mirror)
-  {
-    pdfio_matrix_t mirror_matrix = { {-1.0, 0.0}, {0.0, 1.0}, {outpage->media.x2, 0.0} };
-    pdfioContentMatrixConcat(outpage->output, mirror_matrix);
-  }
-
   pdfioContentMatrixConcat(outpage->output, cm);
 
   // Clip to the input box, like a viewer does.  The matrix above already
@@ -4548,6 +4542,14 @@ prepare_documents(
 	// Now copy the content streams to build the composite page, using the
 	// resource map for any named resources...
 	outpage->output = _cfPDFCreatePage(p->pdf, outpage->pagedict);
+
+	// Mirror the whole sheet, so that the cells with their clips, the
+	// page borders and the page labels move with the pages...
+	if (p->options->mirror)
+	{
+	  pdfio_matrix_t mirror_matrix = { {-1.0, 0.0}, {0.0, 1.0}, {outpage->media.x2, 0.0} };
+	  pdfioContentMatrixConcat(outpage->output, mirror_matrix);
+	}
 
 	for (layout = 0; layout < p->num_layout; layout ++)
 	{
