@@ -845,6 +845,8 @@ cfRasterSetColorSpace(cups_page_header_t *h,   // I  - Raster header
 	  {
 	    // Color space supported, check color depth values
 	    n = sscanf(q, "%d-%d", &dmin, &dmax);
+	    if (n < 1)
+	      continue;
 	    if (isupper(available[0]))
 	      // urf-supported specifies bits per pixel, we need bits per
 	      // color
