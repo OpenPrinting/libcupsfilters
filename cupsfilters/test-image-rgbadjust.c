@@ -65,5 +65,28 @@ main(void)
     failures ++;
   }
 
+  // Hue rotation must leave neutral grays unchanged.
+  for (int hue = 0; hue < 360; hue += 30)
+  {
+    cf_ib_t grays[256 * 3];
+
+    for (i = 0; i < 256; i ++)
+      grays[3 * i] = grays[3 * i + 1] = grays[3 * i + 2] = i;
+
+    cfImageRGBAdjust(grays, 256, 100, hue);
+    for (i = 0; i < 256; i ++)
+    {
+      cf_ib_t *p = grays + 3 * i;
+
+      if (p[0] != i || p[1] != i || p[2] != i)
+      {
+        printf("FAIL: hue=%d changed gray %d to %d,%d,%d\n",
+               hue, i, p[0], p[1], p[2]);
+        failures ++;
+        break;
+      }
+    }
+  }
+
   return (failures ? 1 : 0);
 }
