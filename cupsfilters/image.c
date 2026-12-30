@@ -1028,7 +1028,10 @@ find_bytes(FILE *fp,
     *size = 0;
   }
   else
-    *size = res + 1;
+  {
+    buf[res] = '\0';
+    *size = res;
+  }
 
   fseek(fp, originalOffset, SEEK_SET);
 
