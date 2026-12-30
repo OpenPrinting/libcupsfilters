@@ -34,7 +34,7 @@ typedef struct pclmtoraster_data_s	// @private@
 {
   int outformat;		// Output Format
   int numcolors;		// number of Colour components(e.g. 3 for RGB, 4 for CYMK..)
-  int rowsize;			// size of a row
+  size_t rowsize;		// size of a row
   cups_page_header_t header;	// CUPS page header
   char pageSizeRequested[64];	// Requested page size name
   int bi_level;			// flag for printing image swapping
@@ -777,17 +777,17 @@ select_convert_func(int			pgno,	 // I - Page number
   char *colorspace = data->colorspace;
   if (strcmp(colorspace, "/DeviceRGB") == 0)
   {
-    data->rowsize = header.cupsWidth * 3;
+    data->rowsize = (size_t)header.cupsWidth * 3;
     data->numcolors = 3;
   }
   else if (strcmp(colorspace, "/DeviceCMYK") == 0)
   {
-    data->rowsize = header.cupsWidth * 4;
+    data->rowsize = (size_t)header.cupsWidth * 4;
     data->numcolors = 4;
   }
   else if (strcmp(colorspace, "/DeviceGray") == 0)
   {
-    data->rowsize = header.cupsWidth;
+    data->rowsize = (size_t)header.cupsWidth;
     data->numcolors = 1;
   }
   else
@@ -797,7 +797,7 @@ select_convert_func(int			pgno,	 // I - Page number
 		 "defaulting to /deviceRGB",
 		 colorspace);
     strcpy(data->colorspace, "/DeviceRGB");  
-    data->rowsize = header.cupsWidth * 3;
+    data->rowsize = (size_t)header.cupsWidth * 3;
     data->numcolors = 3;
   }
 
