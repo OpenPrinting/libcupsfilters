@@ -553,7 +553,7 @@ save_icc_profile(const char *path, cmsHPROFILE profile)
 
 
 int
-main(void)
+test_pwgtopdf_icc(void)
 {
   static const cups_cspace_t srgb3[] = {
     CUPS_CSPACE_SRGB, CUPS_CSPACE_SRGB, CUPS_CSPACE_SRGB
