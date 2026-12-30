@@ -1402,12 +1402,17 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
     if (layout.has_placement && scale_x > 0.0 && scale_y > 0.0 &&
         media_w > 0.0 && media_h > 0.0)
     {
-      int mw = (int)(media_w * scale_x + 0.5);
-      int mh = (int)(media_h * scale_y + 0.5);
-      if (mw > 0 && mh > 0)
+      double mw = media_w * scale_x + 0.5;
+      double mh = media_h * scale_y + 0.5;
+      if (mw > INT_MAX || mh > INT_MAX)
       {
-        page_w = mw;
-        page_h = mh;
+        free_pclm_layout(&layout);
+        return (1);
+      }
+      if (mw >= 1.0 && mh >= 1.0)
+      {
+        page_w = (int)mw;
+        page_h = (int)mh;
       }
     }
 
@@ -1436,13 +1441,19 @@ out_page(cups_raster_t*	 raster, 	// I - Raster stream
     {
       pclm_strip_t *st = &layout.strips[si];
       int dst_x = 0, dst_y = cur_y;
+      cur_y += st->height;
       if (layout.has_placement && scale_x > 0.0 && scale_y > 0.0 &&
           st->sx > 0.0 && st->sy > 0.0)
       {
-        dst_x = (int)((st->tx - mediaBox[0]) * scale_x + 0.5);
-        dst_y = (int)((mediaBox[3] - (st->ty + st->sy)) * scale_y + 0.5);
+        double dx = (st->tx - mediaBox[0]) * scale_x + 0.5;
+        double dy = (mediaBox[3] - (st->ty + st->sy)) * scale_y + 0.5;
+        // Off-page strips draw nothing, and their offsets may not fit in an int
+        if (!(dx > -st->width && dx < page_w &&
+              dy > -st->height && dy < page_h))
+          continue;
+        dst_x = (int)dx;
+        dst_y = (int)dy;
       }
-      cur_y += st->height;
 
       int src_bpp = !strcmp(st->colorspace, "/DeviceCMYK") ? 4 :
                     (!strcmp(st->colorspace, "/DeviceGray") ? 1 : 3);
