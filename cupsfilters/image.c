@@ -1011,8 +1011,14 @@ find_bytes(FILE *fp,
 
   // calculating the size of the file
   long int res = ftell(fp);
-  if (res <= 0 || res > CF_EXIF_MAX_SIZE)
+  if (res <= 0)
     goto error;
+
+  // libexif only finds Exif data in the APPn markers at the start of a
+  // JPEG file, so the first CF_EXIF_MAX_SIZE bytes are enough for a large
+  // one...
+  if (res > CF_EXIF_MAX_SIZE)
+    res = CF_EXIF_MAX_SIZE;
 
   if (fseek(fp, 0, SEEK_SET) != 0)
     goto error;

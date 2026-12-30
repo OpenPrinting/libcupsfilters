@@ -260,6 +260,7 @@ check_resolution(const char *filename,	// I - Scratch file
                  int        jfif_unit,	// I - 0 = none, 1 = inch, 2 = cm
                  int        jfif_density,// I - Resolution in the JFIF header
                  int        exif_unit,	// I - 0 = no resolution, 2 = inch, 3 = cm
+                 off_t      size,	// I - Size to pad the file to or 0
                  unsigned   ppi)	// I - Expected resolution
 {
   cf_image_t	*img = NULL;		// Image
@@ -268,6 +269,7 @@ check_resolution(const char *filename,	// I - Scratch file
 
   if (!write_jpeg(filename, orientation, 0, jfif_unit, jfif_density,
                   exif_unit) &&
+      (!size || !truncate(filename, size)) &&
       (img = cfImageOpen(filename, CF_IMAGE_WHITE, CF_IMAGE_WHITE, 100, 0,
 			 NULL)) != NULL)
   {
@@ -310,16 +312,20 @@ main(void)
   // Not a valid orientation: the image as it is stored
   failures += check_orientation(filename, 9, 0, 1);
 
-  failures += check_resolution(filename, "JFIF 118 per cm", 0, 2, 118, 0, 300);
+  failures += check_resolution(filename, "JFIF 118 per cm", 0, 2, 118, 0, 0, 300);
   failures += check_resolution(filename,
 			       "JFIF 600 per inch, Exif without resolution",
-			       1, 1, 600, 0, 600);
+			       1, 1, 600, 0, 0, 600);
   failures += check_resolution(filename,
 			       "JFIF 300 per inch, Exif 236.22 per inch",
-			       0, 1, 300, 2, 236);
+			       0, 1, 300, 2, 0, 236);
   failures += check_resolution(filename,
 			       "JFIF 300 per inch, Exif 236.22 per cm",
-			       0, 1, 300, 3, 600);
+			       0, 1, 300, 3, 0, 600);
+  // A file over the 5 MiB that are read for the Exif data
+  failures += check_resolution(filename,
+			       "6 MiB, JFIF 300 per inch, Exif 236.22 per cm",
+			       0, 1, 300, 3, 6 * 1024 * 1024, 600);
 
   unlink(filename);
 
