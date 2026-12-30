@@ -55,6 +55,7 @@
 //
 
 #include "image-private.h"
+#include <stdint.h>
 
 
 //
@@ -500,7 +501,9 @@ cfImageRGBAdjust(cf_ib_t   *pixels,	// IO - Input/output pixels
   float			mat[3][3];	// Color adjustment matrix
   static int		last_sat = 100,	// Last saturation used
 			last_hue = 0;	// Last hue used
-  static cups_clut_t	*lut = NULL;	// Lookup table for matrix
+  enum { scale = 1 << 26 };             // Fractional precision for RGB
+  static int64_t        (*lut)[3][256] = NULL;
+  int64_t               value;          // Scaled output channel
 
 
   if (saturation != last_sat || hue != last_hue || !lut)
@@ -518,19 +521,21 @@ cfImageRGBAdjust(cf_ib_t   *pixels,	// IO - Input/output pixels
     //
 
     if (lut == NULL)
-      lut = calloc(3, sizeof(cups_clut_t));
+      lut = calloc(3, sizeof(*lut));
 
     if (lut == NULL)
       return;
 
     //
-    // Convert the matrix into a 3x3 array of lookup tables...
+    // Keep fractional contributions until all three channels are added.
+    // Include the rounding bias once, in the red lookup table.
     //
 
     for (i = 0; i < 3; i ++)
       for (j = 0; j < 3; j ++)
         for (k = 0; k < 256; k ++)
-          lut[i][j][k] = mat[i][j] * k + 0.5;
+          lut[i][j][k] = (int64_t)((double)mat[i][j] * k * scale) +
+                         (i == 0 ? scale / 2 : 0);
 
     //
     // Save the saturation and hue to compare later...
@@ -550,35 +555,16 @@ cfImageRGBAdjust(cf_ib_t   *pixels,	// IO - Input/output pixels
     g = pixels[1];
     b = pixels[2];
 
-    i = lut[0][0][r] +
-        lut[1][0][g] +
-        lut[2][0][b];
-    if (i < 0)
-      pixels[0] = 0;
-    else if (i > 255)
-      pixels[0] = 255;
-    else
-      pixels[0] = i;
-
-    i = lut[0][1][r] +
-        lut[1][1][g] +
-        lut[2][1][b];
-    if (i < 0)
-      pixels[1] = 0;
-    else if (i > 255)
-      pixels[1] = 255;
-    else
-      pixels[1] = i;
-
-    i = lut[0][2][r] +
-        lut[1][2][g] +
-        lut[2][2][b];
-    if (i < 0)
-      pixels[2] = 0;
-    else if (i > 255)
-      pixels[2] = 255;
-    else
-      pixels[2] = i;
+    for (i = 0; i < 3; i ++)
+    {
+      value = lut[0][i][r] + lut[1][i][g] + lut[2][i][b];
+      if (value < 0)
+        pixels[i] = 0;
+      else if (value >= 255LL * scale)
+        pixels[i] = 255;
+      else
+        pixels[i] = (cf_ib_t)(value / scale);
+    }
 
     count --;
     pixels += 3;
