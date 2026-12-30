@@ -11,6 +11,9 @@
 // cfFilterPOpen() must not write out the caller's unflushed stdio
 // buffers a second time.
 //
+// And the log lines which several filter processes write at the same
+// time with cfCUPSLogFunc() must each arrive in one piece.
+//
 // Licensed under Apache License v2.0. See the file "LICENSE" for more
 // information.
 //
@@ -19,9 +22,15 @@
 #include <cupsfilters/filter.h>
 #include <cupsfilters/libcups2-private.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+#define LOG_WRITERS 4
+#define LOG_LINES   2000
 
 static int
 exit_filter(int inputfd, int outputfd, int seekable,
@@ -158,6 +167,73 @@ count_buffered_line(int use_popen)
   return (lines);
 }
 
+//
+// Let several processes log with cfCUPSLogFunc() at the same time, to
+// one pipe as the filter processes of a CUPS job do, and return how
+// many of the lines do not arrive in one piece. Every 50th line is
+// longer than the buffer of cfCUPSLogFunc(), on systems which write a
+// line of that length to a pipe in one piece (PIPE_BUF).
+//
+
+static int
+count_broken_log_lines(void)
+{
+  char filler[3001], line[4096], expected[4096];
+  int fds[2], saved, i, j, whole = 0, error = 0;
+  pid_t pids[LOG_WRITERS];
+  FILE *fp;
+
+  memset(filler, 'x', sizeof(filler) - 1);
+  filler[sizeof(filler) - 1] = '\0';
+  if (PIPE_BUF < (int)sizeof(line))
+    filler[0] = '\0';
+  fflush(stderr);
+  if (pipe(fds))
+    return (-1);
+  if ((saved = dup(2)) < 0)
+  {
+    close(fds[0]);
+    close(fds[1]);
+    return (-1);
+  }
+  dup2(fds[1], 2);
+  close(fds[1]);
+  for (i = 0; i < LOG_WRITERS; i ++)
+    if ((pids[i] = fork()) == 0)
+    {
+      close(fds[0]);
+      for (j = 0; j < LOG_LINES; j ++)
+	cfCUPSLogFunc(NULL, CF_LOGLEVEL_DEBUG, "writer %d line %d %s", i, j,
+		      j % 50 ? "" : filler);
+      _exit(0);
+    }
+  dup2(saved, 2);
+  close(saved);
+  if (!(fp = fdopen(fds[0], "r")))
+  {
+    close(fds[0]);
+    error = 1;
+  }
+  else
+  {
+    while (fgets(line, sizeof(line), fp))
+      if (sscanf(line, "DEBUG: writer %d line %d", &i, &j) == 2)
+      {
+	snprintf(expected, sizeof(expected), "DEBUG: writer %d line %d %s\n",
+		 i, j, j % 50 ? "" : filler);
+	if (!strcmp(line, expected))
+	  whole ++;
+      }
+    fclose(fp);
+  }
+  for (i = 0; i < LOG_WRITERS; i ++)
+    if (pids[i] < 0)
+      error = 1;
+    else
+      waitpid(pids[i], NULL, 0);
+  return (error ? -1 : LOG_WRITERS * LOG_LINES - whole);
+}
+
 int
 main(void)
 {
@@ -200,6 +276,14 @@ main(void)
 	      i ? "cfFilterPOpen()" : "cfFilterChain()", result);
       failed = 1;
     }
+
+  if ((result = count_broken_log_lines()) != 0)
+  {
+    fprintf(stderr,
+	    "FAIL: cfCUPSLogFunc(): %d of %d log lines not in one piece\n",
+	    result, LOG_WRITERS * LOG_LINES);
+    failed = 1;
+  }
 
   if (!failed)
     puts("PASS: cfFilterChain() exit status");
