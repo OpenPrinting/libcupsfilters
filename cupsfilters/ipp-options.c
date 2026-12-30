@@ -614,7 +614,31 @@ _cfFilterOptionsCreate(cf_filter_data_t *data,	    // I - Filter data or `NULL`
   }
 
   if ((value = get_option("page-border", num_options, options)) != NULL)
-    cupsCopyString(ippo->page_border, value, sizeof(ippo->page_border));
+  {
+    static const char * const borders[] =
+    {					// "page-border" values
+      "none",
+      "single",
+      "single-thick",
+      "double",
+      "double-thick"
+    };
+
+    // pdftopdf draws a border for anything but "none", so unknown values
+    // must not get through; match without case like libcupsfilters 2.1.x...
+    for (i = 0; i < (sizeof(borders) / sizeof(borders[0])); i ++)
+    {
+      if (!strcasecmp(value, borders[i]))
+      {
+        cupsCopyString(ippo->page_border, borders[i], sizeof(ippo->page_border));
+        break;
+      }
+    }
+
+    if (i >= (sizeof(borders) / sizeof(borders[0])) && data && data->logfunc)
+      data->logfunc(data->logdata, CF_LOGLEVEL_WARN,
+		    "cfFilterPDFToPDF: Unsupported page-border value %s, using page-border=none", value);
+  }
 
   if ((value = get_option("page-top", num_options, options)) != NULL)
     ippo->page_top = atoi(value);
