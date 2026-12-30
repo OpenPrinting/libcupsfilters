@@ -59,6 +59,45 @@ add_filter(cups_array_t *chain, cf_filter_function_t function,
   return (filter);
 }
 
+#ifndef HAVE_GHOSTSCRIPT
+//
+// 'pdf_to_raster_filter()' - Call cfFilterPDFToRaster() with the resolved
+//                            output format from cfFilterUniversal().
+//
+
+static int				// O - Error status
+pdf_to_raster_filter(int inputfd,	// I - File descriptor input stream
+		     int outputfd,	// I - File descriptor output stream
+		     int inputseekable,	// I - Is input stream seekable?
+		     cf_filter_data_t *data, // I - Job and printer data
+		     void *parameters)	// I - Output format pointer
+{
+  cf_filter_data_t	raster_data = *data;
+  cf_filter_out_format_t outformat =
+    parameters ? *(cf_filter_out_format_t *)parameters :
+		 CF_FILTER_OUT_FORMAT_CUPS_RASTER;
+
+  switch (outformat)
+  {
+    case CF_FILTER_OUT_FORMAT_PWG_RASTER:
+      raster_data.final_content_type = (char *)"image/pwg-raster";
+      break;
+    case CF_FILTER_OUT_FORMAT_APPLE_RASTER:
+      raster_data.final_content_type = (char *)"image/urf";
+      break;
+    case CF_FILTER_OUT_FORMAT_PCLM:
+      raster_data.final_content_type = (char *)"application/PCLm";
+      break;
+    default:
+      raster_data.final_content_type = (char *)"application/vnd.cups-raster";
+      break;
+  }
+
+  return (cfFilterPDFToRaster(inputfd, outputfd, inputseekable,
+			      &raster_data, NULL));
+}
+#endif // !HAVE_GHOSTSCRIPT
+
 
 //
 // 'cfFilterUniversal()' - Filter a file from any input format to any output format.
@@ -319,9 +358,9 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
 
       if (!is_pdf_out)
       {
-#if defined(HAVE_GHOSTSCRIPT)
       if (!strcasecmp(output_type, "vnd.cups-pdf-ocr"))
       {
+#ifdef HAVE_GHOSTSCRIPT
 	// Searchable PDF: OCR text layer on top of the (scanned) pages
 
 	outformat = CF_FILTER_OUT_FORMAT_PDF_OCR;
@@ -331,6 +370,17 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
 	  goto allocation_failed;
 	if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		     "cfFilterUniversal: Adding %s to chain", filter->name);
+#else
+	// Searchable PDF (OCR) requires Ghostscript -> Error
+	if (log) log(ld, CF_LOGLEVEL_ERROR,
+		     "cfFilterUniversal: Searchable PDF (OCR) requires Ghostscript.");
+	ret = 1;
+	if (inputfd >= 0)
+	  close(inputfd);
+	if (outputfd >= 0 && outputfd != inputfd)
+	  close(outputfd);
+	goto cleanup;
+#endif // HAVE_GHOSTSCRIPT
       }
       else if (strcasecmp(output_type, "vnd.cups-pdf"))
       {
@@ -339,30 +389,26 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
 	    !strcasecmp(output_type, "pwg-raster") ||
 	    !strcasecmp(output_type, "PCLm"))
 	{
-#  ifdef HAVE_GHOSTSCRIPT
-
 	  outformat = CF_FILTER_OUT_FORMAT_CUPS_RASTER;
 	  if (!strcasecmp(output_type, "pwg-raster"))
 	    outformat = CF_FILTER_OUT_FORMAT_PWG_RASTER;
 	  else if (!strcasecmp(output_type, "urf"))
 	    outformat = CF_FILTER_OUT_FORMAT_APPLE_RASTER;
-	  else if(!strcasecmp(output_type, "PCLm"))
+	  else if (!strcasecmp(output_type, "PCLm"))
 	    outformat = CF_FILTER_OUT_FORMAT_PCLM;
+#  ifdef HAVE_GHOSTSCRIPT
 	  filter = add_filter(filter_chain, cfFilterGhostscript,
 	                      &outformat, sizeof(outformat), "ghostscript");
-	  if (!filter)
-	    goto allocation_failed;
-	  if (log) log(ld, CF_LOGLEVEL_DEBUG,
-		       "cfFilterUniversal: Adding %s to chain",
-		       filter->name);
 #  else
-	  filter = add_filter(filter_chain, cfFilterPDFToRaster,
-	                      NULL, 0, "pdftoraster");
+	  filter = add_filter(filter_chain, pdf_to_raster_filter,
+	                      &outformat, sizeof(outformat), "pdftoraster");
+#  endif // HAVE_GHOSTSCRIPT
 	  if (!filter)
 	    goto allocation_failed;
 	  if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		       "cfFilterUniversal: Adding %s to chain",
 		       filter->name);
+#  ifndef HAVE_GHOSTSCRIPT
 	  if (!strcasecmp(output_type, "PCLm"))
 	  {
 
@@ -374,18 +420,15 @@ cfFilterUniversal(int inputfd,		// I - File descriptor input stream
 	    if (log) log(ld, CF_LOGLEVEL_DEBUG,
 			 "cfFilterUniversal: Adding %s to chain", filter->name);
 	  }
-#  endif // HAVE_GHOSTSCRIPT
+#  endif // !HAVE_GHOSTSCRIPT
 	}
 	else
 	{
-#endif // HAVE_GHOSTSCRIPT
 	  // Output format is not PDF and unknown -> Error
 	  ret = 1;
 	  goto out;
-#if defined(HAVE_GHOSTSCRIPT)
 	}
       }
-#endif // HAVE_GHOSTSCRIPT
       }
     }
   }
