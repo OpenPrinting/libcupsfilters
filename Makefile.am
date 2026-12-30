@@ -196,8 +196,7 @@ check_PROGRAMS = \
 	test-filter-close-fds \
 	test-pdftopdf-cancel \
 	test-pdftopdf-thread-stack \
-	test-pwgtopdf-srgb \
-	test-pwgtopdf-icc \
+	test-pwgtopdf \
 	testfilters
 
 TESTS = \
@@ -230,8 +229,7 @@ TESTS = \
 	test-filter-close-fds \
 	test-pdftopdf-cancel \
 	test-pdftopdf-thread-stack \
-	test-pwgtopdf-srgb \
-	test-pwgtopdf-icc \
+	test-pwgtopdf \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
 	cupsfilters/test-imagetoraster-row-size.sh \
@@ -565,15 +563,19 @@ test_pdftopdf_thread_stack_LDADD = \
 	$(CUPS_LIBS) \
 	-lpthread
 
-test_pwgtopdf_srgb_SOURCES = \
-	cupsfilters/test-pwgtopdf-srgb.c
-test_pwgtopdf_srgb_CFLAGS = \
+test_pwgtopdf_SOURCES = \
+	cupsfilters/test-pwgtopdf.c \
+	cupsfilters/test-pwgtopdf-srgb.c \
+	cupsfilters/test-pwgtopdf-icc.c
+test_pwgtopdf_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(LIBPDFIO_CFLAGS) \
+	$(LCMS_CFLAGS) \
 	$(CUPS_CFLAGS)
-test_pwgtopdf_srgb_LDADD = \
+test_pwgtopdf_LDADD = \
 	libcupsfilters.la \
 	$(LIBPDFIO_LIBS) \
+	$(LCMS_LIBS) \
 	$(CUPS_LIBS)
 
 test_rastertopwg_cancel_SOURCES = \
@@ -681,18 +683,6 @@ test_pdftopdf_null_value_LDADD = \
 	$(LIBPDFIO_LIBS) \
 	$(CUPS_LIBS)
 
-test_pwgtopdf_icc_SOURCES = \
-	cupsfilters/test-pwgtopdf-icc.c
-test_pwgtopdf_icc_CFLAGS = \
-	-I$(srcdir)/cupsfilters/ \
-	$(LIBPDFIO_CFLAGS) \
-	$(LCMS_CFLAGS) \
-	$(CUPS_CFLAGS)
-test_pwgtopdf_icc_LDADD = \
-	libcupsfilters.la \
-	$(LIBPDFIO_LIBS) \
-	$(LCMS_LIBS) \
-	$(CUPS_LIBS)
 
 testpdf1_SOURCES = \
 	cupsfilters/testpdf1.c \

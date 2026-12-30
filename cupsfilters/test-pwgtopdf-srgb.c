@@ -195,7 +195,7 @@ check_page(pdfio_file_t *pdf,		// I - PDF file
 //
 
 int					// O - Exit status
-main(void)
+test_pwgtopdf_srgb(void)
 {
   char			pwg[] = "/tmp/pwgtopdf-srgb-XXXXXX.pwg",
 			out[] = "/tmp/pwgtopdf-srgb-XXXXXX.pdf";
