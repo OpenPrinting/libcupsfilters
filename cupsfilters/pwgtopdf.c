@@ -1848,7 +1848,13 @@ prepare_pdf_page(struct pdf_info *info,
   }
 
   if (!error)
+  {
     fn(info, doc);
+    // sGray is luminance like PDF gray, only K (ink coverage) needs
+    // inverting, also when a profile is applied
+    if (color_space == CUPS_CSPACE_SW)
+      doc->bit_function = no_bit_conversion;
+  }
 
   return (error);
 }

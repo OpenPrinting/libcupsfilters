@@ -369,6 +369,8 @@ libcupsfilters_la_SOURCES = \
 	cupsfilters/raster.c \
 	cupsfilters/rastertopwg.c \
 	cupsfilters/rgb.c \
+	cupsfilters/sandbox.c \
+	cupsfilters/sandbox-private.h \
 	cupsfilters/srgb.c \
 	cupsfilters/texttopdf.c \
 	cupsfilters/texttotext.c \

@@ -439,10 +439,11 @@ cfImageCMYKToWhite(
     {
       w = 255 - (31 * in[0] + 61 * in[1] + 8 * in[2]) / 100 - in[3];
 
+      // The density applies to the ink, not to the luminance
       if (w > 0)
-        *out++ = cfImageDensity[w];
+        *out++ = 255 - cfImageDensity[255 - w];
       else
-        *out++ = cfImageDensity[0];
+        *out++ = 255 - cfImageDensity[255];
 
       in += 4;
       count --;

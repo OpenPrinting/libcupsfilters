@@ -1416,12 +1416,16 @@ cfJoinResolutionArrays(cups_array_t **current,    // IO - Current array of commo
     // We are adding the very first resolution array, simply make it
     // our common resolutions array
     *current = *new_arr;
+    *new_arr = NULL;
     if (current_default)
     {
-      if (*current_default)
-	free(*current_default);
+      free(*current_default);
       *current_default = (new_default ? *new_default : NULL);
     }
+    else if (new_default && *new_default)
+      free(*new_default);
+    if (new_default)
+      *new_default = NULL;
     return 1;
   }
   else if (cupsArrayGetCount(*current) == 0)

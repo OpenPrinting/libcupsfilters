@@ -71,6 +71,43 @@ compatibility.
 
 ---
 
+## SANDBOX FOR THE FILTER FUNCTIONS
+
+On Linux the filter functions which convert print data, like
+`cfFilterPDFToPDF()` or `cfFilterGhostscript()`, give up access which they do
+not need, when they get called through `cfFilterChain()` or `cfFilterPOpen()`.
+These run each filter function in its own process. So a bug in a filter
+function, or in a program which it calls, like Ghostscript, triggered by a
+malicious print job, does not give access to everything that the calling
+program, often a Printer Application running as root, can access.
+
+In the sandbox a filter function can
+
+- read its input, but no other files in `/var/spool`, and no files in `/home`
+  and `/root`, except fonts, color profiles, and the directories which the
+  caller has set. If it runs as root, it also cannot read `/etc/shadow` and the
+  private keys in `/etc`. Everything else can be read as usual.
+- only write into the directories for temporary files (`TMPDIR`, `/tmp`,
+  `/var/tmp`, and `/dev/shm`), and not run programs from there.
+- only open device files like `/dev/null`, which do not belong to hardware.
+- not use TCP (from Linux 6.7 on) and UDP (Landlock ABI version 10).
+- not attach to other processes as a debugger, or send signals to them (from
+  Linux 6.12 on).
+
+The kernel needs to support Landlock (from Linux 5.13 on), otherwise nothing
+changes. This does not replace `cfFilterRunAsUser()`, both can be used
+together.
+
+`cfFilterExternal()`, `cfFilterTee()`, and filter functions which are not part
+of this library are not affected, also not if they are in the same chain. The
+log function and the is-canceled function of the caller get called in the
+sandbox, too.
+
+To turn off the sandbox, set the environment variable `CUPS_FILTERS_SANDBOX` to
+`off`. To build without sandbox support, use the `--disable-sandbox` option of
+`./configure`.
+
+
 ## SEARCHABLE PDF OUTPUT FOR SCANS (OCR)
 
 Scans delivered as PDF by IPP Scan or a Scanner Application are

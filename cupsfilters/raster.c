@@ -36,8 +36,8 @@
 // Local functions
 //
 
-static int raster_black_depth(const char *available, int high_depth,
-			      int *num_depths);
+static int raster_black_depth(const char *available, int bi_level,
+			      int high_depth, int *num_depths);
 static int raster_base_header(cups_page_header_t *h, cf_filter_data_t *data,
 			      int pwg_raster);
 
@@ -438,6 +438,11 @@ cfRasterPrepareHeader(cups_page_header_t *h,   // I  - Raster header
 				 options)) == NULL)
       quality = cfIPPAttrEnumValForPrinter(printer_attrs, job_attrs,
 					   "print-quality");
+    // IPP print-quality-default is an enum, not a keyword.
+    if (!quality &&
+        (attr = ippFindAttribute(printer_attrs, "print-quality-default",
+                                 IPP_TAG_ENUM)) != NULL)
+      quality = ippEnumString("print-quality", ippGetInteger(attr, 0));
     if (!quality)
     {
       quality = "normal";
@@ -632,13 +637,14 @@ cfRasterPrepareHeader(cups_page_header_t *h,   // I  - Raster header
 //
 // 'raster_black_depth()' - Find the color depth to use with the black_N
 //                          types of pwg-raster-document-type-supported.
-//                          black_1 is bi-level, so it is only taken if
-//                          there is no other depth.
+//                          Reserve black_1 for bi-level jobs unless
+//                          it is the only depth.
 //
 
 static int				// O - Bits per color, 0 if no black_N
 raster_black_depth(
     const char *available,		// I - Available raster types
+    int        bi_level,		// I - Prefer 1 bit?
     int        high_depth,		// I - Prefer the highest depth?
     int        *num_depths)		// O - Number of depths other than 1
 {
@@ -646,7 +652,7 @@ raster_black_depth(
   int		depth,			// Depth of current entry
 		lowest = 0,		// Lowest depth other than 1
 		highest = 0,		// Highest depth
-		bi_level = 0;		// black_1 present?
+		has_one = 0;		// black_1 present?
 
 
   *num_depths = 0;
@@ -657,7 +663,7 @@ raster_black_depth(
       continue;
 
     if ((depth = atoi(p + 6)) == 1)
-      bi_level = 1;
+      has_one = 1;
     else if (depth > 1)
     {
       (*num_depths) ++;
@@ -668,10 +674,9 @@ raster_black_depth(
     }
   }
 
-  if (lowest)
-    return (high_depth ? highest : lowest);
-  else
-    return (bi_level);
+  if (bi_level && has_one)
+    return (1);
+  return (lowest ? (high_depth ? highest : lowest) : has_one);
 }
 
 
@@ -714,6 +719,7 @@ cfRasterSetColorSpace(cups_page_header_t *h,   // I  - Raster header
 			   // 2: sRGB for mono
   const char *p, *q = NULL;
   int black_depth, num_black_depths;
+  int bi_level, sgray_one = 0;
 
   // Range-check
   if (!h || !available || !cspace)
@@ -728,23 +734,16 @@ cfRasterSetColorSpace(cups_page_header_t *h,   // I  - Raster header
       *cspace != CUPS_CSPACE_RGB && *cspace != CUPS_CSPACE_CMYK)
     return (-1);
 
-  // Depth for the black_N types, if the printer has any
-  black_depth = raster_black_depth(available, high_depth && *high_depth,
-				   &num_black_depths);
+  // FastGray and ProcessFastGray are the PPD choices for bi-level.
+  bi_level = !strcmp(color_mode, "bi-level") ||
+             !strcmp(color_mode, "process-bi-level") ||
+             !strcmp(color_mode, "FastGray") ||
+             !strcmp(color_mode, "ProcessFastGray");
+  black_depth = raster_black_depth(available, bi_level,
+                                   high_depth && *high_depth,
+                                   &num_black_depths);
 
-  // True Bi-Level only available in PWG Raster.
-  // List of properties in pwg-raster-document-type-supported IPP attribute
-  // is lower-case-only whereas urf-supported for Apple Raster is upper-case-
-  // only
-  // FastGray and ProcessFastGray are the ColorModel choices which the PPD
-  // generator creates for bi-level and process-bi-level
-  if (islower(available[0]) &&
-      (p = strstr(available, "black_1")) != NULL &&
-      !isdigit(*(p + 7)) &&
-      (!strcmp(color_mode, "bi-level") ||
-       !strcmp(color_mode, "process-bi-level") ||
-       !strcmp(color_mode, "FastGray") ||
-       !strcmp(color_mode, "ProcessFastGray")))
+  if (bi_level && black_depth == 1)
   {
     // Set parameters for bi-level, there is only one color space and color
     // depth
@@ -846,10 +845,19 @@ cfRasterSetColorSpace(cups_page_header_t *h,   // I  - Raster header
 	  {
 	    // Color space supported, check color depth values
 	    n = sscanf(q, "%d-%d", &dmin, &dmax);
+	    if (n < 1)
+	      continue;
 	    if (isupper(available[0]))
 	      // urf-supported specifies bits per pixel, we need bits per
 	      // color
 	      dmin = dmin / num_colors;
+	    // Keep sgray_1 separate from continuous-tone gray depths.
+	    if (*cspace == CUPS_CSPACE_SW && islower(available[0]) &&
+	        dmin == 1)
+	    {
+	      sgray_one = 1;
+	      continue;
+	    }
 	    if (dmin < min_depth)
 	      min_depth = dmin;
 	    if (n == 2)
@@ -877,6 +885,13 @@ cfRasterSetColorSpace(cups_page_header_t *h,   // I  - Raster header
 	    // Advance to the next color space entry
 	    if (q && *q != '\0')
 	      q ++;
+	}
+	if (sgray_one && (bi_level || best_depth < 0))
+	{
+	  best_depth = 1;
+	  if (high_depth)
+	    *high_depth = 0;
+	  break;
 	}
 	if (best_depth > 0)
 	{
@@ -2041,10 +2056,8 @@ raster_base_header(cups_page_header_t *h,  // O - Raster header
   else
     h->cupsRenderingIntent[0] = '\0';
 
-  if (media_source != NULL)
-    free(media_source);
-  if (media_type != NULL)
-    free(media_type);
+  free(media_source);
+  free(media_type);
   cupsFreeOptions(num_options, options);
 
   return (0);
