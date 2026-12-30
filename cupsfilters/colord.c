@@ -100,6 +100,16 @@ cfColordGetQualifier(cf_filter_data_t *data,    // I - Filter data
     tuple[QUAL_COLORSPACE] = strdup(color_space ? color_space : "");
     tuple[QUAL_MEDIA]      = strdup(media_type ? media_type : "");
     tuple[QUAL_RESOLUTION] = strdup(buf);
+    if (!tuple[QUAL_COLORSPACE] || !tuple[QUAL_MEDIA] ||
+        !tuple[QUAL_RESOLUTION])
+    {
+      free(tuple[QUAL_COLORSPACE]);
+      free(tuple[QUAL_MEDIA]);
+      free(tuple[QUAL_RESOLUTION]);
+      free(tuple);
+      cupsFreeOptions(num_options, options);
+      return (NULL);
+    }
   }
   
   cupsFreeOptions(num_options, options);
