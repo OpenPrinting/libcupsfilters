@@ -80,36 +80,79 @@ cfCUPSLogFunc(void *data,            // I - User data (not used)
 	     const char *message,          // I - Message format string
 	     ...)                          // I - Additional arguments
 {
-  va_list arglist;
+  va_list    arglist;
+  const char *prefix;                // Prefix for the log level
+  char       buf[2048],              // Buffer for the line
+             *mem = NULL,            // Buffer for a longer line
+             *line = buf;            // The line
+  size_t     prefix_len,             // Length of the prefix
+             avail;                  // Room for the message in the buffer
+  int        len;                    // Length of the message
 
 
   (void)data; // No extra data needed
+
+  if (!message)
+    message = "";
 
   switch(level)
   {
     case CF_LOGLEVEL_UNSPEC:
     case CF_LOGLEVEL_DEBUG:
     default:
-      fprintf(stderr, "DEBUG: ");
+      prefix = "DEBUG: ";
       break;
     case CF_LOGLEVEL_INFO:
-      fprintf(stderr, "INFO: ");
+      prefix = "INFO: ";
       break;
     case CF_LOGLEVEL_WARN:
-      fprintf(stderr, "WARNING: ");
+      prefix = "WARNING: ";
       break;
     case CF_LOGLEVEL_ERROR:
     case CF_LOGLEVEL_FATAL:
-      fprintf(stderr, "ERROR: ");
+      prefix = "ERROR: ";
       break;
     case CF_LOGLEVEL_CONTROL:
+      prefix = "";
       break;
-  }      
+  }
+
+  // Put the line together and write it with one call: all the filter
+  // processes of a job write to the same pipe, and a line which got
+  // mixed with the line of another process is not what CUPS expects
+  // any more (lines longer than PIPE_BUF can still get mixed)
+  prefix_len = strlen(prefix);
+  avail      = sizeof(buf) - prefix_len;
+
   va_start(arglist, message);
-  vfprintf(stderr, message, arglist);
+  len = vsnprintf(line + prefix_len, avail, message, arglist);
   va_end(arglist);
-  fputc('\n', stderr);
+
+  if (len >= 0 && (size_t)len >= avail &&
+      (mem = malloc(prefix_len + (size_t)len + 1)) != NULL)
+  {
+    // The line does not fit into the buffer on the stack
+    line  = mem;
+    avail = (size_t)len + 1;
+
+    va_start(arglist, message);
+    len = vsnprintf(line + prefix_len, avail, message, arglist);
+    va_end(arglist);
+  }
+
+  // Cut what does not fit: no memory for a long line, or the arguments
+  // changed between the two passes
+  if (len < 0)
+    len = 0;
+  else if ((size_t)len >= avail)
+    len = (int)avail - 1;
+
+  memcpy(line, prefix, prefix_len);
+  line[prefix_len + (size_t)len] = '\n';
+  fwrite(line, 1, prefix_len + (size_t)len + 1, stderr);
   fflush(stderr);
+
+  free(mem);
 }
 
 
