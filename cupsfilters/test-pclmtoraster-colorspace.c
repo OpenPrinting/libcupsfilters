@@ -230,7 +230,7 @@ run_pwg_case(const char *directory, const pwg_case_t *test)
 
 
 int
-main(void)
+test_pclmtoraster_colorspace(void)
 {
   char directory[] = "pclm-colorspace.XXXXXX";
   size_t i;

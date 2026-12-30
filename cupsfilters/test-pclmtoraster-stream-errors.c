@@ -134,7 +134,7 @@ run_case(const char *directory, const test_case_t *test)
 
 
 int
-main(void)
+test_pclmtoraster_stream_errors(void)
 {
   char directory[] = "pclm-stream-errors.XXXXXX";
   size_t i;
