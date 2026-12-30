@@ -13,6 +13,7 @@
 
 #include "config.h"
 #include "sandbox-private.h"
+#include "libcups2-private.h"
 
 #ifdef HAVE_LINUX_LANDLOCK_H
 #  include <dirent.h>
@@ -294,16 +295,19 @@ sandbox_allow_dirs(sandbox_t  *sb,	// I - Sandbox
 //                        without needing anything else than its input and
 //                        output, and temporary files.
 //
-// These are the filter functions of this library which do the conversions.
-// The other ones, and filter functions which come from somewhere else, can do
-// anything, for example talk to a printer.
+// These are the filter functions of this library which do the conversions, and
+// the ones which the filter data lists as such, for example the ones of libppd.
+// All others can do anything, for example talk to a printer.
 //
 
 static int				// O - 1 if it does, 0 if not
 sandbox_function(
-    cf_filter_function_t function)	// I - Filter function
+    cf_filter_function_t function,	// I - Filter function
+    cf_filter_data_t     *data)		// I - Job and printer data
 {
   int		i;			// Looping var
+  cf_filter_data_ext_t *ext;		// Extension of the data
+  const cf_filter_function_t *others;	// Functions which it lists
   static const cf_filter_function_t functions[] =
   {					// Conversion filter functions
     cfFilterBannerToPDF,
@@ -326,6 +330,16 @@ sandbox_function(
   for (i = 0; i < (int)(sizeof(functions) / sizeof(functions[0])); i ++)
     if (function == functions[i])
       return (1);
+
+  for (i = 0; i < cupsArrayGetCount(data->extension); i ++)
+  {
+    ext = (cf_filter_data_ext_t *)cupsArrayGetElement(data->extension, i);
+    if (!strncmp(ext->name, CF_FILTER_SANDBOX_DATA_EXT,
+		 strlen(CF_FILTER_SANDBOX_DATA_EXT)))
+      for (others = (const cf_filter_function_t *)ext->ext; *others; others ++)
+	if (function == *others)
+	  return (1);
+  }
 
   return (0);
 }
@@ -357,8 +371,9 @@ sandbox_function(
 //
 // There is no way back, so this must only be called in a process which was
 // forked to run this one filter function.  Nothing is restricted if the filter
-// function is not one of the conversions of this library, or if the
-// environment variable CUPS_FILTERS_SANDBOX is set to "off".
+// function is not one of the conversions of this library or of the ones listed
+// in the filter data, or if the environment variable CUPS_FILTERS_SANDBOX is
+// set to "off".
 //
 
 int					// O - 1 if restricted, 0 if not
@@ -367,10 +382,11 @@ _cfSandboxRestrict(
     void                 *parameters,	// I - Its parameters
     int                  inputfd,	// I - Its input
     int                  outputfd,	// I - Its output
-    cf_logfunc_t         log,		// I - Log function
-    void                 *ld)		// I - Log function data
+    cf_filter_data_t     *data)		// I - Job and printer data
 {
 #ifdef HAVE_LINUX_LANDLOCK_H
+  cf_logfunc_t	log = data->logfunc;	// Log function
+  void		*ld = data->logdata;	// Log function data
   int		i,			// Looping var
 		abi,			// Landlock ABI version
 		ret = 0;		// Return value
@@ -413,7 +429,7 @@ _cfSandboxRestrict(
     parameters = params->parameters;
   }
 
-  if (!sandbox_function(function))
+  if (!sandbox_function(function, data))
     return (0);
 
   if ((env = getenv("CUPS_FILTERS_SANDBOX")) != NULL &&
@@ -591,8 +607,7 @@ _cfSandboxRestrict(
   (void)parameters;
   (void)inputfd;
   (void)outputfd;
-  (void)log;
-  (void)ld;
+  (void)data;
 
   return (0);
 #endif // HAVE_LINUX_LANDLOCK_H

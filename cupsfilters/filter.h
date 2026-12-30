@@ -86,6 +86,13 @@ typedef int (*cf_filter_function_t)(int inputfd, int outputfd,
 				    int inputseekable, cf_filter_data_t *data,
 				    void *parameters);
 
+// Extension data whose name starts with this lists filter functions which are
+// not part of this library but only convert print data, so that cfFilterChain()
+// and cfFilterPOpen() can run them in the sandbox. The rest of the name is the
+// name of the library or program which they come from. The data is an array of
+// cf_filter_function_t with a NULL pointer at its end.
+#  define CF_FILTER_SANDBOX_DATA_EXT "sandbox:"
+
 typedef enum cf_filter_out_format_e   // Possible output formats for filter functions
 {
   CF_FILTER_OUT_FORMAT_PDF,	      // PDF

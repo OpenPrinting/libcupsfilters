@@ -550,7 +550,7 @@ cfFilterPOpen(cf_filter_function_t filter_func,
     // Give up the access to the system which a conversion does not need...
     //
 
-    _cfSandboxRestrict(filter_func, parameters, infd, outfd, log, ld);
+    _cfSandboxRestrict(filter_func, parameters, infd, outfd, data);
 
     //
     // Execute filter function...
@@ -924,7 +924,7 @@ cfFilterChain(int inputfd,         // I - File descriptor input stream
       //
 
       _cfSandboxRestrict(filter->function, filter->parameters, infd, outfd,
-			 log, ld);
+			 data);
 
       //
       // Execute filter function...
