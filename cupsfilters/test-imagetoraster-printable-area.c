@@ -964,6 +964,152 @@ run_copies_case(const char *dir,	// I - Directory for the files
 
 
 //
+// 'run_collate_case()' - Print hardware copies of a multi-page tiled image
+//                        and check header.Collate for the given
+//                        multiple-document-handling value.
+//
+
+static int				// O - 1 if the case failed
+run_collate_case(const char *dir,	// I - Directory for the files
+		 const char *handling,	// I - multiple-document-handling value
+		 int        expected)	// I - Expected header.Collate value
+{
+  char			input[1024],	// Input file
+			output[1024];	// Output file
+  cf_filter_data_t	data;		// Filter data
+  cups_page_header_t	sample,		// Page header settings
+			header;		// Page header of the output
+  cups_raster_t		*ras;		// Output raster stream
+  unsigned char		*line;		// One line of output
+  unsigned		y,		// Current line
+			got_copies = 0;	// Observed header.NumCopies
+  int			infd,		// Input file
+			outfd,		// Output file
+			pages = 0,	// Number of output pages
+			got_collate = -1,
+					// Observed header.Collate
+			collate_bad = 0,// Any page with wrong header.Collate?
+			copies_bad = 0,	// Any page with wrong header.NumCopies?
+			short_data = 0,	// Short raster data?
+			ret;		// Exit status of the filter
+
+
+  snprintf(input, sizeof(input), "%s/in.png", dir);
+  snprintf(output, sizeof(output), "%s/out.ras", dir);
+
+  if (write_png(input, 40, 1200, 0, 2835))
+  {
+    printf("FAIL: multiple-document-handling=%s: unable to write the test "
+	   "image\n", handling);
+    return (1);
+  }
+
+  memset(&sample, 0, sizeof(sample));
+  sample.HWResolution[0]  = 72;
+  sample.HWResolution[1]  = 72;
+  sample.cupsBitsPerColor = 8;
+  sample.cupsBitsPerPixel = 8;
+  sample.cupsColorOrder   = CUPS_ORDER_CHUNKED;
+  sample.cupsColorSpace   = CUPS_CSPACE_SW;
+  sample.cupsNumColors    = 1;
+
+  memset(&data, 0, sizeof(data));
+  data.content_type       = (char *)"image/png";
+  data.final_content_type = (char *)"application/vnd.cups-raster";
+  data.copies             = 2;
+  data.header             = &sample;
+  data.printer_attrs      = printer_attrs(0, 0);
+  data.logfunc            = log_func;
+  data.num_options        = cupsAddOption("ppi", "72", 0, &data.options);
+  data.num_options        = cupsAddOption("media", "iso_a4_210x297mm",
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("hardware-copies", "true",
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("hardware-collate", "true",
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("multiple-document-handling",
+					  handling, data.num_options,
+					  &data.options);
+
+  infd  = open(input, O_RDONLY);
+  outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  ret   = cfFilterImageToRaster(infd, outfd, 1, &data, NULL);
+  close(infd);
+  close(outfd);
+  cupsFreeOptions(data.num_options, data.options);
+  ippDelete(data.printer_attrs);
+
+  if (ret || (infd = open(output, O_RDONLY)) < 0)
+  {
+    printf("FAIL: multiple-document-handling=%s: cfFilterImageToRaster() "
+	   "returned %d\n", handling, ret);
+    unlink(input);
+    unlink(output);
+    return (1);
+  }
+
+  if ((ras = cupsRasterOpen(infd, CUPS_RASTER_READ)) == NULL)
+  {
+    printf("FAIL: multiple-document-handling=%s: unable to open raster "
+	   "output\n", handling);
+    close(infd);
+    unlink(input);
+    unlink(output);
+    return (1);
+  }
+
+  while (cupsRasterReadHeader(ras, &header))
+  {
+    if (pages == 0)
+    {
+      got_collate = (int)header.Collate;
+      got_copies  = header.NumCopies;
+    }
+    if ((int)header.Collate != expected)
+    {
+      got_collate = (int)header.Collate;
+      collate_bad = 1;
+    }
+    if (header.NumCopies != 2)
+    {
+      got_copies = header.NumCopies;
+      copies_bad = 1;
+    }
+    if ((line = malloc(header.cupsBytesPerLine)) == NULL)
+    {
+      short_data = 1;
+      break;
+    }
+    for (y = 0; y < header.cupsHeight; y ++)
+    {
+      if (cupsRasterReadPixels(ras, line, header.cupsBytesPerLine) <
+	  header.cupsBytesPerLine)
+      {
+	short_data = 1;
+	break;
+      }
+    }
+    free(line);
+    pages ++;
+    if (short_data)
+      break;
+  }
+  cupsRasterClose(ras);
+  close(infd);
+  unlink(input);
+  unlink(output);
+
+  ret = pages != 2 || collate_bad || copies_bad || short_data;
+  printf("%s: multiple-document-handling=%s: %d pages, NumCopies %u "
+	 "(expected 2), Collate %d (expected %d)%s\n",
+	 ret ? "FAIL" : "PASS", handling, pages, got_copies, got_collate,
+	 expected, short_data ? " (short raster data)" : "");
+
+  return (ret);
+}
+
+
+//
 // 'run_resolution_case()' - Check that a 300 dpi image is not read as 299 dpi,
 //                           as it would get resampled on a 300 dpi printer.
 //
@@ -1068,6 +1214,14 @@ main(void)
   failed |= run_copies_case(dir, 400, 3, 0, "xxx");
   failed |= run_copies_case(dir, 400, 3, 1, "x-x-x");
   failed |= run_copies_case(dir, 1200, 2, 1, "xxxx");
+
+  //
+  // Hardware copies of a two-page tiled image with
+  // multiple-document-handling...
+  //
+
+  failed |= run_collate_case(dir, "separate-documents-collated-copies", 1);
+  failed |= run_collate_case(dir, "separate-documents-uncollated-copies", 0);
 
   failed |= run_resolution_case(dir);
 
