@@ -1771,29 +1771,11 @@ copy_image_rows(cups_raster_t *raster,           // I - CUPS raster output
   else
     convertLine = convert->convertLineOdd;
 
-  unsigned int y_off = (doc->pwgraster == 0 && doc->bitmapoffset[1] > 0) ? doc->bitmapoffset[1] : 0;
-  unsigned int x_off_bytes = 0;
-  if (doc->pwgraster == 0 && doc->bitmapoffset[0] > 0 && doc->header.cupsBitsPerColor >= 8)
-  {
-    unsigned int bpp = (doc->popplerNumColors == 1) ? 1 : 3;
-    if (doc->bitmapoffset[0] * bpp < image_rowsize)
-    {
-      x_off_bytes = doc->bitmapoffset[0] * bpp;
-      unsigned int max_w = (image_rowsize - x_off_bytes) / bpp;
-      if (max_w < copy_width)
-        copy_width = max_w;
-    }
-  }
-  if (y_off >= copy_height)
-    copy_height = 0;
-  else
-    copy_height -= y_off;
-
   if (doc->header.Duplex && (pageNo & 1) == 0 && doc->swap_image_y)
   {
     for (unsigned int plane = 0; plane < doc->nplanes; plane ++)
     {
-      unsigned char *bp = colordata + (y_off + (copy_height ? copy_height - 1 : 0)) * image_rowsize + x_off_bytes;
+      unsigned char *bp = colordata + (copy_height - 1) * image_rowsize;
       
       for (unsigned int h = doc->header.cupsHeight; h > 0; h--)
       {
@@ -1825,7 +1807,7 @@ copy_image_rows(cups_raster_t *raster,           // I - CUPS raster output
   {
     for (unsigned int plane = 0; plane < doc->nplanes; plane++)
     {
-      unsigned char *bp = colordata + y_off * image_rowsize + x_off_bytes;
+      unsigned char *bp = colordata;
       for (unsigned int h = 0; h < doc->header.cupsHeight; h++)
       {
         unsigned char *src = bp;
@@ -1911,6 +1893,10 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     char rx_str[16];
     char ry_str[16];
     char page_str[16];
+    char x_str[16];
+    char y_str[16];
+    char w_str[16];
+    char h_str[16];
     snprintf(rx_str, sizeof(rx_str), "%d", fakeres[0]);
     snprintf(ry_str, sizeof(ry_str), "%d", fakeres[1]);
     snprintf(page_str, sizeof(page_str), "%d", pageNo);
@@ -1933,8 +1919,9 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     }
     close(out_fd); // We don't need this descriptor anymore
 
-    // pdftoppm, -cropbox, -rx, N, -ry, N, -f, N, -l, N, [-mono|-gray], file, NULL
-    char *argv[20];
+    // pdftoppm, -cropbox, -rx, N, -ry, N, -f, N, -l, N, [-x, N, -y, N, -W, N,
+    // -H, N], [-mono|-gray], file, NULL
+    char *argv[24];
     int arg_index = 0;
 
     argv[arg_index++] = "pdftoppm";
@@ -1947,6 +1934,23 @@ write_page_image(cups_raster_t *raster,			// I - Cups raster output data struct
     argv[arg_index++] = page_str;
     argv[arg_index++] = "-l";
     argv[arg_index++] = page_str;
+
+    // CUPS Raster only has the printable area of the page
+    if (doc->pwgraster == 0)
+    {
+      snprintf(x_str, sizeof(x_str), "%u", doc->bitmapoffset[0]);
+      snprintf(y_str, sizeof(y_str), "%u", doc->bitmapoffset[1]);
+      snprintf(w_str, sizeof(w_str), "%u", doc->header.cupsWidth);
+      snprintf(h_str, sizeof(h_str), "%u", doc->header.cupsHeight);
+      argv[arg_index++] = "-x";
+      argv[arg_index++] = x_str;
+      argv[arg_index++] = "-y";
+      argv[arg_index++] = y_str;
+      argv[arg_index++] = "-W";
+      argv[arg_index++] = w_str;
+      argv[arg_index++] = "-H";
+      argv[arg_index++] = h_str;
+    }
 
     // Gray output spaces are converted from PBM/PGM, all others from PPM
     if (doc->popplerNumColors == 1)
