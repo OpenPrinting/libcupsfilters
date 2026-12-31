@@ -9,7 +9,8 @@
 # only sets K.  Banded output must hold all bands of a row in one line.  The
 # narrow and tall cases render a page smaller than the raster page: the rest
 # must be written as white, and ASan (when usable here) catches line
-# converters running past the rendered rows.
+# converters running past the rendered rows.  With margins only the printable
+# area of the page must be in the output.
 #
 set -euo pipefail
 
@@ -90,7 +91,7 @@ make_pdf(const char *path)
 static double
 set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
              unsigned width, unsigned height, unsigned colors,
-             cups_order_t order)
+             cups_order_t order, unsigned margin_x, unsigned margin_y)
 {
   cups_page_header_t header, out;
   cf_filter_data_t   data;
@@ -120,9 +121,10 @@ set_fraction(const char *pdf, const char *ras, cups_cspace_t cspace,
   // (hundredths of mm; 72 pt = 2540).
   snprintf(media, sizeof(media),
            "{media-size={x-dimension=%u y-dimension=%u} "
-           "media-left-margin=0 media-right-margin=0 "
-           "media-top-margin=0 media-bottom-margin=0}", width * 2540 / 72,
-           height * 2540 / 72);
+           "media-left-margin=%u media-right-margin=%u "
+           "media-top-margin=%u media-bottom-margin=%u}", width * 2540 / 72,
+           height * 2540 / 72, margin_x * 2540 / 72, margin_x * 2540 / 72,
+           margin_y * 2540 / 72, margin_y * 2540 / 72);
   data.num_options = cupsAddOption("media-col", media, 0, &data.options);
 
   inputfd = open(pdf, O_RDONLY);
@@ -167,6 +169,7 @@ main(int argc, char **argv)
     unsigned      width, height, colors;
     double        expected;
     cups_order_t  order;
+    unsigned      margin_x, margin_y;
   } tests[] =
   {
     { CUPS_CSPACE_K,     "K",         72,  72,  1, 0.25 },
@@ -179,7 +182,9 @@ main(int argc, char **argv)
     { CUPS_CSPACE_K,     "K tall",    72,  144, 1, 0.125 },
     { CUPS_CSPACE_W,     "W tall",    72,  144, 1, 0.875 },
     { CUPS_CSPACE_RGB,   "RGB band",  72,  144, 3, 0.875, CUPS_ORDER_BANDED },
-    { CUPS_CSPACE_CMYK,  "CMYK band", 72,  72,  4, 0.0625, CUPS_ORDER_BANDED }
+    { CUPS_CSPACE_CMYK,  "CMYK band", 72,  72,  4, 0.0625, CUPS_ORDER_BANDED },
+    { CUPS_CSPACE_K,     "K x margin", 72, 72,  1, 0.185, CUPS_ORDER_CHUNKED, 9, 0 },
+    { CUPS_CSPACE_K,     "K y margin", 72, 72,  1, 0.25, CUPS_ORDER_CHUNKED, 0, 18 }
   };
   char pdf[1024], ras[1024];
   int  failed = 0;
@@ -194,7 +199,8 @@ main(int argc, char **argv)
   for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i ++)
   {
     double f = set_fraction(pdf, ras, tests[i].cspace, tests[i].width,
-                            tests[i].height, tests[i].colors, tests[i].order);
+                            tests[i].height, tests[i].colors, tests[i].order,
+                            tests[i].margin_x, tests[i].margin_y);
 
     printf("%-10s set=%.3f expected=%.3f\n", tests[i].name, f,
            tests[i].expected);
