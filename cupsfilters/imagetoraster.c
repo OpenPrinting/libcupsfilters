@@ -591,10 +591,10 @@ cfFilterImageToRaster(int inputfd,         // I - File descriptor input stream
     //  single-document, separate-documents-collated-copies, and
     //  single-document-new-sheet all require collated copies.
     //
-    //  separate-documents-collated-copies allows for uncollated copies.
+    //  separate-documents-uncollated-copies allows for uncollated copies.
     //
 
-    doc.Collate = strcasecmp(val, "separate-documents-collated-copies") != 0;
+    doc.Collate = strcasecmp(val, "separate-documents-uncollated-copies") != 0;
   }
 
   if ((val = cupsGetOption("Collate", num_options, options)) != NULL &&
