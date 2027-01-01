@@ -72,9 +72,13 @@ cfDitherLine(cf_dither_t      *d,         	// I - Dither data
 
     logtable[0] = 0;
     for (x = 1; x < 2049; x ++)
-      logtable[x] = (int)(log(x / 16.0) / log(2.0) + 1.0);
+    {
+      int val = (int)(log(x / 16.0) / log(2.0) + 1.0);
+
+      logtable[x] = val > 0 ? (char)val : 0;
+    }
     for (; x < 16384; x ++)
-      logtable[x] = logtable[2049];
+      logtable[x] = logtable[2048];
   }
 
   if (d->row == 0)

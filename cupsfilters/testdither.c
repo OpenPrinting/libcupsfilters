@@ -18,8 +18,9 @@
 //
 // Contents:
 //
-//   main()  - Test dithering and output a PPM file.
-//   usage() - Show program usage...
+//   check_logtable_ranges() - Verify clamped and upper-tail logtable entries.
+//   main()                  - Test dithering and output a PPM file.
+//   usage()                 - Show program usage...
 //
 
 //
@@ -39,7 +40,8 @@ void         *ld = NULL;                 // Log function data
 // Local functions...
 //
 
-void	usage(void);
+static int	check_logtable_ranges(void);
+void		usage(void);
 
 
 //
@@ -93,6 +95,14 @@ main(int  argc,			// I - Number of command-line arguments
   }
   else
   {
+    //
+    // Run regression checks for logtable clamping and upper-tail values
+    // before writing the default PGM output.
+    //
+
+    if (check_logtable_ranges())
+      return (1);
+
     //
     // Otherwise use the default 2-entry LUT with values of 0 and 255...
     //
@@ -171,6 +181,123 @@ main(int  argc,			// I - Number of command-line arguments
   //
 
   return (0);
+}
+
+
+//
+// 'check_logtable_ranges()' - Verify clamped and upper-tail logtable entries.
+//
+
+static int				// O - 0 on success, 1 on failure
+check_logtable_ranges(void)
+{
+  int		i;			// Looping var
+  int		status = 0;		// Exit status
+  int		upper_hits = 0;		// Trials where errbase0 == 0
+  short		small_line[3 * 64];	// Small-error input triples
+  unsigned char	small_pixels[3 * 64];	// Small-error output pixels
+  short		high_line[3 * 1024];	// Large-error input triples
+  unsigned char	high_pixels[3 * 1024];	// Large-error output pixels
+  const float	small_vals[2] = { 0.0f, 1.0f };
+  const float	high_vals[2] = { 0.75f, 1.0f };
+  cf_lut_t	*lut = NULL;		// Lookup table
+  cf_dither_t	*dither = NULL;		// Dither state
+
+
+  //
+  // Check 1: error = 2 must clamp logtable[2] to 0 (no negative signed char
+  // bias to errbase = 10 and no unsigned char wraparound randomization).
+  //
+
+  lut = cfLutNew(2, small_vals, NULL, NULL);
+  dither = cfDitherNew(3 * 64);
+  if (!lut || !dither)
+  {
+    fputs("FAIL: unable to allocate small-error dithering test state\n",
+          stderr);
+    status = 1;
+    goto done;
+  }
+
+  for (i = 0; i < 64; i ++)
+  {
+    small_line[3 * i]     = 2;
+    small_line[3 * i + 1] = 2047;
+    small_line[3 * i + 2] = 0;
+  }
+
+  cfDitherLine(dither, lut, small_line, 1, small_pixels);
+
+  for (i = 0; i < 64; i ++)
+  {
+    if (small_pixels[3 * i] != 0 || small_pixels[3 * i + 1] != 0)
+    {
+      fprintf(stderr,
+              "FAIL: small-error dithering trial %d produced {%u, %u}, "
+              "expected {0, 0}\n",
+              i, small_pixels[3 * i], small_pixels[3 * i + 1]);
+      status = 1;
+      goto done;
+    }
+  }
+
+  cfDitherDelete(dither);
+  cfLutDelete(lut);
+  dither = NULL;
+  lut = NULL;
+
+  //
+  // Check 2: error = -3070 must use logtable[2048] == 8 (errrange = 17,
+  // errbase = 0) so errbase0 == 0 occurs instead of fixed errbase0 == 8.
+  //
+
+  lut = cfLutNew(2, high_vals, NULL, NULL);
+  dither = cfDitherNew(3 * 1024);
+  if (!lut || !dither)
+  {
+    fputs("FAIL: unable to allocate large-error dithering test state\n",
+          stderr);
+    status = 1;
+    goto done;
+  }
+
+  for (i = 0; i < 1024; i ++)
+  {
+    high_line[3 * i]     = 1;
+    high_line[3 * i + 1] = 3584;
+    high_line[3 * i + 2] = 0;
+  }
+
+  cfDitherLine(dither, lut, high_line, 1, high_pixels);
+
+  for (i = 0; i < 1024; i ++)
+  {
+    if (high_pixels[3 * i] != 0)
+    {
+      fprintf(stderr,
+              "FAIL: large-error dithering trial %d produced lead pixel %u, "
+              "expected 0\n",
+              i, high_pixels[3 * i]);
+      status = 1;
+      goto done;
+    }
+
+    if (high_pixels[3 * i + 1] == 1)
+      upper_hits ++;
+  }
+
+  if (upper_hits == 0)
+  {
+    fputs("FAIL: large-error dithering (e = -3070) never produced pixel 1 "
+          "across 1024 trials (logtable[3070] != 8)\n", stderr);
+    status = 1;
+  }
+
+done:
+  cfDitherDelete(dither);
+  cfLutDelete(lut);
+
+  return (status);
 }
 
 
