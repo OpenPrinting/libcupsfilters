@@ -989,6 +989,13 @@ gs_spawn (const char *filename,
 		 filename, strerror(errno));
     exit(1);
   }
+  else if (gspid < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterGhostscript: Unable to fork process for Ghostscript: %s",
+		 strerror(errno));
+    goto out;
+  }
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
 	       "cfFilterGhostscript: Started Ghostscript (PID %d)", gspid);
 
@@ -1043,6 +1050,15 @@ gs_spawn (const char *filename,
     // already
     // Ignore errors of the logging process
     exit(0);
+  }
+  else if (errpid < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterGhostscript: Unable to fork process for logging: %s",
+		 strerror(errno));
+    kill(gspid, SIGKILL);
+    while (waitpid(gspid, NULL, 0) < 0 && errno == EINTR);
+    goto out;
   }
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
 	       "cfFilterGhostscript: Started logging (PID %d)", errpid);

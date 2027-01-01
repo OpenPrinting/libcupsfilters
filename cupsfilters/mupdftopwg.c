@@ -340,6 +340,13 @@ mutool_spawn(const char *filename,
 		 filename, strerror(errno));
     exit(1);
   }
+  else if (mutoolpid < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterMuPDFToPWG: Unable to fork process for mutool: %s",
+		 strerror(errno));
+    goto out;
+  }
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
 	       "cfFilterMuPDFToPWG: Started mutool (PID %d)", mutoolpid);
 
@@ -389,6 +396,15 @@ mutool_spawn(const char *filename,
     // already
     // Ignore errors of the logging process
     exit(0);
+  }
+  else if (errpid < 0)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterMuPDFToPWG: Unable to fork process for logging: %s",
+		 strerror(errno));
+    kill(mutoolpid, SIGKILL);
+    while (waitpid(mutoolpid, NULL, 0) < 0 && errno == EINTR);
+    goto out;
   }
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
 	       "cfFilterMuPDFToPWG: Started logging (PID %d)", errpid);
