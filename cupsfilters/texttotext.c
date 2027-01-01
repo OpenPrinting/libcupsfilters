@@ -974,7 +974,7 @@ cfFilterTextToText(int inputfd,         // I - File descriptor input stream
 	{
 	  if (overlong_lines == WORDWRAP && !end_of_input)
 	  {
-	    if (*procptr > ' ')
+	    if (*procptr > ' ' || *procptr < '\0')
 	    {
 	      *destptr = '\0';
 	      for (p = destptr - 1, i = column - 1; i >= 0 && *p != ' ';

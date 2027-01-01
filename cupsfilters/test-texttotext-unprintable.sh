@@ -48,6 +48,20 @@ check() {
 
 status=0
 
+# When word-wrapping, a word has to move to the next line as a whole also if
+# the first character which does not fit is a non-ASCII one, here u-umlaut
+# (UTF-8: C3 BC, ISO-8859-1: FC)
+printf 'aaaa bbb\xc3\xbcbb\n' > "${INPUT}"
+printf "%s\ttext/plain\t%s\ttext/plain\tGeneric\tPDF Color 2\t1\t1\ttext/plain\t1\tuser\ttitle\t1\tnewline-characters=lf printer-encoding=ISO-8859-1 page-width=8 over-long-lines=word-wrap\ttexttotext\n" \
+  "${INPUT}" "${OUTPUT}" > "${CASES}"
+./testfilters "${CASES}" > "${WORKDIR}/log.txt" 2>&1 ||
+  { cat "${WORKDIR}/log.txt" >&2; exit 1; }
+if ! printf 'aaaa\nbbb\xfcbb\n\f' | cmp -s - "${OUTPUT}"; then
+  echo "word-wrap before a non-ASCII character: got" >&2
+  od -c "${OUTPUT}" >&2
+  status=1
+fi
+
 # 2-byte characters, which fill the second block completely
 { printf 'start\n'; repeat $'\xd0\xb6' 4000; printf '\nend\n'; } > "${INPUT}"
 check "block without printable characters" 'start  end '
