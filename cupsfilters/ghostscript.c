@@ -1101,9 +1101,33 @@ gs_spawn (const char *filename,
 
   while (gspid > 0 || errpid > 0)
   {
-    if ((pid = wait(&wstatus)) < 0)
+    int flags = (gspid > 0 && errpid > 0) ? WNOHANG : 0;
+
+    pid = 0;
+    if (gspid > 0)
     {
-      if (errno == EINTR && iscanceled && iscanceled(icd))
+      pid = waitpid(gspid, &wstatus, flags);
+      if (pid < 0 && errno != EINTR)
+      {
+	status = 1;
+	gspid = -1;
+	continue;
+      }
+    }
+    if (pid == 0 && errpid > 0)
+    {
+      pid = waitpid(errpid, &wstatus, flags);
+      if (pid < 0 && errno != EINTR)
+      {
+	status = 1;
+	errpid = -1;
+	continue;
+      }
+    }
+
+    if (pid <= 0)
+    {
+      if ((pid == 0 || errno == EINTR) && iscanceled && iscanceled(icd))
       {
 	if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		     "cfFilterGhostscript: Job canceled, killing Ghostscript ...");
@@ -1122,13 +1146,13 @@ gs_spawn (const char *filename,
 	status = 1;
 	break;
       }
-      else if (errno == EINTR)
-	continue;
-      else
+      else if (pid == 0)
       {
-	status = 1;
-	break;
+	usleep(10000);
+	continue;
       }
+      else
+	continue;
     }
 
     // How did the filter terminate

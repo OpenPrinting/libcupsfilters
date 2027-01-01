@@ -162,7 +162,7 @@ cfResolveURI2(const char *uri,    // I - Raw URI
   if ((fp = cupsFileOpenFd(post_proc_pipe[0], "r")) == NULL)
   {
     close(post_proc_pipe[0]);
-    while (wait(&wait_status) < 0 && errno == EINTR);
+    while (waitpid(ippfind_pid, &wait_status, 0) < 0 && errno == EINTR);
     goto error;
   }
 
@@ -171,7 +171,7 @@ cfResolveURI2(const char *uri,    // I - Raw URI
   if (buffer == NULL)
   {
     cupsFileClose(fp);
-    while (wait(&wait_status) < 0 && errno == EINTR);
+    while (waitpid(ippfind_pid, &wait_status, 0) < 0 && errno == EINTR);
     goto error;
   }
   memset(buffer, 0, CF_GET_PRINTER_ATTRIBUTES_MAX_OUTPUT_LEN);
@@ -253,7 +253,8 @@ cfResolveURI2(const char *uri,    // I - Raw URI
     // Wait until we get a valid process ID or the job is canceled...
     //
 
-    while ((wait_pid = wait(&wait_status)) < 0 && errno == EINTR);
+    while ((wait_pid = waitpid(ippfind_pid, &wait_status, 0)) < 0 &&
+	   errno == EINTR);
 
     if (wait_pid < 0)
       break;
