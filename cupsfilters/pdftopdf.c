@@ -5171,8 +5171,6 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
         return 1;
     }
 
-  if (inputfd >= 0 && inputfd != outputfd)
-    close(inputfd);
   rewind(inputfp); // Rewind the temp_file for reading
 
   file.filename = temp_filename;
@@ -5249,6 +5247,11 @@ cfFilterPDFToPDF(int inputfd,       // I - Input file descriptor
     ret = 1;
   }
 
+  // Close inputfd only now: if it is fd 0 (a CUPS filter reading a pipe),
+  // closing it early frees fd 0 for print-as-image's output descriptor,
+  // which cfFilterGhostscript() cannot couple with stdout
+  if (inputfd >= 0 && inputfd != outputfd)
+    close(inputfd);
   if (outputfd >= 0)
     close(outputfd);
   fclose(inputfp);
