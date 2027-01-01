@@ -1917,7 +1917,6 @@ out_page(pwgtoraster_doc_t *doc,
     {
       if (log) log(ld, CF_LOGLEVEL_ERROR,
 		   "cfFilterPWGToRaster: Difference between input and output page dimensions too large, probably the input has a wrong page size");
-      doc->error = 1;
       ret = false;
       goto out;
     }
@@ -2437,6 +2436,9 @@ out_page(pwgtoraster_doc_t *doc,
     free(pagebuf);
   if (doc->allocLineBuf)
     free(lineBuf);
+
+  if (!ret)
+    doc->error = 1;
 
   return (ret);
 }
