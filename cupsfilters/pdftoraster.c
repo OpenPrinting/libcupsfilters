@@ -2861,7 +2861,10 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
     cupsRasterClose(raster);
   if (outputfd >= 0)
     close(outputfd);
+  if (doc.pdf_doc)
+    pdfioFileClose(doc.pdf_doc);
   unlink(name);
+  free(doc.input_filename);
 
   // Delete doc
   if (doc.colour_profile->colorProfile != NULL)
@@ -2872,6 +2875,7 @@ cfFilterPDFToRaster(int inputfd,            // I - File descriptor input stream
     cmsCloseProfile(doc.colour_profile->popplerColorProfile);
   if (doc.colour_profile->colorTransform != NULL)
     cmsDeleteTransform(doc.colour_profile->colorTransform);
+  free(doc.colour_profile);
 
   return (ret);
 }
