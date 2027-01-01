@@ -1593,10 +1593,12 @@ main(void)
   {					// K, B, G, R, C, M, Y
     0x01, 0x06, 0x0a, 0x0c, 0x02, 0x04, 0x08
   };
+#if CUPS_VERSION_MAJOR < 3
   static const unsigned kcmycm_masks[7] =
   {					// K, B, G, R, C, M, Y
     0x20, 0x11, 0x06, 0x0c, 0x10, 0x08, 0x04
   };
+#endif // CUPS_VERSION_MAJOR < 3
 
 
   if (!mkdtemp(dir))
@@ -1667,7 +1669,15 @@ main(void)
   failed |= run_planar_case(dir, "CMYK", CUPS_CSPACE_CMYK, 4, cmyk_masks);
   failed |= run_planar_case(dir, "KCMY", CUPS_CSPACE_KCMY, 4, kcmy_masks);
   failed |= run_planar_case(dir, "YMCK", CUPS_CSPACE_YMCK, 4, ymck_masks);
+#if CUPS_VERSION_MAJOR < 3
   failed |= run_planar_case(dir, "KCMYcm", CUPS_CSPACE_KCMYcm, 6, kcmycm_masks);
+#else
+  // libcups 3.x raster-stream.c rejects cupsBitsPerColor < 8 with
+  // cupsNumColors > 4 in cups_raster_update(), so 1-bit KCMYcm raster headers
+  // are rejected on write and read back.
+  printf("SKIP: planar KCMYcm (rejected by libcups %d.x raster header check)\n",
+	 CUPS_VERSION_MAJOR);
+#endif // CUPS_VERSION_MAJOR < 3
 
   rmdir(dir);
 
