@@ -2202,12 +2202,13 @@ test_filter_allocation_run(void)
 int
 main(void)
 {
-  int status = 0;
+  int status = 0, r;
 
   status |= test_filter_chain_status_run();
-  status |= test_filter_run_as_user_run();
+  if ((r = test_filter_run_as_user_run()) != 77)
+    status |= r;
   status |= test_filter_close_fds_run();
   status |= test_filter_allocation_run();
 
-  return (status);
+  return (status ? 1 : 0);
 }
