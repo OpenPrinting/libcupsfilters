@@ -22,6 +22,10 @@
 // Every copy of a two-sided job must start on a new sheet, so a copy with an
 // odd number of pages needs a blank page before the next copy.
 //
+// In 1-bit CUPS_ORDER_PLANAR output for CMYK, KCMY, YMCK, and KCMYcm, each
+// plane must match CUPS_ORDER_BANDED pixel for pixel
+// (OpenPrinting/libcupsfilters#654).
+//
 // Copyright © 2026 by OpenPrinting.
 //
 // Licensed under Apache License v2.0.  See the file "LICENSE" for more
@@ -208,6 +212,124 @@ write_png(const char *filename,		// I - File name
 			 i % (size_t)(width + 1) - 1);
     a = (a + idat[7 + i]) % 65521;
     b = (b + a) % 65521;
+  }
+  idat[7 + raw]     = (b >> 8) & 255;
+  idat[7 + raw + 1] = b & 255;
+  idat[7 + raw + 2] = (a >> 8) & 255;
+  idat[7 + raw + 3] = a & 255;
+  put_chunk(fp, "IDAT", idat, len);
+  free(idat);
+
+  put_chunk(fp, "IEND", NULL, 0);
+
+  return (fclose(fp) != 0);
+}
+
+
+//
+// 'write_rgb_stripes_png()' - Write a 128x16 8-bit RGB PNG with 8 vertical
+//                             stripes (black, blue, green, red, cyan,
+//                             magenta, yellow, white), uncompressed.
+//
+
+static int				// O - 0 on success
+write_rgb_stripes_png(const char *filename,
+					// I - File name
+		      int        ppm)	// I - Pixels per meter, 2835 = 72 dpi
+{
+  static const unsigned char colors[8][3] =
+  {					// RGB colors for the 8 stripes
+    {   0,   0,   0 },			// Black
+    {   0,   0, 255 },			// Blue
+    {   0, 255,   0 },			// Green
+    { 255,   0,   0 },			// Red
+    {   0, 255, 255 },			// Cyan
+    { 255,   0, 255 },			// Magenta
+    { 255, 255,   0 },			// Yellow
+    { 255, 255, 255 }			// White
+  };
+  const unsigned width = 128,		// Width in pixels (8 x 16)
+		height = 16,		// Height in pixels
+		stripe_w = 16;		// Width of each stripe
+  FILE		*fp;			// File
+  unsigned char	ihdr[13],		// IHDR data
+		phys[9],		// pHYs data
+		*idat,			// IDAT data
+		*dst;			// Current pixel pointer
+  size_t	row_bytes = (size_t)width * 3 + 1,
+					// Bytes per filtered row
+		raw = row_bytes * height,
+					// Bytes of filtered image data
+		len = 2 + 5 + raw + 4,	// Bytes of IDAT data
+		i;			// Current byte
+  unsigned	x, y,			// Current pixel
+		uppm = (unsigned)ppm,	// Pixels per meter
+		a = 1, b = 0;		// Adler-32 sums
+
+
+  if ((idat = calloc(1, len)) == NULL)
+    return (1);
+
+  if ((fp = fopen(filename, "wb")) == NULL)
+  {
+    free(idat);
+    return (1);
+  }
+
+  fwrite("\211PNG\r\n\032\n", 1, 8, fp);
+
+  ihdr[0]  = 0;
+  ihdr[1]  = 0;
+  ihdr[2]  = (width >> 8) & 255;
+  ihdr[3]  = width & 255;
+  ihdr[4]  = 0;
+  ihdr[5]  = 0;
+  ihdr[6]  = (height >> 8) & 255;
+  ihdr[7]  = height & 255;
+  ihdr[8]  = 8;				// 8 bits
+  ihdr[9]  = 2;				// RGB
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  put_chunk(fp, "IHDR", ihdr, sizeof(ihdr));
+
+  phys[0] = (uppm >> 24) & 255;
+  phys[1] = (uppm >> 16) & 255;
+  phys[2] = (uppm >> 8) & 255;
+  phys[3] = uppm & 255;
+  phys[4] = (uppm >> 24) & 255;
+  phys[5] = (uppm >> 16) & 255;
+  phys[6] = (uppm >> 8) & 255;
+  phys[7] = uppm & 255;
+  phys[8] = 1;
+  put_chunk(fp, "pHYs", phys, sizeof(phys));
+
+  // zlib header, one final stored block with all rows (filter type 0 and
+  // RGB stripe pixels), Adler-32
+  idat[0] = 0x78;
+  idat[1] = 0x01;
+  idat[2] = 1;
+  idat[3] = raw & 255;
+  idat[4] = (raw >> 8) & 255;
+  idat[5] = ~raw & 255;
+  idat[6] = (~raw >> 8) & 255;
+  dst = idat + 7;
+  for (y = 0; y < height; y ++)
+  {
+    *dst++ = 0;				// Filter type 0 (None)
+    for (x = 0; x < width; x ++)
+    {
+      unsigned s = x / stripe_w;	// Current stripe (0..7)
+
+      *dst++ = colors[s][0];
+      *dst++ = colors[s][1];
+      *dst++ = colors[s][2];
+    }
+  }
+  for (i = 0; i < raw; i ++)
+  {
+    a = (a + idat[7 + i]) % 65521U;
+    b = (b + a) % 65521U;
   }
   idat[7 + raw]     = (b >> 8) & 255;
   idat[7 + raw + 1] = b & 255;
@@ -1143,6 +1265,303 @@ run_resolution_case(const char *dir)	// I - Directory for the files
 
 
 //
+// 'render_1bit_raster()' - Render an image to a 1-bit CUPS Raster file with
+//                          the given color space and color order.
+//
+
+static int				// O - 0 on success
+render_1bit_raster(const char    *input,// I - Input PNG file
+		   const char    *output,
+					// I - Output raster file
+		   cups_cspace_t cspace,// I - Color space
+		   cups_order_t  order,	// I - Color order
+		   unsigned      num_colors)
+					// I - Number of color components
+{
+  cf_filter_data_t	data;		// Filter data
+  cups_page_header_t	sample;		// Page header settings
+  int			infd,		// Input file
+			outfd,		// Output file
+			ret;		// Exit status of the filter
+
+
+  memset(&sample, 0, sizeof(sample));
+  sample.HWResolution[0]  = 72;
+  sample.HWResolution[1]  = 72;
+  sample.cupsBitsPerColor = 1;
+  sample.cupsBitsPerPixel = 1;
+  sample.cupsColorOrder   = order;
+  sample.cupsColorSpace   = cspace;
+  sample.cupsNumColors    = num_colors;
+
+  memset(&data, 0, sizeof(data));
+  data.content_type       = (char *)"image/png";
+  data.final_content_type = (char *)"application/vnd.cups-raster";
+  data.copies             = 1;
+  data.header             = &sample;
+  data.printer_attrs      = printer_attrs(0, 0);
+  data.logfunc            = log_func;
+  data.num_options        = cupsAddOption("print-scaling", "none", 0,
+					  &data.options);
+  data.num_options        = cupsAddOption("media", "iso_a4_210x297mm",
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("position", "top-left",
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("orientation-requested", "3",
+					  data.num_options, &data.options);
+  data.num_options        = cupsAddOption("gamma", "1000",
+					  data.num_options, &data.options);
+
+  if ((infd = open(input, O_RDONLY)) < 0)
+  {
+    perror(input);
+    cupsFreeOptions(data.num_options, data.options);
+    ippDelete(data.printer_attrs);
+    return (1);
+  }
+  if ((outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0)
+  {
+    perror(output);
+    close(infd);
+    cupsFreeOptions(data.num_options, data.options);
+    ippDelete(data.printer_attrs);
+    return (1);
+  }
+
+  ret = cfFilterImageToRaster(infd, outfd, 1, &data, NULL);
+  cupsFreeOptions(data.num_options, data.options);
+  ippDelete(data.printer_attrs);
+
+  return (ret);
+}
+
+
+//
+// 'run_planar_case()' - Check that 1-bit CUPS_ORDER_PLANAR output for the
+//                       given color space matches CUPS_ORDER_BANDED pixel
+//                       for pixel and produces every expected ink mask
+//                       (OpenPrinting/libcupsfilters#654).
+//
+
+static int				// O - 1 if the case failed
+run_planar_case(const char     *dir,	// I - Directory for the files
+		const char     *name,	// I - Name of the color space
+		cups_cspace_t  cspace,	// I - Color space
+		unsigned       num_colors,
+					// I - Number of color planes
+		const unsigned expected_masks[7])
+					// I - Expected non-white ink masks
+{
+  char			input[1024],	// Input PNG file
+			banded_out[1024],
+					// Reference banded raster file
+			planar_out[1024];
+					// Planar raster file under test
+  cups_page_header_t	bh, ph;		// Banded and planar page headers
+  cups_raster_t		*ras = NULL;	// Raster stream
+  unsigned char		*banded = NULL,	// Full banded page
+			*line = NULL,	// One planar row
+			seen[64] = { 0 };
+					// Observed pixel ink masks
+  unsigned		p, y, x,	// Looping vars
+			planar_bpl,	// Bytes per planar row
+			banded_bpl;	// Bytes per banded row
+  int			infd = -1,	// Raster file descriptor
+			failed = 0,	// Did the case fail?
+			mismatches = 0;	// Number of mismatched rows
+  size_t		i;		// Looping var
+
+
+  snprintf(input, sizeof(input), "%s/in-rgb.png", dir);
+  snprintf(banded_out, sizeof(banded_out), "%s/out-banded.ras", dir);
+  snprintf(planar_out, sizeof(planar_out), "%s/out-planar.ras", dir);
+
+  if (write_rgb_stripes_png(input, 2835))
+  {
+    printf("FAIL: planar %s: unable to write the test image\n", name);
+    return (1);
+  }
+
+  if (render_1bit_raster(input, banded_out, cspace, CUPS_ORDER_BANDED,
+			 num_colors) ||
+      render_1bit_raster(input, planar_out, cspace, CUPS_ORDER_PLANAR,
+			 num_colors))
+  {
+    printf("FAIL: planar %s: cfFilterImageToRaster() failed\n", name);
+    failed = 1;
+    goto done;
+  }
+
+  //
+  // Read the reference CUPS_ORDER_BANDED page...
+  //
+
+  if ((infd = open(banded_out, O_RDONLY)) < 0 ||
+      (ras = cupsRasterOpen(infd, CUPS_RASTER_READ)) == NULL ||
+      !cupsRasterReadHeader(ras, &bh))
+  {
+    printf("FAIL: planar %s: unable to read banded raster\n", name);
+    failed = 1;
+    goto done;
+  }
+
+  if (num_colors == 0 || num_colors > 6 ||
+      bh.cupsWidth == 0 || bh.cupsHeight == 0 ||
+      bh.cupsColorOrder != CUPS_ORDER_BANDED ||
+      bh.cupsBitsPerColor != 1 ||
+      bh.cupsNumColors != num_colors ||
+      bh.cupsBytesPerLine == 0 ||
+      bh.cupsBytesPerLine % num_colors != 0)
+  {
+    printf("FAIL: planar %s: unexpected banded header (%ux%u, order %u, "
+	   "bpc %u, colors %u, bpl %u)\n", name, bh.cupsWidth, bh.cupsHeight,
+	   (unsigned)bh.cupsColorOrder, bh.cupsBitsPerColor, bh.cupsNumColors,
+	   bh.cupsBytesPerLine);
+    failed = 1;
+    goto done;
+  }
+
+  banded_bpl = bh.cupsBytesPerLine;
+  planar_bpl = banded_bpl / num_colors;
+  if ((banded = malloc((size_t)bh.cupsHeight * banded_bpl)) == NULL)
+  {
+    printf("FAIL: planar %s: out of memory\n", name);
+    failed = 1;
+    goto done;
+  }
+
+  for (y = 0; y < bh.cupsHeight; y ++)
+  {
+    if (cupsRasterReadPixels(ras, banded + (size_t)y * banded_bpl,
+			     banded_bpl) < banded_bpl)
+    {
+      printf("FAIL: planar %s: short banded raster data\n", name);
+      failed = 1;
+      goto done;
+    }
+  }
+
+  cupsRasterClose(ras);
+  ras = NULL;
+  close(infd);
+  infd = -1;
+
+  //
+  // Compare every plane and row of CUPS_ORDER_PLANAR against BANDED...
+  //
+
+  if ((infd = open(planar_out, O_RDONLY)) < 0 ||
+      (ras = cupsRasterOpen(infd, CUPS_RASTER_READ)) == NULL ||
+      !cupsRasterReadHeader(ras, &ph))
+  {
+    printf("FAIL: planar %s: unable to read planar raster\n", name);
+    failed = 1;
+    goto done;
+  }
+
+  if (ph.cupsWidth != bh.cupsWidth ||
+      ph.cupsHeight != bh.cupsHeight ||
+      ph.cupsColorOrder != CUPS_ORDER_PLANAR ||
+      ph.cupsBitsPerColor != 1 ||
+      ph.cupsNumColors != num_colors ||
+      ph.cupsBytesPerLine != planar_bpl)
+  {
+    printf("FAIL: planar %s: unexpected planar header (%ux%u, order %u, "
+	   "bpc %u, colors %u, bpl %u)\n", name, ph.cupsWidth, ph.cupsHeight,
+	   (unsigned)ph.cupsColorOrder, ph.cupsBitsPerColor, ph.cupsNumColors,
+	   ph.cupsBytesPerLine);
+    failed = 1;
+    goto done;
+  }
+
+  if ((line = malloc(planar_bpl)) == NULL)
+  {
+    printf("FAIL: planar %s: out of memory\n", name);
+    failed = 1;
+    goto done;
+  }
+
+  for (p = 0; p < num_colors; p ++)
+  {
+    for (y = 0; y < ph.cupsHeight; y ++)
+    {
+      const unsigned char *band_row = banded + (size_t)y * banded_bpl +
+				      (size_t)p * planar_bpl;
+
+      if (cupsRasterReadPixels(ras, line, planar_bpl) < planar_bpl)
+      {
+	printf("FAIL: planar %s: short planar raster data (plane %u row %u)\n",
+	       name, p, y);
+	failed = 1;
+	goto done;
+      }
+
+      if (memcmp(line, band_row, planar_bpl) != 0)
+      {
+	if (mismatches == 0)
+	  printf("FAIL: planar %s: plane %u row %u differs from banded\n",
+		 name, p, y);
+	mismatches ++;
+	failed = 1;
+      }
+    }
+  }
+
+  //
+  // Confirm every expected ink combination was actually exercised...
+  //
+
+  for (y = 0; y < bh.cupsHeight; y ++)
+  {
+    for (x = 0; x < bh.cupsWidth; x ++)
+    {
+      unsigned mask = 0;
+
+      for (p = 0; p < num_colors; p ++)
+      {
+	const unsigned char *band_row = banded + (size_t)y * banded_bpl +
+					(size_t)p * planar_bpl;
+
+	if ((band_row[x >> 3] >> (7 - (x & 7))) & 1U)
+	  mask |= 1U << (num_colors - 1 - p);
+      }
+
+      seen[mask] = 1;
+    }
+  }
+
+  for (i = 0; i < 7; i ++)
+  {
+    if (!seen[expected_masks[i]])
+    {
+      printf("FAIL: planar %s: expected ink mask 0x%02x was not produced\n",
+	     name, expected_masks[i]);
+      failed = 1;
+    }
+  }
+
+  if (!failed)
+    printf("PASS: planar %s (%ux%u, %u planes)\n", name, ph.cupsWidth,
+	   ph.cupsHeight, num_colors);
+  else if (mismatches > 1)
+    printf("FAIL: planar %s: %d rows differed from banded\n", name, mismatches);
+
+ done:
+  free(line);
+  free(banded);
+  if (ras)
+    cupsRasterClose(ras);
+  if (infd >= 0)
+    close(infd);
+  unlink(input);
+  unlink(banded_out);
+  unlink(planar_out);
+
+  return (failed);
+}
+
+
+//
 // 'main()' - Run the tests.
 //
 
@@ -1161,6 +1580,22 @@ main(void)
   static const char * const orientations[] =
   {					// Portrait, landscape, and reverse
     "3", "4", "5", "6"
+  };
+  static const unsigned cmyk_masks[7] =
+  {					// K, B, G, R, C, M, Y
+    0x01, 0x0c, 0x0a, 0x06, 0x08, 0x04, 0x02
+  };
+  static const unsigned kcmy_masks[7] =
+  {					// K, B, G, R, C, M, Y
+    0x08, 0x06, 0x05, 0x03, 0x04, 0x02, 0x01
+  };
+  static const unsigned ymck_masks[7] =
+  {					// K, B, G, R, C, M, Y
+    0x01, 0x06, 0x0a, 0x0c, 0x02, 0x04, 0x08
+  };
+  static const unsigned kcmycm_masks[7] =
+  {					// K, B, G, R, C, M, Y
+    0x20, 0x11, 0x06, 0x0c, 0x10, 0x08, 0x04
   };
 
 
@@ -1224,6 +1659,15 @@ main(void)
   failed |= run_collate_case(dir, "separate-documents-uncollated-copies", 0);
 
   failed |= run_resolution_case(dir);
+
+  //
+  // 1-bit CUPS_ORDER_PLANAR ink planes for CMYK, KCMY, YMCK, and KCMYcm...
+  //
+
+  failed |= run_planar_case(dir, "CMYK", CUPS_CSPACE_CMYK, 4, cmyk_masks);
+  failed |= run_planar_case(dir, "KCMY", CUPS_CSPACE_KCMY, 4, kcmy_masks);
+  failed |= run_planar_case(dir, "YMCK", CUPS_CSPACE_YMCK, 4, ymck_masks);
+  failed |= run_planar_case(dir, "KCMYcm", CUPS_CSPACE_KCMYcm, 6, kcmycm_masks);
 
   rmdir(dir);
 

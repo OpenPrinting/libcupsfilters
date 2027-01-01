@@ -3130,9 +3130,13 @@ format_cmyk(imagetoraster_doc_t *doc,
 		pm = *r0++ > dither[x & 15];
 		py = *r0++ > dither[x & 15];
 
-		if ((pc && pm && py && z == 3) ||
-		    (pc && z == 0) || (pm && z == 1) || (py && z == 2))
-        	  *ptr ^= bitmask;
+		if (pc && pm && py)
+		{
+		  if (z == 3)
+		    *ptr ^= bitmask;
+		}
+		else if ((pc && z == 0) || (pm && z == 1) || (py && z == 2))
+		  *ptr ^= bitmask;
 
                 if (bitmask > 1)
 		  bitmask >>= 1;
@@ -3772,9 +3776,13 @@ format_kcmy(imagetoraster_doc_t *doc,
 		pm = *r0++ > dither[x & 15];
 		py = *r0++ > dither[x & 15];
 
-		if ((pc && pm && py && z == 0) ||
-		    (pc && z == 1) || (pm && z == 2) || (py && z == 3))
-        	  *ptr ^= bitmask;
+		if (pc && pm && py)
+		{
+		  if (z == 0)
+		    *ptr ^= bitmask;
+		}
+		else if ((pc && z == 1) || (pm && z == 2) || (py && z == 3))
+		  *ptr ^= bitmask;
 
                 if (bitmask > 1)
 		  bitmask >>= 1;
@@ -4031,20 +4039,41 @@ format_kcmycm(
 	  py = *r0++ > dither[x & 15];
 	  pk = pc && pm && py;
 
-          if (pk && z == 0)
-            *ptr ^= bitmask;
-	  else if (pc && pm && (z == 1 || z == 5))
-	    *ptr ^= bitmask;	// Blue (cyan + light magenta)
-	  else if (pc && py && (z == 3 || z == 4))
-	    *ptr ^= bitmask;	// Green (light cyan + yellow)
-	  else if (pm && py && (z == 2 || z == 3))
-	    *ptr ^= bitmask;	// Red (magenta + yellow)
-	  else if (pc && z == 1)
-	    *ptr ^= bitmask;
-	  else if (pm && z == 2)
-	    *ptr ^= bitmask;
-	  else if (py && z == 3)
-	    *ptr ^= bitmask;
+          if (pk)
+	  {
+	    if (z == 0)
+	      *ptr ^= bitmask;	// Black
+	  }
+	  else if (pc && pm)
+	  {
+	    if (z == 1 || z == 5)
+	      *ptr ^= bitmask;	// Blue (cyan + light magenta)
+	  }
+	  else if (pc && py)
+	  {
+	    if (z == 3 || z == 4)
+	      *ptr ^= bitmask;	// Green (light cyan + yellow)
+	  }
+	  else if (pm && py)
+	  {
+	    if (z == 2 || z == 3)
+	      *ptr ^= bitmask;	// Red (magenta + yellow)
+	  }
+	  else if (pc)
+	  {
+	    if (z == 1)
+	      *ptr ^= bitmask;
+	  }
+	  else if (pm)
+	  {
+	    if (z == 2)
+	      *ptr ^= bitmask;
+	  }
+	  else if (py)
+	  {
+	    if (z == 3)
+	      *ptr ^= bitmask;
+	  }
 
           if (bitmask > 1)
 	    bitmask >>= 1;
@@ -5564,9 +5593,13 @@ format_ymck(imagetoraster_doc_t *doc,
 		pm = *r0++ > dither[x & 15];
 		py = *r0++ > dither[x & 15];
 
-		if ((pc && pm && py && z == 3) ||
-		    (pc && z == 2) || (pm && z == 1) || (py && z == 0))
-        	  *ptr ^= bitmask;
+		if (pc && pm && py)
+		{
+		  if (z == 3)
+		    *ptr ^= bitmask;
+		}
+		else if ((pc && z == 2) || (pm && z == 1) || (py && z == 0))
+		  *ptr ^= bitmask;
 
         	if (bitmask > 1)
 		  bitmask >>= 1;
