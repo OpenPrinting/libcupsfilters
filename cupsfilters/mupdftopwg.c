@@ -421,9 +421,33 @@ mutool_spawn(const char *filename,
 
   while (mutoolpid > 0 || errpid > 0)
   {
-    if ((pid = wait(&wstatus)) < 0)
+    int flags = (mutoolpid > 0 && errpid > 0) ? WNOHANG : 0;
+
+    pid = 0;
+    if (mutoolpid > 0)
     {
-      if (errno == EINTR && iscanceled && iscanceled(icd))
+      pid = waitpid(mutoolpid, &wstatus, flags);
+      if (pid < 0 && errno != EINTR)
+      {
+	status = 1;
+	mutoolpid = -1;
+	continue;
+      }
+    }
+    if (pid == 0 && errpid > 0)
+    {
+      pid = waitpid(errpid, &wstatus, flags);
+      if (pid < 0 && errno != EINTR)
+      {
+	status = 1;
+	errpid = -1;
+	continue;
+      }
+    }
+
+    if (pid <= 0)
+    {
+      if ((pid == 0 || errno == EINTR) && iscanceled && iscanceled(icd))
       {
 	if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		     "cfFilterMuPDFToPWG: Job canceled, killing mutool ...");
@@ -441,13 +465,14 @@ mutool_spawn(const char *filename,
 	}
 	status = 1;
 	break;
-      } else if (errno == EINTR)
-	continue;
-      else
-      {
-	status = 1;
-	break;
       }
+      else if (pid == 0)
+      {
+	usleep(10000);
+	continue;
+      }
+      else
+	continue;
     }
 
     // How did the filter terminate
