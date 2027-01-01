@@ -181,9 +181,7 @@ check_PROGRAMS = \
 	test-convert-bits \
 	test-cmyk-api \
 	test-ipp-media-sizes \
-	test-filter-allocation \
-	test-filter-chain-status \
-	test-filter-run-as-user \
+	test-filter-core \
 	test-pclmtoraster \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
@@ -192,7 +190,6 @@ check_PROGRAMS = \
 	test-texttotext-ff-overflow \
 	test-rastertopwg-cancel \
 	test-imagetoraster-printable-area \
-	test-filter-close-fds \
 	test-pdftopdf-cancel \
 	test-pdftopdf-thread-stack \
 	test-pwgtopdf \
@@ -213,9 +210,7 @@ TESTS = \
 	test-convert-bits \
 	test-cmyk-api \
 	test-ipp-media-sizes \
-	test-filter-allocation \
-	test-filter-chain-status \
-	test-filter-run-as-user \
+	test-filter-core \
 	test-pclmtoraster \
 	test-pdftopdf-printer-defaults \
 	test-pdftopdf-null-value \
@@ -224,7 +219,6 @@ TESTS = \
 	test-texttotext-ff-overflow \
 	test-rastertopwg-cancel \
 	test-imagetoraster-printable-area \
-	test-filter-close-fds \
 	test-pdftopdf-cancel \
 	test-pdftopdf-thread-stack \
 	test-pwgtopdf \
@@ -532,15 +526,6 @@ test_texttotext_ff_overflow_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
-test_filter_close_fds_SOURCES = \
-	cupsfilters/test-filter-close-fds.c
-test_filter_close_fds_CFLAGS = \
-	-I$(srcdir)/cupsfilters/ \
-	$(CUPS_CFLAGS)
-test_filter_close_fds_LDADD = \
-	libcupsfilters.la \
-	$(CUPS_LIBS)
-
 test_pdftopdf_cancel_SOURCES = \
 	cupsfilters/test-pdftopdf-cancel.c
 test_pdftopdf_cancel_CFLAGS = \
@@ -603,30 +588,12 @@ test_ipp_media_sizes_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
-test_filter_allocation_SOURCES = \
-	cupsfilters/test-filter-allocation.c
-test_filter_allocation_CFLAGS = \
+test_filter_core_SOURCES = \
+	cupsfilters/test-filter-core.c
+test_filter_core_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
-test_filter_allocation_LDADD = \
-	libcupsfilters.la \
-	$(CUPS_LIBS)
-
-test_filter_chain_status_SOURCES = \
-	cupsfilters/test-filter-chain-status.c
-test_filter_chain_status_CFLAGS = \
-	-I$(srcdir)/cupsfilters/ \
-	$(CUPS_CFLAGS)
-test_filter_chain_status_LDADD = \
-	libcupsfilters.la \
-	$(CUPS_LIBS)
-
-test_filter_run_as_user_SOURCES = \
-	cupsfilters/test-filter-run-as-user.c
-test_filter_run_as_user_CFLAGS = \
-	-I$(srcdir)/cupsfilters/ \
-	$(CUPS_CFLAGS)
-test_filter_run_as_user_LDADD = \
+test_filter_core_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
