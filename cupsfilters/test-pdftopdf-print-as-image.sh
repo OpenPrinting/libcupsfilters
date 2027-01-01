@@ -156,6 +156,11 @@ run_harness image "${INPUT}" "${WORKDIR}/image.pdf" 2>"${WORKDIR}/log2" ||
   { cat "${WORKDIR}/log2" >&2; fail "image mode failed"; }
 assert_raster_pdf "${WORKDIR}/image.pdf" "${EXPECTED_PAGES}" "${COLOR_CS}"
 
+echo "2b. print-as-image=true with the input on fd 0, as a CUPS filter reading from a pipe gets it"
+run_harness image "${INPUT}" "${WORKDIR}/image-fd0.pdf" 0<&- 2>"${WORKDIR}/log2b" ||
+  { cat "${WORKDIR}/log2b" >&2; fail "image mode with input on fd 0 failed"; }
+assert_raster_pdf "${WORKDIR}/image-fd0.pdf" "${EXPECTED_PAGES}" "${COLOR_CS}"
+
 echo "3. PrintAsImage=True PPD alias and IPP job_attrs both work"
 run_harness ppd-alias "${INPUT}" "${WORKDIR}/ppd.pdf" 2>"${WORKDIR}/log3" ||
   { cat "${WORKDIR}/log3" >&2; fail "ppd-alias mode failed"; }
