@@ -204,8 +204,8 @@ init_pdf_info(struct pdf_info *info)  // initialise pwgtopdf conversion doc
   info->pclm_raster_back_side = strdup("");
   info->render_intent = strdup("");
   
-  info->pclm_strip_data = (char**) malloc(2000 * sizeof(char*));
-  info->pclm_strip_data_size = (size_t *) malloc(2000 * sizeof(size_t));
+  info->pclm_strip_data = (char**) calloc(2000, sizeof(char*));
+  info->pclm_strip_data_size = (size_t *) calloc(2000, sizeof(size_t));
 
   info->page_dict = NULL;
   info->page = NULL;
@@ -266,6 +266,30 @@ free_pdf_info(struct pdf_info *info)	// I - PDF info structure to free
   {
     free(info->render_intent);
     info->render_intent = NULL;
+  }
+
+  if (info->pclm_source_resolution_supported)
+  {
+    for (size_t i = 0; i < info->pclm_source_resolution_supported_size; i ++)
+      free(info->pclm_source_resolution_supported[i]);
+    free(info->pclm_source_resolution_supported);
+    info->pclm_source_resolution_supported = NULL;
+    info->pclm_source_resolution_supported_size = 0;
+  }
+
+  if (info->pclm_strip_data)
+  {
+    for (size_t i = 0; i < info->pclm_num_strips; i ++)
+      free(info->pclm_strip_data[i]);
+    free(info->pclm_strip_data);
+    info->pclm_strip_data = NULL;
+    info->pclm_num_strips = 0;
+  }
+
+  if (info->pclm_strip_data_size)
+  {
+    free(info->pclm_strip_data_size);
+    info->pclm_strip_data_size = NULL;
   }
 
   if (info->page_data)
@@ -1690,7 +1714,8 @@ prepare_pdf_page(struct pdf_info *info,
   info->line_bytes = bpl;
   info->bpp = bpp;
   info->bpc = bpc;
-  info->render_intent = render_intent;
+  free(info->render_intent);
+  info->render_intent = render_intent ? strdup(render_intent) : strdup("");
   info->color_space = color_space;
   if (info->outformat == CF_FILTER_OUT_FORMAT_PCLM)
   {
@@ -1706,6 +1731,7 @@ prepare_pdf_page(struct pdf_info *info,
 						   info->pclm_num_strips * sizeof(size_t));
     if (!info->pclm_strip_height || !info->pclm_strip_data || !info->pclm_strip_data_size)
     {
+      info->pclm_num_strips = 0;
       if (doc->logfunc)
         doc->logfunc(doc->logdata, CF_LOGLEVEL_ERROR,
                      "cfFilterPWGToPDF: Unable to allocate strip metadata");
@@ -2238,6 +2264,7 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
 		   "cfFilterPWGToPDF: Unable to open output data stream.");
     }
 
+    free_pdf_info(&pdf);
     if (inputfd >= 0)
       close(inputfd);
     if (outputfd >= 0 && outputfd != inputfd)
@@ -2265,6 +2292,7 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
   {
     if (log) log(ld, CF_LOGLEVEL_ERROR,
       "cfFilterPWGToPDF: PCLm output: No printer IPP attributes are supplied, PCLm output not possible.");
+    free_pdf_info(&pdf);
     if (inputfd >= 0)
       close(inputfd);
     if (outputfd != inputfd)
@@ -2362,7 +2390,9 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
       if (log) log(ld, CF_LOGLEVEL_DEBUG,
 		   "cfFilterPWGToPDF: Printer PCLm attribute \"%s\" with value \"%s\"",
 		   attr_name, ippGetString(ipp_attr, 0, NULL));
-      pdf.pclm_raster_back_side = (char *)ippGetString(ipp_attr, 0, NULL);
+      const char *back_side = ippGetString(ipp_attr, 0, NULL);
+      free(pdf.pclm_raster_back_side);
+      pdf.pclm_raster_back_side = strdup(back_side ? back_side : "");
     }
     
     //setting up of pclm-source-resolution-supported
@@ -2621,6 +2651,7 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
 error:
   close_pdf_file(&pdf, &doc);
   pdf.outputfd = -1;
+  free_pdf_info(&pdf);
   if (pdf.temp_filename != NULL)
   {
     unlink(pdf.temp_filename);
