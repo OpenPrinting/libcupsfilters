@@ -196,6 +196,9 @@ adobergb_profile()
   primaries = adobergb_matrix_cms();
   wp = adobergb_wp_cms();
   adobergb = cmsCreateRGBProfile(&wp, &primaries, Gamma3);
+#ifndef USE_LCMS1
+  cmsFreeToneCurve(Gamma);
+#endif
 
   return (adobergb);
 }
@@ -215,6 +218,9 @@ sgray_profile()
   // Build sGray profile
   wp = sgray_wp_cms();
   sgray = cmsCreateGrayProfile(&wp, Gamma);
+#ifndef USE_LCMS1
+  cmsFreeToneCurve(Gamma);
+#endif
 
   return (sgray);
 }
