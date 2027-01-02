@@ -1188,14 +1188,24 @@ static int select_convert_func(cups_raster_t *raster,
 	  break;
     }
     doc->bitspercolor = 0; // convert bits in convertCSpace
-    if (doc->color_profile.outputColorProfile == NULL)
-      doc->color_profile.outputColorProfile = cmsCreate_sRGBProfile();
+    cmsUInt32Number src_fmt;
+    if (doc->outputNumColors == 1)
+    {
+      if (doc->color_profile.outputColorProfile == NULL)
+	doc->color_profile.outputColorProfile = sgray_profile();
+      src_fmt = COLORSPACE_SH(PT_GRAY) | CHANNELS_SH(1) | BYTES_SH(1);
+    }
+    else
+    {
+      if (doc->color_profile.outputColorProfile == NULL)
+	doc->color_profile.outputColorProfile = cmsCreate_sRGBProfile();
+      src_fmt = COLORSPACE_SH(PT_RGB) | CHANNELS_SH(3) | BYTES_SH(1);
+    }
     unsigned int dcst =
       get_cms_color_space_type(cmsGetColorSpace(doc->color_profile.colorProfile));
     if ((doc->color_profile.colorTransform =
 	 cmsCreateTransform(doc->color_profile.outputColorProfile,
-			    COLORSPACE_SH(PT_RGB) | CHANNELS_SH(3) |
-			    BYTES_SH(1),
+			    src_fmt,
 			    doc->color_profile.colorProfile,
 			    COLORSPACE_SH(dcst) |
 			    CHANNELS_SH(doc->outheader.cupsNumColors) |
