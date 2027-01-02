@@ -671,8 +671,9 @@ _cfFontEmbedEmbPDFSimpleFont(_cf_fontembed_emb_params_t *emb,
 
 char *
 _cfFontEmbedEmbPDFSimpleCIDFont(_cf_fontembed_emb_params_t *emb,
-		       const char *fontname,
-		       int descendant_obj_ref) // {{{ - to be freed by user
+		      const char *fontname,
+		      int descendant_obj_ref,
+		      int tounicode_obj_ref) // {{{ - to be freed by user
 {
   DEBUG_assert(emb);
   DEBUG_assert(fontname);
@@ -680,7 +681,7 @@ _cfFontEmbedEmbPDFSimpleCIDFont(_cf_fontembed_emb_params_t *emb,
   char *ret = NULL, *pos;
   int len, size;
 
-  size = 250;
+  size = 300;
   pos = ret = malloc(size);
   if (!ret)
   {
@@ -700,13 +701,16 @@ _cfFontEmbedEmbPDFSimpleCIDFont(_cf_fontembed_emb_params_t *emb,
 		 "  /BaseFont /%s%s%s\n"
 		 "  /Encoding /%s\n"
 		 "  /DescendantFonts [%d 0 R]\n",
-//               "  /ToUnicode ?\n" // TODO
 		 emb_pdf_escape_name(fontname, -1),
 		 addenc, ((addenc[0]) ? encoding : ""),
 		 encoding,
 		 descendant_obj_ref);
   NEXT;
-
+  if (tounicode_obj_ref)
+  {
+    len = snprintf(pos, size, "  /ToUnicode %d 0 R\n", tounicode_obj_ref);
+    NEXT;
+  }
   len = snprintf(pos, size, ">>\n");
   NEXT;
 

@@ -62,4 +62,15 @@ for f in emoji stray lead; do
   fi
 done
 
+# The text must also be readable back from the PDF (needs /ToUnicode)
+if command -v pdftotext >/dev/null 2>&1; then
+  printf 'Hello caf\303\251 world\n' > "${WORKDIR}/readback.txt"
+  count_lines "${WORKDIR}/readback.txt" > /dev/null
+  if ! pdftotext -enc UTF-8 "${WORKDIR}/output.pdf" - |
+       grep -q "$(cat "${WORKDIR}/readback.txt")"; then
+    echo "pdftotext does not give back the printed text" >&2
+    exit 1
+  fi
+fi
+
 echo "texttopdf keeps the text after four-byte UTF-8 characters"

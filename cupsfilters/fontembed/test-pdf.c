@@ -183,7 +183,7 @@ main(int argc,
   if (emb->plan&_CF_FONTEMBED_EMB_A_MULTIBYTE)
   {
     OBJ;
-    res = _cfFontEmbedEmbPDFSimpleCIDFont(emb, fdes->fontname, f_ref);
+    res = _cfFontEmbedEmbPDFSimpleCIDFont(emb, fdes->fontname, f_ref, 0);
     f_ref = xrefpos;
     DEBUG_assert(res);
     fputs(res, f);

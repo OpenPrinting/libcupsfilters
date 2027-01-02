@@ -216,7 +216,16 @@ _cfFontEmbedEmbNew(_cf_fontembed_fontfile_t *font,
       return (NULL);
     }
   }
-
+  if (ret->plan & _CF_FONTEMBED_EMB_A_MULTIBYTE)
+  {
+    ret->to_unicode = calloc(65536, sizeof(int));
+    if (!ret->to_unicode)
+    {
+      fprintf(stderr, "Bad alloc: %s\n", strerror(errno));
+      _cfFontEmbedEmbClose(ret);
+      return (NULL);
+    }
+  }
   return (ret);
 }
 // }}}
@@ -336,6 +345,7 @@ _cfFontEmbedEmbClose(_cf_fontembed_emb_params_t *emb) // {{{
   if (emb)
   {
     free(emb->subset);
+    free(emb->to_unicode);
     if (emb->plan & _CF_FONTEMBED_EMB_A_CLOSE_FONTFILE)
       _cfFontEmbedFontFileClose(emb->font);
     free(emb);
