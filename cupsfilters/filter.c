@@ -1796,7 +1796,7 @@ cfFilterExternal(int inputfd,              // I - File descriptor input stream
 	  msg = buf;
 	}
 	if (log_level == CF_LOGLEVEL_CONTROL)
-	  log(ld, log_level, msg);
+	  log(ld, log_level, "%s", msg);
 	else
 	  log(ld, log_level, "cfFilterExternal (%s): %s",
 	      filter_name, msg);
