@@ -99,8 +99,6 @@ test-ipp-media-sizes
 test-pclmtoraster-stream-errors
 test-pclmtoraster-colorspace
 test-pdf-widths
-test-pdftopdf-null-value
-test-pdftopdf-printer-defaults
 test-rgb-separation
 test-pwgtopdf-icc
 test-texttotext-ff-overflow
@@ -123,3 +121,4 @@ po/*
 !po/*.po
 !po/*.pot
 test-filter-core
+test-pdftopdf

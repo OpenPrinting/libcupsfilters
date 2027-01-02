@@ -183,15 +183,11 @@ check_PROGRAMS = \
 	test-ipp-media-sizes \
 	test-filter-core \
 	test-pclmtoraster \
-	test-pdftopdf-printer-defaults \
-	test-pdftopdf-null-value \
-	test-pdftopdf-job-matrix \
+	test-pdftopdf \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
 	test-rastertopwg-cancel \
 	test-imagetoraster-printable-area \
-	test-pdftopdf-cancel \
-	test-pdftopdf-thread-stack \
 	test-pwgtopdf \
 	testfilters
 
@@ -212,15 +208,11 @@ TESTS = \
 	test-ipp-media-sizes \
 	test-filter-core \
 	test-pclmtoraster \
-	test-pdftopdf-printer-defaults \
-	test-pdftopdf-null-value \
-	test-pdftopdf-job-matrix \
+	test-pdftopdf \
 	test-catalog-uri \
 	test-texttotext-ff-overflow \
 	test-rastertopwg-cancel \
 	test-imagetoraster-printable-area \
-	test-pdftopdf-cancel \
-	test-pdftopdf-thread-stack \
 	test-pwgtopdf \
 	cupsfilters/testfilters.sh \
 	cupsfilters/test-pclm-overflow.sh \
@@ -526,30 +518,8 @@ test_texttotext_ff_overflow_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
-test_pdftopdf_cancel_SOURCES = \
-	cupsfilters/test-pdftopdf-cancel.c
-test_pdftopdf_cancel_CFLAGS = \
-	-I$(srcdir)/cupsfilters/ \
-	$(CUPS_CFLAGS)
-test_pdftopdf_cancel_LDADD = \
-	libcupsfilters.la \
-	$(CUPS_LIBS)
-
-test_pdftopdf_thread_stack_SOURCES = \
-	cupsfilters/test-pdftopdf-thread-stack.c
-test_pdftopdf_thread_stack_CFLAGS = \
-	-I$(srcdir)/cupsfilters/ \
-	$(CUPS_CFLAGS) \
-	-pthread
-test_pdftopdf_thread_stack_LDADD = \
-	libcupsfilters.la \
-	$(CUPS_LIBS) \
-	-lpthread
-
 test_pwgtopdf_SOURCES = \
-	cupsfilters/test-pwgtopdf.c \
-	cupsfilters/test-pwgtopdf-srgb.c \
-	cupsfilters/test-pwgtopdf-icc.c
+	cupsfilters/test-pwgtopdf.c
 test_pwgtopdf_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(LIBPDFIO_CFLAGS) \
@@ -598,9 +568,7 @@ test_filter_core_LDADD = \
 	$(CUPS_LIBS)
 
 test_pclmtoraster_SOURCES = \
-	cupsfilters/test-pclmtoraster.c \
-	cupsfilters/test-pclmtoraster-stream-errors.c \
-	cupsfilters/test-pclmtoraster-colorspace.c
+	cupsfilters/test-pclmtoraster.c
 test_pclmtoraster_CFLAGS = \
 	-D_GNU_SOURCE -I$(srcdir)/cupsfilters/ \
 	$(CUPS_CFLAGS)
@@ -608,38 +576,18 @@ test_pclmtoraster_LDADD = \
 	libcupsfilters.la \
 	$(CUPS_LIBS)
 
-test_pdftopdf_printer_defaults_SOURCES = \
-	cupsfilters/test-pdftopdf-printer-defaults.c
-test_pdftopdf_printer_defaults_CFLAGS = \
+test_pdftopdf_SOURCES = \
+	cupsfilters/test-pdftopdf.c
+test_pdftopdf_CFLAGS = \
 	-I$(srcdir)/cupsfilters/ \
 	$(LIBPDFIO_CFLAGS) \
-	$(CUPS_CFLAGS)
-test_pdftopdf_printer_defaults_LDADD = \
+	$(CUPS_CFLAGS) \
+	-pthread
+test_pdftopdf_LDADD = \
 	libcupsfilters.la \
 	$(LIBPDFIO_LIBS) \
-	$(CUPS_LIBS)
-
-test_pdftopdf_job_matrix_SOURCES = \
-	cupsfilters/test-pdftopdf-job-matrix.c
-test_pdftopdf_job_matrix_CFLAGS = \
-	-I$(srcdir)/cupsfilters/ \
-	$(LIBPDFIO_CFLAGS) \
-	$(CUPS_CFLAGS)
-test_pdftopdf_job_matrix_LDADD = \
-	libcupsfilters.la \
-	$(LIBPDFIO_LIBS) \
-	$(CUPS_LIBS)
-
-test_pdftopdf_null_value_SOURCES = \
-	cupsfilters/test-pdftopdf-null-value.c
-test_pdftopdf_null_value_CFLAGS = \
-	-I$(srcdir)/cupsfilters/ \
-	$(LIBPDFIO_CFLAGS) \
-	$(CUPS_CFLAGS)
-test_pdftopdf_null_value_LDADD = \
-	libcupsfilters.la \
-	$(LIBPDFIO_LIBS) \
-	$(CUPS_LIBS)
+	$(CUPS_LIBS) \
+	-lpthread
 
 
 testpdf1_SOURCES = \
