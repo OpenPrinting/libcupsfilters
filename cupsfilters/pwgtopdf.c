@@ -158,6 +158,8 @@ struct pdf_info				// PDF info structure @private@
     double page_width;        // Width of the page in points
     double page_height;     // Height of the page in points
     cf_filter_out_format_t outformat;     // Output format for the PDF
+    int cross_feed_transform; // PWG CrossFeedTransform (-1 flips horizontally)
+    int feed_transform;       // PWG FeedTransform (-1 flips vertically)
 };
 
 //
@@ -213,6 +215,8 @@ init_pdf_info(struct pdf_info *info)  // initialise pwgtopdf conversion doc
   info->page_width = 0.0;
   info->page_height = 0.0;
   info->outformat = CF_FILTER_OUT_FORMAT_PDF;
+  info->cross_feed_transform = 1;
+  info->feed_transform = 1;
 }
 
 typedef void (*pdf_convert_function)(struct pdf_info *info,
@@ -2005,6 +2009,54 @@ pdf_set_line(struct pdf_info *info,
   }
 }
 
+static void
+flip_converted_line(unsigned char *line,
+                  unsigned width,
+                  unsigned line_bytes,
+                  unsigned bpc)
+{
+  if (!line || width <= 1 || line_bytes == 0)
+    return;
+
+  if (bpc == 1)
+  {
+    for (unsigned left = 0, right = width - 1; left < right; left++, right--)
+    {
+      unsigned char lmask = (unsigned char)(0x80u >> (left & 7));
+      unsigned char rmask = (unsigned char)(0x80u >> (right & 7));
+      unsigned lbyte = left >> 3;
+      unsigned rbyte = right >> 3;
+      int lbit = (line[lbyte] & lmask) != 0;
+      int rbit = (line[rbyte] & rmask) != 0;
+      if (lbit)
+        line[rbyte] |= rmask;
+      else
+        line[rbyte] &= (unsigned char)~rmask;
+      if (rbit)
+        line[lbyte] |= lmask;
+      else
+        line[lbyte] &= (unsigned char)~lmask;
+    }
+    return;
+  }
+
+  unsigned px_bytes = line_bytes / width;
+  if (px_bytes == 0)
+    return;
+
+  for (unsigned left = 0, right = width - 1; left < right; left++, right--)
+  {
+    unsigned char *lp = line + (size_t)left * px_bytes;
+    unsigned char *rp = line + (size_t)right * px_bytes;
+    for (unsigned b = 0; b < px_bytes; b++)
+    {
+      unsigned char tmp = lp[b];
+      lp[b] = rp[b];
+      rp[b] = tmp;
+    }
+  }
+}
+
 static int
 convert_raster(cups_raster_t *ras,
                unsigned width,
@@ -2070,9 +2122,13 @@ convert_raster(cups_raster_t *ras,
     doc->bit_function(PixelBuffer, buff, bpl);
 
     // write lines and color convert when necessary
-    pdf_set_line(info, cur_line, doc->conversion_function(PixelBuffer, 
-			     				  buff, width),
-		 doc);
+    unsigned char *out_line = doc->conversion_function(PixelBuffer, buff, width);
+    if (info->cross_feed_transform < 0)
+      flip_converted_line(out_line, width, info->line_bytes, info->bpc);
+    unsigned dst_line = (info->feed_transform < 0 && cur_line < height)
+                          ? (height - 1 - cur_line)
+                          : cur_line;
+    pdf_set_line(info, dst_line, out_line, doc);
     ++cur_line;
   }
   
@@ -2452,6 +2508,17 @@ cfFilterPWGToPDF(int inputfd,  // I - File descriptor input stream
     // Update rendering intent with user settings or the default
     cfGetPrintRenderIntent(data, header.cupsRenderingIntent,
 			   sizeof(header.cupsRenderingIntent));
+
+    if (pdf.outformat == CF_FILTER_OUT_FORMAT_PDF)
+    {
+      pdf.cross_feed_transform = ((int)header.cupsInteger[1] < 0) ? -1 : 1;
+      pdf.feed_transform = ((int)header.cupsInteger[2] < 0) ? -1 : 1;
+    }
+    else
+    {
+      pdf.cross_feed_transform = 1;
+      pdf.feed_transform = 1;
+    }
 
     // Add a new page to PDF file
     if (add_pdf_page(&pdf, Page, header.cupsWidth, header.cupsHeight,
