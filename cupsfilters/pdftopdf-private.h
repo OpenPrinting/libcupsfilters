@@ -60,6 +60,9 @@ typedef struct xform_page_s             // Output page
 {
   pdfio_file_t  *pdf;                   // Output PDF file
   pdfio_rect_t  media;                  // Output page media box
+  pdfio_rect_t  crop;                   // Area inside the margins of the sheet,
+                                        // before a turn via /Rotate, only set
+                                        // for print-scaling=fit
   size_t        layout;                 // Current layout cell
   pdfio_obj_t   *input[XFORM_MAX_LAYOUT]; // Input page objects
   pdfio_dict_t  *pagedict;              // Page dictionary
@@ -113,6 +116,8 @@ typedef struct xform_prepare_s          // Preparation data
                                       // no scaling: center pages on the media
                                       // and crop, do not fast-copy
   bool          auto_fill;            // print-scaling=auto resolved to "fill"?
+  bool          auto_fit;             // print-scaling=auto/auto-fit resolved to
+                                      // "fit"?
   char          **annotation_contents; // Annotation contents to write to page streams
   size_t        num_annotations;       // Number of annotations to write
 } xform_prepare_t;

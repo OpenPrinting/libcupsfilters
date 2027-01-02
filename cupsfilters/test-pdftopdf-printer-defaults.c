@@ -328,17 +328,21 @@ run_test(const test_case_t *test,	// I - Test case
 
 static int				// O - 1 on success, 0 on failure
 make_mixed_input(const char *filename,	// I - Output filename
-                 int        first,	// I - First page (0 - 5)
+                 int        first,	// I - First page (0 - 9)
                  int        num_pages)	// I - Number of pages
 {
-  static const double sizes[6][2] =	// Page sizes
+  static const double sizes[10][2] =	// Page sizes
   {
     { 595.28, 841.89 },			// A4
     { 841.89, 1190.55 },		// A3
     { 595.28, 841.89 },			// A4
     { 841.89, 595.28 },			// A4 landscape
     { 841.89, 595.28 },			// A4 via /Rotate 90
-    { 400.0, 300.0 }			// Small landscape page
+    { 400.0, 300.0 },			// Small landscape page
+    { 360.0, 504.0 },			// 5x7" photo
+    { 419.53, 595.28 },			// A5
+    { 595.28, 841.89 },			// A4
+    { 841.89, 1190.55 }			// A3
   };
   pdfio_rect_t	media = { 0.0, 0.0, 595.28, 841.89 };
 					// Page rectangle
@@ -418,7 +422,11 @@ media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Lette
 					//     7 = A4+A3 with A3 wider than high,
 					//     8 = A4 in both orientations,
 					//     9 = Letter+custom sizes up to Legal,
-					//     10 = A3+A4
+					//     10 = A3+A4,
+					//     11 = Letter+5x7" without margins,
+					//     12 = A4+A3 with larger margins,
+					//     13 = A4+A3 wider than high with
+					//          uneven margins
 {
   ipp_t			*attrs = ippNew(),
 					// Printer attributes
@@ -430,7 +438,7 @@ media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Lette
     const char	*name;			// Size name
     int		width,			// Width in 1/2540"
 		length;			// Length in 1/2540"
-  }			sizes[7][2] =	// Supported sizes per printer
+  }			sizes[10][2] =	// Supported sizes per printer
   {
     { { "na_letter_8.5x11in", 21590, 27940 }, { "iso_a4_210x297mm", 21000, 29700 } },
     { { "iso_a4_210x297mm", 21000, 29700 }, { "iso_a3_297x420mm", 29700, 42000 } },
@@ -438,7 +446,17 @@ media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Lette
     { { "iso_a4_210x297mm", 21000, 29700 }, { "custom_a3-wide_420x297mm", 42000, 29700 } },
     { { "iso_a4_210x297mm", 21000, 29700 }, { "custom_a4-wide_297x210mm", 29700, 21000 } },
     { { "na_letter_8.5x11in", 21590, 27940 }, { "custom_max_8.5x14in", 21590, 35560 } },
-    { { "iso_a3_297x420mm", 29700, 42000 }, { "iso_a4_210x297mm", 21000, 29700 } }
+    { { "iso_a3_297x420mm", 29700, 42000 }, { "iso_a4_210x297mm", 21000, 29700 } },
+    { { "na_letter_8.5x11in", 21590, 27940 }, { "na_5x7_5x7in", 12700, 17780 } },
+    { { "iso_a4_210x297mm", 21000, 29700 }, { "iso_a3_297x420mm", 29700, 42000 } },
+    { { "iso_a4_210x297mm", 21000, 29700 }, { "custom_a3-wide_420x297mm", 42000, 29700 } }
+  };
+  static const int	margins[3][4] =	// Left, bottom, right, top margin of the
+					// second size of printers 11 to 13
+  {
+    { 0, 0, 0, 0 },
+    { 1200, 1200, 1200, 1200 },
+    { 300, 500, 1000, 2000 }
   };
   const char		*media[2];	// "media-supported" values
   int			loaded = printer >= 4 && printer <= 6 ? printer : 0;
@@ -472,6 +490,17 @@ media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Lette
     ippAddRange(size, IPP_TAG_ZERO, "x-dimension", 7620, 21590);
     ippAddRange(size, IPP_TAG_ZERO, "y-dimension", 12700, 35560);
   }
+  else if (printer >= 7)
+  {
+    ippDeleteAttribute(col, ippFindAttribute(col, "media-left-margin", IPP_TAG_ZERO));
+    ippDeleteAttribute(col, ippFindAttribute(col, "media-bottom-margin", IPP_TAG_ZERO));
+    ippDeleteAttribute(col, ippFindAttribute(col, "media-right-margin", IPP_TAG_ZERO));
+    ippDeleteAttribute(col, ippFindAttribute(col, "media-top-margin", IPP_TAG_ZERO));
+    ippAddInteger(col, IPP_TAG_ZERO, IPP_TAG_INTEGER, "media-left-margin", margins[printer - 7][0]);
+    ippAddInteger(col, IPP_TAG_ZERO, IPP_TAG_INTEGER, "media-bottom-margin", margins[printer - 7][1]);
+    ippAddInteger(col, IPP_TAG_ZERO, IPP_TAG_INTEGER, "media-right-margin", margins[printer - 7][2]);
+    ippAddInteger(col, IPP_TAG_ZERO, IPP_TAG_INTEGER, "media-top-margin", margins[printer - 7][3]);
+  }
   ippSetCollection(attrs, &db, 1, col);
   ippDelete(col);
 
@@ -504,15 +533,17 @@ media_printer_attributes(int printer)	// I - 1 = Letter+A4, 2 = A4+A3, 3 = Lette
 
 static const char *			// O - "", " cut", or " scaled"
 square_state(pdfio_obj_t  *page,	// I - Output page
-             pdfio_rect_t *box)		// I - Media box of the output page
+             pdfio_rect_t *box,		// I - Media box of the output page
+             double       m[6])		// O - Matrix which places the input page
 {
   pdfio_stream_t *st;			// Page content
   char		token[1024];		// Token of the page content
-  double	m[6] = { 0.0 },		// Matrix which places the input page
-		x, y;			// Corner of the square on the output page
+  double	x, y;			// Corner of the square on the output page
   int		i,			// Looping var
 		found;			// Matrix found?
 
+
+  memset(m, 0, 6 * sizeof(double));
 
   if ((st = pdfioPageOpenStream(page, 0, true)) == NULL)
     return (" cut");
@@ -549,7 +580,8 @@ square_state(pdfio_obj_t  *page,	// I - Output page
 // 'run_media_test()' - Run cfFilterPDFToPDF() on the mixed-size document
 //                      and check the output page sizes, with " turned" for
 //                      a /Rotate by 90 or 270 degrees and the result of
-//                      square_state() behind each size.
+//                      square_state() behind each size.  The matrix which
+//                      places the input page follows if it is expected.
 //
 
 static int				// O - 1 if passed, 0 if failed
@@ -568,7 +600,8 @@ run_media_test(const char *name,	// I - Description
   pdfio_dict_t		*dict;		// Output page dictionary
   pdfio_rect_t		box;		// Output page media box
   size_t		i;		// Looping var
-  char			got[256] = "";	// Page sizes in output order
+  double		m[6];		// Matrix which places the input page
+  char			got[512] = "";	// Page sizes in output order
 
 
   memset(&data, 0, sizeof(data));
@@ -615,7 +648,9 @@ run_media_test(const char *name,	// I - Description
     if (!pdfioDictGetRect(dict, "MediaBox", &box))
       memset(&box, 0, sizeof(box));
 
-    snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%.0fx%.0f%s%s", i ? "," : "", box.x2 - box.x1, box.y2 - box.y1, (int)pdfioDictGetNumber(dict, "Rotate") % 180 ? " turned" : "", square_state(pdfioFileGetPage(pdf, i), &box));
+    snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%.0fx%.0f%s%s", i ? "," : "", box.x2 - box.x1, box.y2 - box.y1, (int)pdfioDictGetNumber(dict, "Rotate") % 180 ? " turned" : "", square_state(pdfioFileGetPage(pdf, i), &box, m));
+    if (strchr(expected, '['))
+      snprintf(got + strlen(got), sizeof(got) - strlen(got), "[%.2f %.2f %.2f %.2f %.2f %.2f]", m[0], m[1], m[2], m[3], m[4], m[5]);
   }
 
   pdfioFileClose(pdf);
@@ -714,7 +749,7 @@ main(void)
   {
     if (!run_media_test("mixed sizes, Letter+A4 printer, no media", 1, NULL, "595x842,595x842 scaled,595x842,595x842", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, Letter+A4 printer, print-scaling=fit", 1, "print-scaling=fit", "595x842,595x842 scaled,595x842,595x842", input, output))
+    if (!run_media_test("mixed sizes, Letter+A4 printer, print-scaling=fit", 1, "print-scaling=fit", "595x842 scaled,595x842 scaled,595x842 scaled,595x842 scaled", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, Letter+A4 printer, media=na_letter_8.5x11in", 1, "media=na_letter_8.5x11in", "612x792 scaled,612x792 scaled,612x792 scaled,612x792 scaled", input, output))
       failed ++;
@@ -773,6 +808,39 @@ main(void)
     failed ++;
   }
   else if (!run_media_test("A4 page, A3+A4 printer, landscape", 10, "orientation-requested=4", "595x842 scaled", input, output))
+    failed ++;
+
+  // Every sheet has its own margins...
+  if (!make_mixed_input(input, 6, 1))
+  {
+    puts("FAIL: unable to create the 5x7 test document");
+    failed ++;
+  }
+  else if (!run_media_test("5x7 page, Letter+borderless 5x7 printer, print-scaling=fit", 11, "print-scaling=fit", "360x504[1.00 0.00 0.00 1.00 0.00 0.00]", input, output))
+    failed ++;
+
+  if (!make_mixed_input(input, 1, 1))
+  {
+    puts("FAIL: unable to create the A3 test document");
+    failed ++;
+  }
+  else
+  {
+    if (!run_media_test("A3 page, A4+A3 printer, larger margins on A3, print-scaling=fit", 12, "print-scaling=fit", "842x1191 scaled[0.92 0.00 0.00 0.92 34.02 48.10]", input, output))
+      failed ++;
+    if (!run_media_test("A3 page, A4+A3 printer, larger margins on A3, print-scaling=fit page-left=100", 12, "print-scaling=fit page-left=100", "842x1191 scaled[0.84 0.00 0.00 0.84 100.00 94.76]", input, output))
+      failed ++;
+    if (!run_media_test("A3 page, A4+A3 printer, A3 wider than high with uneven margins, print-scaling=fit", 13, "print-scaling=fit", "1191x842 scaled[0.00 0.92 -0.92 0.00 1130.52 14.17]", input, output))
+      failed ++;
+  }
+
+  // The A3 page makes the job scale to fit, so the A5 page gets scaled, too...
+  if (!make_mixed_input(input, 7, 3))
+  {
+    puts("FAIL: unable to create the A5, A4, A3 test document");
+    failed ++;
+  }
+  else if (!run_media_test("A5, A4 and A3 page, A4 printer, no media", 4, NULL, "595x842 scaled[1.36 0.00 0.00 1.36 11.99 15.63],595x842[1.00 0.00 0.00 1.00 0.00 0.00],595x842 scaled[0.68 0.00 0.00 0.68 11.99 17.00]", input, output))
     failed ++;
 
   // The landscape page, the one which is portrait by its /Rotate, and the
