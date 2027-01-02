@@ -806,7 +806,7 @@ gs_spawn (const char *filename,
   int i;
   int n;
   int numargs;
-  int pid, gspid, errpid;
+  int pid, gspid = -1, errpid = -1;
   cups_file_t *logfp;
   cf_loglevel_t log_level;
   char *msg;
@@ -1007,7 +1007,8 @@ gs_spawn (const char *filename,
   if ((errpid = fork()) == 0)
   {
     close(infds[1]);
-    logfp = cupsFileOpenFd(errfds[0], "r");
+    if ((logfp = cupsFileOpenFd(errfds[0], "r")) == NULL)
+      _exit(1);
     while (cupsFileGets(logfp, buf, sizeof(buf)))
       if (log)
       {
@@ -1058,6 +1059,7 @@ gs_spawn (const char *filename,
 		 strerror(errno));
     kill(gspid, SIGKILL);
     while (waitpid(gspid, NULL, 0) < 0 && errno == EINTR);
+    gspid = -1;
     goto out;
   }
   if (log) log(ld, CF_LOGLEVEL_DEBUG,
@@ -1191,13 +1193,37 @@ gs_spawn (const char *filename,
 
  out:
   if (infds[0] >= 0)
+  {
     close(infds[0]);
+    infds[0] = -1;
+  }
   if (infds[1] >= 0)
+  {
     close(infds[1]);
+    infds[1] = -1;
+  }
   if (errfds[0] >= 0)
+  {
     close(errfds[0]);
+    errfds[0] = -1;
+  }
   if (errfds[1] >= 0)
+  {
     close(errfds[1]);
+    errfds[1] = -1;
+  }
+  if (gspid > 0)
+  {
+    kill(gspid, SIGTERM);
+    while (waitpid(gspid, NULL, 0) < 0 && errno == EINTR)
+      ;
+  }
+  if (errpid > 0)
+  {
+    kill(errpid, SIGTERM);
+    while (waitpid(errpid, NULL, 0) < 0 && errno == EINTR)
+      ;
+  }
   free(gsargv);
 
   return (status);

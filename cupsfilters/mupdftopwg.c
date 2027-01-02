@@ -355,7 +355,8 @@ mutool_spawn(const char *filename,
 
   if ((errpid = fork()) == 0)
   {
-    logfp = cupsFileOpenFd(errfds[0], "r");
+    if ((logfp = cupsFileOpenFd(errfds[0], "r")) == NULL)
+      _exit(1);
     while (cupsFileGets(logfp, buf, sizeof(buf)))
       if (log)
       {
@@ -604,35 +605,20 @@ cfFilterMuPDFToPWG(int inputfd,         // I - File descriptor input stream
     }
   }
 
-  if (!inputfd)
+  if (lseek(fd, 0, SEEK_SET) < 0)
   {
-    if (lseek(fd, 0, SEEK_SET) < 0)
-    {
-      if (log) log(ld, CF_LOGLEVEL_ERROR,
-		   "cfFilterMuPDFToPWG: Can't rewind temporary file");
-      close(fd);
-      goto out;
-    }
-
-    if ((fp = fdopen(fd, "rb")) == 0)
-    {
-      if (log) log(ld, CF_LOGLEVEL_ERROR,
-		   "cfFilterMuPDFToPWG: Can't open temporary file");
-      close(fd);
-      goto out;
-    }
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterMuPDFToPWG: Can't rewind temporary file");
+    close(fd);
+    goto out;
   }
-  else
-  {
-    // filename is specified
 
-    if ((fp = fdopen(fd, "rb")) == 0)
-    {
-      if (log) log(ld, CF_LOGLEVEL_ERROR,
-		   "cfFilterMuPDFToPWG: Can't open temporary file");
-      close(fd);
-      goto out;
-    }
+  if ((fp = fdopen(fd, "rb")) == NULL)
+  {
+    if (log) log(ld, CF_LOGLEVEL_ERROR,
+		 "cfFilterMuPDFToPWG: Can't open temporary file");
+    close(fd);
+    goto out;
   }
 
   // If doc type is not PDF exit

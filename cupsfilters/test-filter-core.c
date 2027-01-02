@@ -666,11 +666,14 @@ write_bytes(const char          *filename,
 //
 
 static int				// O - 0 on success
-write_pdf(const char *filename)
+write_pdf_padded(const char *filename,
+                 size_t      pad_blocks)
 {
   FILE		*fp;
   long		offsets[6], xref;
   int		i, failed;
+  size_t	k;
+  char		pad[4096];
   static const unsigned char pixels[] = { 0, 255, 0 };
   static const char content[] = "q 72 0 0 72 0 0 cm /Image1 Do Q\n";
 
@@ -678,6 +681,13 @@ write_pdf(const char *filename)
     return (1);
 
   fputs("%PDF-1.4\n", fp);
+  if (pad_blocks)
+  {
+    memset(pad, '%', sizeof(pad));
+    pad[sizeof(pad) - 1] = '\n';
+    for (k = 0; k < pad_blocks; k ++)
+      fwrite(pad, 1, sizeof(pad), fp);
+  }
   offsets[1] = ftell(fp);
   fputs("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", fp);
   offsets[2] = ftell(fp);
@@ -706,6 +716,12 @@ write_pdf(const char *filename)
   if (fclose(fp))
     failed = 1;
   return (failed);
+}
+
+static int				// O - 0 on success
+write_pdf(const char *filename)
+{
+  return (write_pdf_padded(filename, 0));
 }
 
 
@@ -1510,6 +1526,108 @@ child_pwgtoraster_no_log(void *ctx)
 }
 
 
+#ifdef HAVE_GHOSTSCRIPT
+static int saw_gs_feed_error;
+
+static void
+gs_log_cb(void *logdata, cf_loglevel_t level, const char *message, ...)
+{
+  (void)logdata;
+  (void)level;
+  if (message && strstr(message, "Can't feed job data into Ghostscript"))
+    saw_gs_feed_error = 1;
+}
+
+static int
+child_gs_write_error_reap(void *ctx)
+{
+  io_paths_t		*p = (io_paths_t *)ctx;
+  cf_filter_data_t	data;
+  cf_filter_out_format_t fmt = CF_FILTER_OUT_FORMAT_PDF;
+  char			dir[] = "/tmp/close-fds-gs-XXXXXX",
+			inpath[] = "/tmp/close-fds-gspdf-XXXXXX",
+			gspath[128],
+			*newpath = NULL;
+  const char		*oldpath;
+  int			fd, infd, outfd, ret, st, ok = 0;
+  size_t		len;
+  static const char	stub[] = "#!/bin/sh\nexit 0\n";
+
+  if (strchr(CUPS_GHOSTSCRIPT, '/'))
+    return (0);
+
+  if (!mkdtemp(dir))
+    return (2);
+  if (snprintf(gspath, sizeof(gspath), "%s/%s", dir, CUPS_GHOSTSCRIPT) >=
+      (int)sizeof(gspath))
+  {
+    rmdir(dir);
+    return (2);
+  }
+  if ((fd = open(gspath, O_WRONLY | O_CREAT | O_EXCL, 0755)) < 0)
+  {
+    rmdir(dir);
+    return (2);
+  }
+  if (write(fd, stub, sizeof(stub) - 1) != (ssize_t)(sizeof(stub) - 1))
+  {
+    close(fd);
+    unlink(gspath);
+    rmdir(dir);
+    return (2);
+  }
+  close(fd);
+
+  // Valid PDF padded past the 64 KB pipe buffer so feeding the stub hits EPIPE.
+  if ((fd = mkstemp(inpath)) < 0)
+  {
+    unlink(gspath);
+    rmdir(dir);
+    return (2);
+  }
+  close(fd);
+  if (write_pdf_padded(inpath, 64))
+    goto cleanup;
+
+  oldpath = getenv("PATH");
+  len = strlen(dir) + (oldpath && oldpath[0] ? strlen(oldpath) + 2 : 1);
+  if ((newpath = malloc(len)) == NULL)
+    goto cleanup;
+  if (oldpath && oldpath[0])
+    snprintf(newpath, len, "%s:%s", dir, oldpath);
+  else
+    snprintf(newpath, len, "%s", dir);
+  if (setenv("PATH", newpath, 1) != 0)
+    goto cleanup;
+
+  infd = open(inpath, O_RDONLY);
+  outfd = open(p->output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (infd < 0 || outfd < 0)
+  {
+    if (infd >= 0) close(infd);
+    if (outfd >= 0) close(outfd);
+    goto cleanup;
+  }
+
+  saw_gs_feed_error = 0;
+  init_data(&data, "application/pdf", "application/pdf");
+  data.logfunc = gs_log_cb;
+  ret = cfFilterGhostscript(infd, outfd, 1, &data, &fmt);
+  if (ret != 0 && saw_gs_feed_error &&
+      fcntl(infd, F_GETFD) == -1 && fcntl(outfd, F_GETFD) == -1 &&
+      waitpid(-1, &st, WNOHANG) == -1 && errno == ECHILD)
+    ok = 1;
+
+ cleanup:
+  free(newpath);
+  unlink(inpath);
+  unlink(gspath);
+  rmdir(dir);
+  return (ok ? 0 : 3);
+}
+#endif // HAVE_GHOSTSCRIPT
+
+
 //
 // 'have_banner_data()' / 'have_charset_data()' - Check optional runtime data.
 //
@@ -1653,6 +1771,9 @@ test_filter_close_fds_run(void)
       MODE_NEG, EXPECT_ANY, EXPECT_SKIP },
 
 #ifdef CUPS_MUTOOL
+    { "cfFilterMuPDFToPWG", cfFilterMuPDFToPWG, NULL, pdf,
+      "application/pdf", "image/pwg-raster",
+      MODE_NORMAL, EXPECT_OK, EXPECT_SKIP },
     { "cfFilterMuPDFToPWG (bad input)", cfFilterMuPDFToPWG, NULL, bad,
       "application/pdf", "image/pwg-raster",
       MODE_NORMAL | MODE_NEG, EXPECT_ERR, EXPECT_SKIP },
@@ -1794,6 +1915,10 @@ test_filter_close_fds_run(void)
 #if !defined(__APPLE__) && !defined(_WIN32)
   passed &= run_in_child("cfFilterExternal (SysV temp file failure)",
                          child_external_sysv_tmpfail, &io);
+#endif
+#ifdef HAVE_GHOSTSCRIPT
+  passed &= run_in_child("cfFilterGhostscript (write error reaps children)",
+                         child_gs_write_error_reap, &io);
 #endif
 
   for (i = 0; i < sizeof(temps) / sizeof(temps[0]); i ++)
