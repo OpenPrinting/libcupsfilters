@@ -435,6 +435,88 @@ pdf_out_outfn(const char *buf,
 }
 // }}}
 
+//
+// 'write_tounicode()' - Write the table which maps glyph numbers back to
+//                       characters and return its object number.
+//
+
+static int
+write_tounicode(_cf_pdf_out_t *pdf,
+		const int *to_unicode) // {{{
+{
+  int gid, count = 0, left = 0;
+
+  for (gid = 1; gid < 65536; gid ++)
+    if (to_unicode[gid])
+      count ++;
+
+  if (count == 0)
+    return (0);
+
+  const int obj = _cfPDFOutAddXRef(pdf);
+  _cfPDFOutPrintF(pdf,
+		 "%d 0 obj\n"
+		 "<</Length %d 0 R>>\n"
+		 "stream\n",
+		 obj, obj + 1);
+  long streamsize = -pdf->filepos;
+
+  _cfPDFOutPrintF(pdf,
+		 "/CIDInit /ProcSet findresource begin\n"
+		 "12 dict begin\n"
+		 "begincmap\n"
+		 "/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) "
+		 "/Supplement 0>> def\n"
+		 "/CMapName /Adobe-Identity-UCS def\n"
+		 "/CMapType 2 def\n"
+		 "1 begincodespacerange\n"
+		 "<0000> <FFFF>\n"
+		 "endcodespacerange\n");
+
+  for (gid = 1; gid < 65536; gid ++)
+  {
+    const int ch = to_unicode[gid];
+    if (!ch)
+      continue;
+    if (left == 0)
+    {
+      // A block may hold at most 100 entries
+      left = count > 100 ? 100 : count;
+      count -= left;
+      _cfPDFOutPrintF(pdf, "%d beginbfchar\n", left);
+    }
+
+    if (ch < 0x10000)
+      _cfPDFOutPrintF(pdf, "<%04X> <%04X>\n", gid, ch);
+    else // Two UTF-16 values (surrogate pair)
+      _cfPDFOutPrintF(pdf, "<%04X> <%04X%04X>\n", gid,
+		     0xd800 + ((ch - 0x10000) >> 10),
+		     0xdc00 + ((ch - 0x10000) & 0x3ff));
+
+    if (--left == 0)
+      _cfPDFOutPrintF(pdf, "endbfchar\n");
+  }
+
+  _cfPDFOutPrintF(pdf,
+		 "endcmap\n"
+		 "CMapName currentdict /CMap defineresource pop\n"
+		 "end\n"
+		 "end\n");
+  streamsize += pdf->filepos;
+  _cfPDFOutPrintF(pdf, "endstream\n"
+		      "endobj\n");
+
+  const int len_obj = _cfPDFOutAddXRef(pdf);
+  DEBUG_assert(len_obj == obj + 1);
+  _cfPDFOutPrintF(pdf,
+		 "%d 0 obj\n"
+		 "%ld\n"
+		 "endobj\n",
+		 len_obj, streamsize);
+
+  return (obj);
+}
+// }}}
 
 //
 // '_cfPDFOutWriteFont()' - Writes the font emb including descriptor to the PDF 
@@ -553,7 +635,9 @@ _cfPDFOutWriteFont(_cf_pdf_out_t *pdf,
 
   if (emb->plan & _CF_FONTEMBED_EMB_A_MULTIBYTE)
   {
-    res = _cfFontEmbedEmbPDFSimpleCIDFont(emb, fdes->fontname, f_obj);
+    const int tu_obj = emb->to_unicode ?
+    write_tounicode(pdf, emb->to_unicode) : 0;
+    res = _cfFontEmbedEmbPDFSimpleCIDFont(emb, fdes->fontname, f_obj, tu_obj);
     if (!res)
     {
       free(fdes);

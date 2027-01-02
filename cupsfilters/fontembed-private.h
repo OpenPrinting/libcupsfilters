@@ -167,6 +167,7 @@ typedef struct _cf_fontembed_emb_params_s
   _cf_fontembed_emb_right_t rights;
 // public:
   _cf_fontembed_bit_set_t subset;
+  int *to_unicode;   // to_unicode[gid] = character, 0 if unused
 } _cf_fontembed_emb_params_t;
 
 // PDF file font embedding
@@ -284,7 +285,8 @@ char *_cfFontEmbedEmbPDFSimpleFont(_cf_fontembed_emb_params_t *emb,
 				   int fontdescr_obj_ref);
 char *_cfFontEmbedEmbPDFSimpleCIDFont(_cf_fontembed_emb_params_t *emb,
 				      const char *fontname,
-				      int descendant_obj_ref);
+				      int descendant_obj_ref,
+				      int tounicode_obj_ref);
 char *_cfFontEmbedEmbPDFSimpleStdFont(_cf_fontembed_emb_params_t *emb);
 
 
@@ -343,12 +345,15 @@ _cfFontEmbedEmbSet(_cf_fontembed_emb_params_t *emb,
 		   int unicode,
 		   unsigned short gid) // {{{
 {
+  if (emb->to_unicode && gid != 0)
+  {
+    emb->to_unicode[gid] = unicode;
+  }
   if (emb->subset)
   {
     if (emb->plan & _CF_FONTEMBED_EMB_A_MULTIBYTE)
     {
       _cfFontEmbedBitSet(emb->subset, gid);
-      // ToUnicode.add(gid, unicode);
     }
     else
     {
