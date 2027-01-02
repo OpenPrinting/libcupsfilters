@@ -67,7 +67,8 @@ void _cfFontEmbedFontFileClose(_cf_fontembed_fontfile_t *ff) // {{{
 {
   if (ff)
   {
-    _cfFontEmbedOTFClose(ff->sfnt);
+    if (ff->sfnt) // standard fonts have no file
+      _cfFontEmbedOTFClose(ff->sfnt);
     // ??? cff_close(ff->cff);
     free(ff->stdname);
     free(ff);

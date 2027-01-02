@@ -638,6 +638,7 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
   doc.PageWidth = 612.0f;	// Total page width
   doc.PageLength = 792.0f;	// Total page length
   doc.pdf = NULL;		// PDF file contents
+  doc.NumFonts = 0;		// Number of fonts to use
   doc.Date = NULL;		// Date string
   doc.Title = NULL;		// Title string
 
@@ -1642,6 +1643,19 @@ cfFilterTextToPDF(int inputfd,  	// I - File descriptor input stream
     free(doc.Title);
   }
 
+  // The same font can be used for several styles and character ranges
+  for (i = 0; i < doc.NumFonts * 4; i ++)
+  {
+    _cf_fontembed_emb_params_t *emb = doc.Fonts[i / 4][i % 4];
+
+    if (!emb)
+      continue;
+    for (int j = i; j < doc.NumFonts * 4; j ++)
+      if (doc.Fonts[j / 4][j % 4] == emb)
+	doc.Fonts[j / 4][j % 4] = NULL;
+    _cfFontEmbedEmbClose(emb);
+  }
+
   if (doc.pdf)
     free(doc.pdf);
 
@@ -2471,6 +2485,9 @@ write_prolog(const char *title,		// I - Title of job
 	if (doc->NumFonts >= 256)
 	  break;
       }
+
+      for (k = 0; k < num_fonts; k ++)
+	free(fontnames[k]);
 
       fclose(fp);
     } // }}}
