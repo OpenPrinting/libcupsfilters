@@ -174,7 +174,11 @@ main(void)
     { 1, "application/vnd.cups-raster", NULL, NULL, 0, NULL, NULL, NULL, "print-scaling=fill", NULL,
       "1 false; 595x842; 1 2 3 4" },
     { 1, "application/vnd.cups-raster", NULL, NULL, 1, NULL, NULL, NULL, "fit-to-page=true", NULL,
-      "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00]; 1 2 3 4" },
+      "1 false; 595x842 cm[0.91 0.00 0.00 0.91 25.44 36.00]; 1 2 3 4" },
+    { 1, "application/vnd.cups-raster", NULL, NULL, 1, NULL, NULL, NULL, "ipp-attribute-fidelity=true", NULL,
+      "1 false; 595x842 cm[0.91 0.00 0.00 0.91 25.44 36.00]; 1 2 3 4" },
+    { 1, "application/vnd.cups-raster", NULL, NULL, 1, NULL, NULL, NULL, "print-scaling=fit page-left=72 page-top=144", NULL,
+      "1 false; 595x842 cm[0.79 0.00 0.00 0.79 90.60 36.00]; 1 2 3 4" },
 
     // Page layout and selection
     { 1, "application/vnd.cups-raster", NULL, NULL, 0, NULL, NULL, NULL, "number-up=2", NULL,
@@ -202,7 +206,7 @@ main(void)
     { 1, "application/vnd.cups-raster", NULL, NULL, 1, NULL, NULL, NULL, "input-page-ranges=2-3", NULL,
       "1 false; 595x842 cm[1.00 0.00 0.00 1.00 0.00 0.00]; 2 3" },
     { 1, "application/vnd.cups-raster", NULL, NULL, 1, NULL, NULL, NULL, "orientation-requested=4", NULL,
-      "1 false; 595x842 cm[0.00 0.71 -0.71 0.00 595.00 210.77]; 1 2 3 4" }
+      "1 false; 595x842 cm[0.00 0.66 -0.66 0.00 577.00 223.49]; 1 2 3 4" }
   };
 
 

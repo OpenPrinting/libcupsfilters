@@ -727,6 +727,142 @@ page_media(xform_prepare_t *p,		// I - Preparation data
 
 
 //
+// 'same_size()' - Are two rectangles equally large, with 2pt of tolerance?
+//
+
+static bool				// O - `true` if they have the same size
+same_size(pdfio_rect_t *a,		// I - First rectangle
+	  pdfio_rect_t *b)		// I - Second rectangle
+{
+  return (fabs((a->x2 - a->x1) - (b->x2 - b->x1)) < 2.0 &&
+	  fabs((a->y2 - a->y1) - (b->y2 - b->y1)) < 2.0);
+}
+
+
+//
+// 'set_page_margins()' - Apply explicit "page-left", "page-right",
+//                        "page-bottom", "page-top" margins (in points),
+//                        mapped according to orientation-requested, unless
+//                        overridden by "media-*-margin".
+//
+
+static void
+set_page_margins(
+    cf_filter_options_t *options,	// I  - IPP options
+    int                 num_job_options,// I  - Number of job options
+    cups_option_t       *job_options,	// I  - Job options and attributes
+    pdfio_rect_t        *media,		// I  - Media box
+    pdfio_rect_t        *crop)		// IO - Area inside the margins
+{
+  int	orient;				// Sides to set for "page-left" etc.
+
+
+  switch (options->orientation_requested)
+  {
+    case CF_FILTER_ORIENT_LANDSCAPE :         orient = 1; break;
+    case CF_FILTER_ORIENT_REVERSE_PORTRAIT :  orient = 2; break;
+    case CF_FILTER_ORIENT_REVERSE_LANDSCAPE : orient = 3; break;
+    default :                                 orient = 0; break;
+  }
+
+  if (options->page_left >= 0 &&
+      !cupsGetOption("media-left-margin", num_job_options, job_options))
+  {
+    switch (orient)
+    {
+      case 0 : crop->x1 = options->page_left; break;
+      case 1 : crop->y1 = options->page_left; break;
+      case 2 : crop->x2 = media->x2 - options->page_left; break;
+      case 3 : crop->y2 = media->y2 - options->page_left; break;
+    }
+  }
+  if (options->page_right >= 0 &&
+      !cupsGetOption("media-right-margin", num_job_options, job_options))
+  {
+    switch (orient)
+    {
+      case 0 : crop->x2 = media->x2 - options->page_right; break;
+      case 1 : crop->y2 = media->y2 - options->page_right; break;
+      case 2 : crop->x1 = options->page_right; break;
+      case 3 : crop->y1 = options->page_right; break;
+    }
+  }
+  if (options->page_bottom >= 0 &&
+      !cupsGetOption("media-bottom-margin", num_job_options, job_options))
+  {
+    switch (orient)
+    {
+      case 0 : crop->y1 = options->page_bottom; break;
+      case 1 : crop->x1 = options->page_bottom; break;
+      case 2 : crop->y2 = media->y2 - options->page_bottom; break;
+      case 3 : crop->x2 = media->x2 - options->page_bottom; break;
+    }
+  }
+  if (options->page_top >= 0 &&
+      !cupsGetOption("media-top-margin", num_job_options, job_options))
+  {
+    switch (orient)
+    {
+      case 0 : crop->y2 = media->y2 - options->page_top; break;
+      case 1 : crop->x2 = media->x2 - options->page_top; break;
+      case 2 : crop->y1 = options->page_top; break;
+      case 3 : crop->x1 = options->page_top; break;
+    }
+  }
+}
+
+
+//
+// 'sheet_crop()' - Get the area inside the margins of a sheet.  Each size of
+//                  the printer can have its own margins, use the ones of the
+//                  default size only if the printer does not list the sheet.
+//
+
+static pdfio_rect_t			// O - Area inside the margins
+sheet_crop(
+    xform_prepare_t *p,			// I - Preparation data
+    ipp_t           *printer_attrs,	// I - Printer attributes or NULL
+    int             num_job_options,	// I - Number of job options
+    cups_option_t   *job_options,	// I - Job options and attributes
+    pdfio_rect_t    *media)		// I - Media box of the sheet
+{
+  pdfio_rect_t	crop = p->crop;		// Area inside the margins
+  int		width,			// Sheet size, 1/2540"
+		length,
+		left = -1,		// Margins, 1/2540"
+		bottom = -1,
+		right = -1,
+		top = -1;
+
+
+  crop.x2 += media->x2 - p->media.x2;
+  crop.y2 += media->y2 - p->media.y2;
+
+  if (!printer_attrs || same_size(media, &p->media))
+    return (crop);
+
+  width  = (int)(media->x2 * 2540.0 / 72.0 + 0.5);
+  length = (int)(media->y2 * 2540.0 / 72.0 + 0.5);
+
+  cfGenerateSizes(printer_attrs, CF_GEN_SIZES_SEARCH, NULL, NULL,
+		  &width, &length, &left, &bottom, &right, &top,
+		  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+  if (width > 0 && length > 0)
+  {
+    crop.x1 = left * 72.0 / 2540.0;
+    crop.y1 = bottom * 72.0 / 2540.0;
+    crop.x2 = media->x2 - right * 72.0 / 2540.0;
+    crop.y2 = media->y2 - top * 72.0 / 2540.0;
+
+    set_page_margins(p->options, num_job_options, job_options, media, &crop);
+  }
+
+  return (crop);
+}
+
+
+//
 // 'sheet_size_page()' - Get the input page which decides about the size of an
 //                       output page.  For a blank page this is the page on
 //                       the other side of the sheet, or the last page before
@@ -828,6 +964,27 @@ page_larger_turned(
   }
 
   return (w > (media->x2 - media->x1) || h > (media->y2 - media->y1));
+}
+
+
+//
+// 'page_fills_sheet()' - Does a page have the size of its sheet, in either
+//                        orientation?
+//
+
+static bool				// O - `true` if the page has this size
+page_fills_sheet(
+    pdfio_obj_t  *page,			// I - Input page
+    pdfio_rect_t *media)		// I - Output media box
+{
+  pdfio_rect_t	rect,			// Page rectangle
+		turned = { media->y1, media->x1, media->y2, media->x2 };
+					// Output media box, turned
+
+
+  return ((page_get_rect(page, "CropBox", &rect) ||
+	   page_get_rect(page, "MediaBox", &rect)) &&
+	  (same_size(&rect, media) || same_size(&rect, &turned)));
 }
 
 
@@ -3349,6 +3506,17 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
     // area, like the fast-copy path does...
     input_cell = outpage->media;
     cell = &input_cell;
+
+    // If the page gets scaled to fit, keep it inside the margins of the
+    // sheet, as long as they leave any space.  With the default scaling a
+    // page which has the size of its sheet stays 1:1...
+    if (p->options->print_scaling == CF_FILTER_SCALING_FIT &&
+	outpage->crop.x1 < outpage->crop.x2 &&
+	outpage->crop.y1 < outpage->crop.y2 &&
+	(!p->auto_fit ||
+	 !page_fills_sheet(outpage->input[layout], &outpage->media) ||
+	 page_across_sheet(p, outpage->input[layout], &outpage->media)))
+      cell = &outpage->crop;
   }
 
   // Save state for this cell...
@@ -3920,64 +4088,7 @@ prepare_documents(
     p->crop.y2 = options->page_height_pt - options->page_top_pt;
   }
 
-  // Apply explicit "page-left", "page-right", "page-bottom", "page-top"
-  // margins (in points), mapped according to orientation-requested, unless
-  // overridden by "media-*-margin"...
-  {
-    int orient = 0;
-    switch (options->orientation_requested)
-    {
-      case CF_FILTER_ORIENT_LANDSCAPE :         orient = 1; break;
-      case CF_FILTER_ORIENT_REVERSE_PORTRAIT :  orient = 2; break;
-      case CF_FILTER_ORIENT_REVERSE_LANDSCAPE : orient = 3; break;
-      default :                                 orient = 0; break;
-    }
-
-    if (options->page_left >= 0 &&
-        !cupsGetOption("media-left-margin", num_job_options, job_options))
-    {
-      switch (orient)
-      {
-        case 0 : p->crop.x1 = options->page_left; break;
-        case 1 : p->crop.y1 = options->page_left; break;
-        case 2 : p->crop.x2 = p->media.x2 - options->page_left; break;
-        case 3 : p->crop.y2 = p->media.y2 - options->page_left; break;
-      }
-    }
-    if (options->page_right >= 0 &&
-        !cupsGetOption("media-right-margin", num_job_options, job_options))
-    {
-      switch (orient)
-      {
-        case 0 : p->crop.x2 = p->media.x2 - options->page_right; break;
-        case 1 : p->crop.y2 = p->media.y2 - options->page_right; break;
-        case 2 : p->crop.x1 = options->page_right; break;
-        case 3 : p->crop.y1 = options->page_right; break;
-      }
-    }
-    if (options->page_bottom >= 0 &&
-        !cupsGetOption("media-bottom-margin", num_job_options, job_options))
-    {
-      switch (orient)
-      {
-        case 0 : p->crop.y1 = options->page_bottom; break;
-        case 1 : p->crop.x1 = options->page_bottom; break;
-        case 2 : p->crop.y2 = p->media.y2 - options->page_bottom; break;
-        case 3 : p->crop.x2 = p->media.x2 - options->page_bottom; break;
-      }
-    }
-    if (options->page_top >= 0 &&
-        !cupsGetOption("media-top-margin", num_job_options, job_options))
-    {
-      switch (orient)
-      {
-        case 0 : p->crop.y2 = p->media.y2 - options->page_top; break;
-        case 1 : p->crop.x2 = p->media.x2 - options->page_top; break;
-        case 2 : p->crop.y1 = options->page_top; break;
-        case 3 : p->crop.x1 = options->page_top; break;
-      }
-    }
-  }
+  set_page_margins(options, num_job_options, job_options, &p->media, &p->crop);
 
   // No back side transform here: as in the former QPDF-based implementation
   // (2.1.x), the back side orientation of duplex sheets
@@ -4287,7 +4398,10 @@ prepare_documents(
 	p->auto_fill = true;
       }
       else
+      {
 	options->print_scaling = CF_FILTER_SCALING_FIT;
+	p->auto_fit = !fidelity;
+      }
 
       if (p->logfunc)
 	p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG,
@@ -4502,6 +4616,8 @@ prepare_documents(
 	  p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Laying out page %u/%u.", (unsigned)(outpage - p->outpages + 1), (unsigned)p->num_outpages);
 
 	outpage->media = page_media(p, data->printer_attrs, size_page);
+	if (options->print_scaling == CF_FILTER_SCALING_FIT)
+	  outpage->crop = sheet_crop(p, data->printer_attrs, num_job_options, job_options, &outpage->media);
 
 	outpage->pagedict = pdfioDictCreate(p->pdf);
 	outpage->resdict  = pdfioDictCreate(p->pdf);
